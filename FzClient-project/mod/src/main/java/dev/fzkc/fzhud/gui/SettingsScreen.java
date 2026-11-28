@@ -562,7 +562,7 @@ public class SettingsScreen extends FzScreen {
                 // every option side by side: click the one you want
                 float[] ws = segWidths(c);
                 float x = rx - segTotal(c);
-                R.rounded(x, y + 4, segTotal(c), 20, Ui.rad(5f), R.alpha(Ui.flat() ? 0x14000000 : 0x40000000, o));
+                R.rounded(x, y + 4, segTotal(c), 20, Ui.rad(5f), R.alpha(Ui.light() ? 0x14000000 : 0x40000000, o));
                 x += 2;
                 for (int i = 0; i < ws.length; i++) {
                     boolean sel = i == c.index;
@@ -701,7 +701,7 @@ public class SettingsScreen extends FzScreen {
 
     /** Solid ground under a window, so the rows behind do not show through it. */
     private static void popBase(float x, float y, float w, float h, float o) {
-        int c = Ui.flat() ? Ui.FLAT_BG : Glass.on() ? 0xFF10181B : Ui.panelShade(0f, 0xFF);
+        int c = Ui.light() ? Ui.FLAT_BG : Glass.on() ? 0xFF10181B : Ui.panelShade(0f, 0xFF);
         R.rounded(x, y, w, h, Ui.rad(Glass.on() ? 12f : 7f), R.alpha(0xFF000000 | c, o));
     }
 
@@ -743,15 +743,15 @@ public class SettingsScreen extends FzScreen {
 
         // right side: the colour, HEX box, chroma
         float gx = hx + HUE_W + 12;
-        R.rounded(gx - 1, by - 1, SIDE_W + 2, 30, 4f, R.alpha(Ui.flat() ? Ui.FLAT_BORDER : 0xFF0A1114, o));
+        R.rounded(gx - 1, by - 1, SIDE_W + 2, 30, 4f, R.alpha(Ui.light() ? Ui.FLAT_BORDER : 0xFF0A1114, o));
         R.rounded(gx + 1, by + 1, SIDE_W - 2, 26, 3f, R.alpha(c.get(), o));
         R.text("HEX", gx, by + 37, R.alpha(Ui.MUTED, o));
         boolean focused = editing == c;
         String txt = focused ? editBuffer : (c.chroma ? "" : c.hex());
         Ui.textBox(gx, by + 47, SIDE_W, 18, txt, "#RRGGBB", focused, focused ? clampCursor(txt) : txt.length(), o);
         boolean chOver = Ui.inside(mx, my, gx, by + 72, SIDE_W, 18);
-        R.rounded(gx, by + 72, SIDE_W, 18, 9f, R.alpha(c.chroma ? 0xFF1C2D33 : (Ui.flat() ? (chOver ? 0xFFE6ECF2 : 0xFFF1F4F7) : (chOver ? 0xFF1A2428 : 0xFF111A1D)), o));
-        R.roundedOutline(gx, by + 72, SIDE_W, 18, 9f, 1f, R.alpha(c.chroma ? Ui.accent : (Ui.flat() ? Ui.FLAT_BORDER : 0x50FFFFFF), o));
+        R.rounded(gx, by + 72, SIDE_W, 18, 9f, R.alpha(c.chroma ? 0xFF1C2D33 : (Ui.light() ? (chOver ? 0xFFE6ECF2 : 0xFFF1F4F7) : (chOver ? 0xFF1A2428 : 0xFF111A1D)), o));
+        R.roundedOutline(gx, by + 72, SIDE_W, 18, 9f, 1f, R.alpha(c.chroma ? Ui.accent : (Ui.light() ? Ui.FLAT_BORDER : 0x50FFFFFF), o));
         R.textCentered("クロマ", gx + SIDE_W / 2f, by + 77, c.chroma ? R.alpha(R.CHROMA, o) : R.alpha(Ui.MUTED, o));
 
         // presets under the square

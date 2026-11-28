@@ -119,7 +119,7 @@ public final class Config {
         JsonObject o = modules.getAsJsonObject("glassui");
         JsonObject st = o.has("settings") ? o.getAsJsonObject("settings") : new JsonObject();
         if (o.has("enabled") && !st.has("glass") && !st.has("style")) st.add("glass", o.get("enabled"));
-        // the glass ON/OFF switch became the "スタイル" choice (0 = liquid glass, 1 = classic, 2 = dashboard)
+        // the glass ON/OFF switch became the "スタイル" choice (0 = liquid glass, 1 = classic, 2 = light: once "dashboard", now neo-brutalism)
         if (st.has("glass") && !st.has("style")) {
             boolean glass = true;
             try { glass = st.get("glass").getAsBoolean(); } catch (Exception ignored) { }

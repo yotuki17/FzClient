@@ -249,7 +249,7 @@ public final class R {
         font().drawString(s, x, y, argb, !noShadow);
     }
 
-    /** Set while a light ("dashboard") menu draws: dark text on a light panel looks muddy with a shadow. */
+    /** Set while a light-style menu draws: dark text on a light panel looks muddy with a shadow. */
     public static boolean noShadow;
 
     /** One-character strings for the common characters, so rainbow text doesn't make new ones every frame. */

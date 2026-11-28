@@ -54,10 +54,9 @@ public abstract class FzScreen extends GuiScreen {
         drawBehind(mouseX, mouseY, partialTicks);
         computeScale();
         Ui.refresh();
-        RecentActions.track();
         GlStateManager.pushMatrix();
         GlStateManager.scale(k, k, 1f);
-        R.noShadow = Ui.flat();
+        R.noShadow = Ui.light();
         try {
             render((int) (mouseX / k), (int) (mouseY / k), partialTicks);
         } finally {
@@ -104,9 +103,7 @@ public abstract class FzScreen extends GuiScreen {
     public void onGuiClosed() {
         Glass.leave();
         org.lwjgl.input.Keyboard.enableRepeatEvents(false);
-        RecentActions.track(true);
         Config.save();
-        RecentActions.save();
     }
 
     @Override

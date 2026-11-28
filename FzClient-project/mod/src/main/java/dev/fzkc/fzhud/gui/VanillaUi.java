@@ -15,7 +15,7 @@ import java.util.WeakHashMap;
 
 /**
  * The game's own screens (multiplayer, singleplayer, options, the Esc menu...) in FzClient's style: buttons,
- * sliders and text boxes follow the UI page (glass / classic / dashboard, accent, roundness), the dirt background
+ * sliders and text boxes follow the UI page (glass / classic / neo-brutal / terminal / aurora, accent, roundness), the dirt background
  * becomes the title screen's panorama, in a world the game behind is veiled (and blurred with glass). The mixins
  * on GuiButton, Gui, GuiScreen, GuiSlot and GuiTextField call in here. "バニラの表示にする" on the UI page turns it off.
  * FzClient's own screens, inventories and the chat are never touched.
@@ -76,7 +76,7 @@ public final class VanillaUi {
     }
 
     public static void label(GuiButton b, String s, int x, int y, int w, int h, boolean enabled) {
-        int col = !slider(b) && Ui.flat() ? Ui.buttonText() : Ui.text;
+        int col = !slider(b) && Ui.light() ? Ui.buttonText() : Ui.text;
         if (!enabled) col = R.lerpColor(col, 0xFF808080, 0.5f);
         R.textCentered(s, x + w / 2f, y + (h - 8) / 2f, col);
         GlStateManager.color(1f, 1f, 1f, 1f);

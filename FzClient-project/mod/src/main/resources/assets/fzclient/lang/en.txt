@@ -640,7 +640,8 @@ Alt を押している間は何でも捨てられる	Hold Alt to drop anything
 空の下半分（地平線より下）も表示する。カスタムスカイの下が切れる時に	Also show the sky below the horizon (when a custom sky is cut off at the bottom)
 リキッドグラス	Liquid glass
 クラシック	Classic
-ダッシュボード	Dashboard
+ネオブルータル	Neo-brutal
+ターミナル	Terminal
 ‹ ホーム	‹ Home
 表示	Show
 最近の変更	Recent changes

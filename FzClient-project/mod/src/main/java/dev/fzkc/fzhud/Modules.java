@@ -364,10 +364,15 @@ public final class Modules {
             "メニューの見た目・色・配置を調整する", true).alwaysOn();
     /** One choice that sets the style, colours and roundness together; changing a single setting afterwards is fine. */
     public static final ChoiceSetting uiTheme = glassUi.add(new ChoiceSetting("theme", "テーマ", 0,
-            "カスタム", "ダーク", "ホワイト", "カジュアル", "ネオン", "サクラ", "オーシャン", "ミッドナイト"));
+            "カスタム", "ダーク", "ホワイト", "カジュアル", "ネオン", "サクラ", "オーシャン", "ミッドナイト", "ターミナル", "オーロラ"));
     public static final HeaderSetting uiHeadStyle = glassUi.add(new HeaderSetting("h_style", "スタイル"));
-    /** 0 = liquid glass, 1 = classic (dark flat), 2 = dashboard (light, coloured tiles). */
-    public static final ChoiceSetting uiStyle = glassUi.add(new ChoiceSetting("style", "スタイル", 0, "リキッドグラス", "クラシック", "ダッシュボード"));
+    /**
+     * 0 = liquid glass, 1 = classic (dark flat), 2 = neo-brutalism (light: ink outlines, hard shadows; it took the
+     * place of the old light "dashboard", so a saved 2 stays light), 3 = terminal (square, scan lines, inverted
+     * buttons), 4 = aurora (glowing edges, drifting two-colour gradients). See {@link dev.fzkc.fzhud.gui.Ui}.
+     */
+    public static final ChoiceSetting uiStyle = glassUi.add(new ChoiceSetting("style", "スタイル", 0,
+            "リキッドグラス", "クラシック", "ネオブルータル", "ターミナル", "オーロラ"));
     /** The title screen draws its own buttons; this makes them follow the liquid glass style too. */
     public static final BoolSetting uiMenuGlass = glassUi.add(new BoolSetting("menuglass", "タイトル画面もリキッドグラスにする", true));
     /** Off = the game's own screens (multiplayer, options, Esc menu...) follow the style too, see VanillaUi. */

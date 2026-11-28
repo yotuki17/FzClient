@@ -27,7 +27,10 @@ public class EditScreen extends GuiScreen {
     private final GuiScreen parent;
     private final Anim open = new Anim(0f, 12f);
     private final Anim hMods = new Anim(0f, 14f);
-    private static final float MODS_W = 120, MODS_H = 34;
+    /** MODS sits at the left end of the help bar at the bottom. */
+    private static final float MODS_W = 52, MODS_H = 20, BAR_H = 26;
+    private static final String HELP = "ドラッグ: 移動  右クリック: ON/OFF  ホイール: 大きさ  ホイールクリック: 設定";
+    private static final String HELP2 = "R: 位置をリセット   Esc: 戻る";
     /** A left press on MODS: opens it on release, unless the mouse moves first (then the element under it is dragged). */
     private boolean modsPress;
     private HudElement underMods;
@@ -40,8 +43,15 @@ public class EditScreen extends GuiScreen {
         this.parent = parent;
     }
 
-    private float modsX() { return width / 2f - MODS_W / 2f; }
-    private float modsY() { return height / 2f + 40f; }
+    private float helpRaw() { return Math.max(R.width(HELP), R.width(HELP2)); }
+    /** The help text shrinks on narrow screens so the whole bar (and MODS) stays on screen. */
+    private float helpScale() { return Math.max(0.5f, Math.min(1f, (width - 8 - (3 + MODS_W + 9 + 8)) / helpRaw())); }
+    private float helpW() { return helpRaw() * helpScale(); }
+    private float barW() { return 3 + MODS_W + 9 + helpW() + 8; }
+    private float barX() { return width / 2f - barW() / 2f; }
+    private float barY() { return height - BAR_H - 5; }
+    private float modsX() { return barX() + 3; }
+    private float modsY() { return barY() + (BAR_H - MODS_H) / 2f; }
     private boolean onMods(int mx, int my) { return Ui.inside(mx, my, modsX(), modsY(), MODS_W, MODS_H); }
 
     private List<HudElement> elements() {
@@ -70,8 +80,8 @@ public class EditScreen extends GuiScreen {
             float x = e.screenX(width), y = e.screenY(height);
             float h = e.hover.update(e == hovered || e == dragging ? 1f : 0f);
 
-            // switched off: nothing drawn but a faint frame (brighter under the mouse), so it can be switched on again
-            float frame = e.enabled ? 1f : 0.35f + 0.65f * h;
+            // switched off: nothing at all; only under the mouse a frame shows, so it can be switched on again
+            float frame = e.enabled ? 1f : h;
             if (e.enabled) R.rounded(x - 2, y - 2, e.scaledW() + 4, e.scaledH() + 4, 4f, R.alpha(Ui.accentA(0x33), o * (0.4f + 0.6f * h)));
             R.roundedOutline(x - 2, y - 2, e.scaledW() + 4, e.scaledH() + 4, 4f, 1f,
                     R.alpha(R.lerpColor(0x667FD8DC, 0xFFFFFFFF, h), o * frame));
@@ -91,24 +101,28 @@ public class EditScreen extends GuiScreen {
             }
         }
 
-        // MODS in the middle (hidden while dragging, so nothing is in the way)
+        // the help bar at the bottom, MODS at its left end (hidden while dragging, so nothing is in the way)
         if (dragging == null) {
+            float bx = barX(), by = barY(), bw = barW();
+            boolean glass = Glass.on();
+            if (glass) Glass.surface(bx, by, bw, BAR_H, 10f, o, 0f, 0f, 0.8f);
+            else R.rounded(bx, by, bw, BAR_H, 5f, R.alpha(0xCC0B1214, o));
             float hm = hMods.update(overMods ? 1f : 0f);
-            float y = modsY() - hm * 2;
-            Ui.bigCard(modsX(), y, MODS_W, MODS_H, hm, o);
-            R.textScaledCentered("MODS", width / 2f, y + 7, 1.5f, R.alpha(Ui.text, o));
-            R.textCentered(dev.fzkc.fzhud.util.Lang.t("設定"), width / 2f, y + 22, R.alpha(Ui.MUTED, o));
-        }
-
-        if (dragging == null) {
-            String help = "ドラッグ: 移動  右クリック: ON/OFF  ホイール: 大きさ  ホイールクリック: 設定";
-            String help2 = "R: 位置をリセット   Esc: 戻る";
-            float w = Math.max(R.width(help), R.width(help2)) + 12;
-            float by = height - 30;
-            if (Glass.on()) Glass.surface(width / 2f - w / 2f, by, w, 24, 10f, o, 0f, 0f, 0.8f);
-            else R.rounded(width / 2f - w / 2f, by, w, 24, 4f, R.alpha(0xCC0B1214, o));
-            R.textCentered(help, width / 2f, by + 3, R.alpha(R.TEXT, o));
-            R.textCentered(help2, width / 2f, by + 13, R.alpha(R.MUTED, o));
+            float mx = modsX(), my = modsY();
+            R.rounded(mx, my, MODS_W, MODS_H, glass ? 7f : 3f, R.alpha(R.lerpColor(Ui.accentA(0x2A), Ui.accentA(0x66), hm), o));
+            R.roundedOutline(mx, my, MODS_W, MODS_H, glass ? 7f : 3f, 1f, R.alpha(R.lerpColor(Ui.accentA(0x80), Ui.accent, hm), o));
+            R.textScaledCentered("MODS", mx + MODS_W / 2f, my + 5f, 1.25f, R.alpha(R.lerpColor(Ui.accent, 0xFFFFFFFF, hm), o));
+            float sep = mx + MODS_W + 4.5f;
+            R.rect(sep, by + 5, 1, BAR_H - 10, R.alpha(0x30FFFFFF, o));
+            float tc = mx + MODS_W + 9 + helpW() / 2f;
+            float k = helpScale();
+            if (k >= 1f) {
+                R.textCentered(HELP, tc, by + 4, R.alpha(R.TEXT, o));
+                R.textCentered(HELP2, tc, by + 14, R.alpha(R.MUTED, o));
+            } else {
+                R.textScaledCentered(HELP, tc, by + 13 - 9 * k, k, R.alpha(R.TEXT, o));
+                R.textScaledCentered(HELP2, tc, by + 14, k, R.alpha(R.MUTED, o));
+            }
         }
         super.drawScreen(mouseX, mouseY, partialTicks);
 
@@ -196,7 +210,7 @@ public class EditScreen extends GuiScreen {
         if (wheel == 0) return;
         int mx = Mouse.getEventX() * width / mc.displayWidth;
         int my = height - Mouse.getEventY() * height / mc.displayHeight - 1;
-        HudElement e = onMods(mx, my) ? null : topAt(mx, my);   // the wheel on MODS sizes nothing under it
+        HudElement e = dragging == null && onMods(mx, my) ? null : topAt(mx, my);   // the wheel on MODS sizes nothing under it
         if (e != null) {
             float cxBefore = e.screenX(width) + e.scaledW() / 2f;
             float y = e.screenY(height);

@@ -353,11 +353,11 @@ public class StatsScreen extends FzScreen {
     }
 
     /**
-     * On the light "dashboard" panels Minecraft's light colours (white, yellow, light green...) are unreadable:
+     * On the light (neo-brutal) panels Minecraft's light colours (white, yellow, light green...) are unreadable:
      * they are swapped for their darker versions there. Other styles get the text as it is.
      */
     private static String fit(String s) {
-        if (!Ui.flat() || s == null || s.indexOf('§') < 0) return s;
+        if (!Ui.light() || s == null || s.indexOf('§') < 0) return s;
         char[] c = s.toCharArray();
         for (int i = 0; i + 1 < c.length; i++) {
             if (c[i] != '§') continue;
@@ -396,7 +396,7 @@ public class StatsScreen extends FzScreen {
     private static void valueText(String raw, float x, float y, float scale, float a) {
         String v = fit(value(raw));
         int argb = Ui.text;
-        if (!Ui.flat() && v.length() > 2 && v.charAt(0) == '§' && v.indexOf('§', 2) < 0) {
+        if (!Ui.light() && v.length() > 2 && v.charAt(0) == '§' && v.indexOf('§', 2) < 0) {
             int k = "0123456789abcdef".indexOf(Character.toLowerCase(v.charAt(1)));
             if (k >= 0 && LIGHTER[k] != 0) {
                 v = v.substring(2);
@@ -431,7 +431,7 @@ public class StatsScreen extends FzScreen {
         float o = open.update(1f);
         tip = null;
         Ui.backdrop(vw, vh, o);
-        if (!Ui.flat() && Glass.on()) {
+        if (!Ui.light() && Glass.on()) {
             // the glass lets the HUD and the world through, and over them the numbers were hard to read: a darker
             // layer under this window (stronger with the blur on, when the glass itself is thinner)
             int a = (int) ((Glass.blurActive() ? 0xBC : 0x80) * Ui.opacity());
@@ -458,7 +458,7 @@ public class StatsScreen extends FzScreen {
             stageSet = true;
         }
         float sh = stage.update(target);
-        boolean light = Ui.flat();
+        boolean light = Ui.light();
         // the stage: a soft glow rising from the floor, and the floor's shadow under the feet
         Glass.fill(x, top, w, sh, Ui.rad(8f), 0, R.alpha(Ui.accentA(light ? 0x0A : 0x0E), o),
                 R.alpha(Ui.accentA(light ? 0x2A : 0x36), o));
@@ -543,7 +543,7 @@ public class StatsScreen extends FzScreen {
                 float rx = cx - rowW / 2f;
                 for (int k = i; k < j && draw; k++) {
                     int rgb = rgbOf(tags.get(k).text);
-                    R.rounded(rx, y, tw[k], 13, Ui.rad(4f), R.alpha(((Ui.flat() ? 0x24 : 0x30) << 24) | rgb, o));
+                    R.rounded(rx, y, tw[k], 13, Ui.rad(4f), R.alpha(((Ui.light() ? 0x24 : 0x30) << 24) | rgb, o));
                     R.roundedOutline(rx, y, tw[k], 13, Ui.rad(4f), 1f, R.alpha(0x70000000 | rgb, o));
                     R.text(Ui.trim(text[k], tw[k] - 8), rx + 5, y + 3, R.alpha(Ui.text, o));
                     if (Ui.within(mx, my, rx, y, tw[k], 13)) {
@@ -576,7 +576,7 @@ public class StatsScreen extends FzScreen {
             boolean on = gs[i] == game;
             float hv = anim("tab" + i).update(!listOpen && Ui.within(mx, my, x, y, tw, TAB_H) ? 1 : 0);
             float sel = anim("tabsel" + i).update(on ? 1 : 0);
-            int bg = R.lerpColor(R.alpha(Ui.flat() ? 0x12000000 : 0x16FFFFFF, hv), Ui.accentA(Ui.flat() ? 0x1E : 0x26), sel);
+            int bg = R.lerpColor(R.alpha(Ui.light() ? 0x12000000 : 0x16FFFFFF, hv), Ui.accentA(Ui.light() ? 0x1E : 0x26), sel);
             R.rounded(x + 2, y, tw - 4, TAB_H - 4, Ui.rad(7f), R.alpha(bg, o));
             if (o > 0.6f) item(icon(gs[i]), x + tw / 2f - 8, y + 4, 16);
             String l = tabLabel(gs[i]);
@@ -622,7 +622,7 @@ public class StatsScreen extends FzScreen {
         History.Period[] ps = History.Period.values();
         float x = p[0][0], total = p[p.length - 1][0] + p[p.length - 1][2] - x;
         boolean dim = !mode.overall();
-        R.rounded(x, p[0][1], total, BAR_H, Ui.rad(5f), R.alpha(Ui.flat() ? 0xFFE2E7ED : 0x3A000000, o));
+        R.rounded(x, p[0][1], total, BAR_H, Ui.rad(5f), R.alpha(Ui.light() ? 0xFFE2E7ED : 0x3A000000, o));
         int sel = period.ordinal();
         if (!segSet) {
             segX.snap(p[sel][0]);
@@ -634,7 +634,7 @@ public class StatsScreen extends FzScreen {
         for (int i = 0; i < ps.length; i++) {
             boolean on = i == sel;
             float hv = anim("p" + i).update(!on && !listOpen && Ui.within(mx, my, p[i][0], p[i][1], p[i][2], BAR_H) ? 1 : 0);
-            if (hv > 0.01f) R.rounded(p[i][0] + 1, p[i][1] + 1, p[i][2] - 2, BAR_H - 2, Ui.rad(4f), R.alpha(Ui.flat() ? 0x14000000 : 0x1CFFFFFF, o * hv));
+            if (hv > 0.01f) R.rounded(p[i][0] + 1, p[i][1] + 1, p[i][2] - 2, BAR_H - 2, Ui.rad(4f), R.alpha(Ui.light() ? 0x14000000 : 0x1CFFFFFF, o * hv));
             int col = on ? (dim ? Ui.text : onAccent()) : Ui.textA(dim ? 0x66 : 0xB4);
             boolean ns = R.noShadow;
             R.noShadow = ns || on && !dim && darkOnAccent();
@@ -731,7 +731,7 @@ public class StatsScreen extends FzScreen {
         float a = o * t;
         y += (1f - t) * 5f;
         Ui.card(x, y, w, h, 0f, -1f, a);
-        boolean light = Ui.flat();
+        boolean light = Ui.light();
         int good = light ? 0xFF1F9D57 : 0xFF5BD68A, bad = light ? 0xFFD6455A : 0xFFE8636E;
         int track = light ? 0xFFE3E8EE : 0x50000000;
         float bx = x + 9, bw = w - 18, barY = y + h - 21;
@@ -775,7 +775,7 @@ public class StatsScreen extends FzScreen {
     /** Grey card shapes that pulse while the numbers are on their way. */
     private void skeleton(float x, float y, float w, float o) {
         float p = 0.55f + 0.45f * (float) Math.sin(System.currentTimeMillis() / 240.0);
-        int bar = R.alpha(Ui.flat() ? 0x16000000 : 0x1EFFFFFF, p);
+        int bar = R.alpha(Ui.light() ? 0x16000000 : 0x1EFFFFFF, p);
         float th = 44, rh = 64, half = (w - GAP) / 2f;
         for (int i = 0; i < 2; i++) {
             float cx = x + i * (half + GAP);
@@ -801,7 +801,7 @@ public class StatsScreen extends FzScreen {
     /** A message instead of numbers: a round sign ("!" for problems, "i" otherwise) over the wrapped text. */
     private void empty(float x, float y, float w, float h, String msg, String hint, float o) {
         float cx = x + w / 2f;
-        boolean light = Ui.flat();
+        boolean light = Ui.light();
         boolean bad = msg.startsWith("§c"), warn = msg.startsWith("§e");
         int rgb = bad ? (light ? 0xD6455A : 0xFF6B6B) : warn ? (light ? 0xC27C0E : 0xFFC34D) : (Ui.MUTED & 0xFFFFFF);
         float r = 11f, iy = y + Math.min(34f, h * 0.15f);
@@ -842,16 +842,16 @@ public class StatsScreen extends FzScreen {
         float al = o * a, yo = (1f - a) * -5f, y = r[1] + yo;
         // the cards under the list step back, so the parts the list does not cover do not compete with it
         R.rounded(x0() - 3, bodyY() - 3, cw() + 6, bodyBottom() - bodyY() + 6, Ui.rad(8f),
-                R.alpha(Ui.flat() ? 0xA6F4F6F9 : 0x8C000000 | Ui.panelRgb(), al));
+                R.alpha(Ui.light() ? 0xA6F4F6F9 : 0x8C000000 | Ui.panelRgb(), al));
         Glass.shadow(r[0], y, r[2], r[3], Ui.rad(8f), al);
-        R.rounded(r[0], y, r[2], r[3], Ui.rad(7f), R.alpha(Ui.flat() ? Ui.FLAT_CARD : 0xF6000000 | Ui.panelRgb(), al));
+        R.rounded(r[0], y, r[2], r[3], Ui.rad(7f), R.alpha(Ui.light() ? Ui.FLAT_CARD : 0xF6000000 | Ui.panelRgb(), al));
         Ui.card(r[0], y, r[2], r[3], 0f, 0.3f, al);
         Game.Mode[] ms = game.modes();
         for (int i = 0; i < ms.length; i++) {
             float[] c = chipRect(r, i);
             boolean on = ms[i] == mode;
             float hv = anim("ml" + game.key + i).update(Ui.within(mx, my, c[0], c[1], c[2], c[3]) ? 1 : 0);
-            int bg = on ? Ui.accent : R.lerpColor(Ui.flat() ? 0xFFF0F3F6 : 0x14FFFFFF, Ui.flat() ? 0xFFE1E7ED : 0x2CFFFFFF, hv);
+            int bg = on ? Ui.accent : R.lerpColor(Ui.light() ? 0xFFF0F3F6 : 0x14FFFFFF, Ui.light() ? 0xFFE1E7ED : 0x2CFFFFFF, hv);
             R.rounded(c[0], c[1] + yo, c[2], c[3], Ui.rad(5f), R.alpha(bg, al));
             boolean ns = R.noShadow;
             R.noShadow = ns || on && darkOnAccent();
@@ -868,8 +868,8 @@ public class StatsScreen extends FzScreen {
         w += 12;
         float h = lines.size() * 10 + 8;
         float x = Math.min(tipX + 10, vw - w - 4), y = Math.min(tipY + 12, vh - h - 4);
-        R.rounded(x, y, w, h, Ui.rad(4f), R.alpha(Ui.flat() ? 0xFAFFFFFF : 0xF2081014, o));
-        R.roundedOutline(x, y, w, h, Ui.rad(4f), 1f, R.alpha(Ui.flat() ? Ui.FLAT_BORDER : Ui.accentA(0x70), o));
+        R.rounded(x, y, w, h, Ui.rad(4f), R.alpha(Ui.light() ? 0xFAFFFFFF : 0xF2081014, o));
+        R.roundedOutline(x, y, w, h, Ui.rad(4f), 1f, R.alpha(Ui.light() ? Ui.FLAT_BORDER : Ui.accentA(0x70), o));
         for (int i = 0; i < lines.size(); i++) R.text(lines.get(i), x + 6, y + 5 + i * 10, R.alpha(Ui.text, o));
     }
 

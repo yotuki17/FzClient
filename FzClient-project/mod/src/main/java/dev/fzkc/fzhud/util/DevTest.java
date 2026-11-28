@@ -172,20 +172,21 @@ public class DevTest {
     private float modsSize = 100;
     private int modsSide;
 
-    /** The mods screen in each style: the Hypixel category (sidebar), and the dashboard home with its tiles. */
+    /** The mods screen in each style (Hypixel category), then a few more views. */
     private void mods(Minecraft mc, int w) {
-        if (w == 40) modsStyle = Modules.uiStyle.index;
-        for (int s = 0; s < 3; s++) {
-            int b = 40 + s * 40;
+        if (w == 20) modsStyle = Modules.uiStyle.index;
+        for (int s = 0; s < 5; s++) {
+            int b = 20 + s * 30;
             if (w == b) {
                 Modules.uiStyle.index = s;
-                dev.fzkc.fzhud.gui.ModsScreen.devShow(s == 2 ? 0 : 5, s == 2);
+                dev.fzkc.fzhud.gui.ModsScreen.devShow(5);
                 mc.displayGuiScreen(new dev.fzkc.fzhud.gui.ModsScreen(null));
             }
             if (w == b + 20) shot(mc, "mods_" + s);
         }
         if (w == 170) {
-            dev.fzkc.fzhud.gui.ModsScreen.devShow(6, false);
+            Modules.uiStyle.index = 2;   // the "mods_2_*" shots are in the light style
+            dev.fzkc.fzhud.gui.ModsScreen.devShow(6);
             mc.displayGuiScreen(new dev.fzkc.fzhud.gui.ModsScreen(null));
         }
         if (w == 190) shot(mc, "mods_2_utility");
@@ -193,7 +194,7 @@ public class DevTest {
         if (w == 200) {
             modsSize = Modules.uiSize.get();
             Modules.uiSize.set(85);
-            dev.fzkc.fzhud.gui.ModsScreen.devShow(5, false);
+            dev.fzkc.fzhud.gui.ModsScreen.devShow(5);
             mc.displayGuiScreen(new dev.fzkc.fzhud.gui.ModsScreen(null));
         }
         if (w == 220) shot(mc, "mods_2_small");
@@ -297,7 +298,7 @@ public class DevTest {
     private int pvStyle, pvLang;
     private double pvSize;
     private static final String[] PV_STEPS = {"bw", "bw_solo", "duels", "duels_list", "duels_uhc", "tnttag",
-            "bowspleef", "mm", "bw_daily", "classic", "flat", "size70", "size130", "jp"};
+            "bowspleef", "mm", "bw_daily", "classic", "flat", "terminal", "aurora", "size70", "size130", "jp"};
     /** Fzkc's real UUID (looked up at the start), so the made-up numbers come with the real skin. */
     private volatile java.util.UUID pvId;
 
@@ -425,6 +426,8 @@ public class DevTest {
             case "bw_daily": p = dev.fzkc.fzhud.stats.History.Period.DAILY; break;
             case "classic": Modules.uiStyle.index = 1; break;
             case "flat": Modules.uiStyle.index = 2; break;
+            case "terminal": Modules.uiStyle.index = 3; break;
+            case "aurora": Modules.uiStyle.index = 4; break;
             case "size70": Modules.uiSize.set(70); break;
             case "size130": Modules.uiSize.set(130); break;
             case "jp": Modules.langChoice.index = 0; break;

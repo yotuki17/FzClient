@@ -18,23 +18,38 @@ public final class Ui {
     public static final int SIDEBAR = 0xF0091013;
     public static final int CARD = 0xFF141D21;
     public static final int CARD_HOVER = 0xFF1B282D;
-    /** Divider lines and grey labels; light versions while the dashboard style is on (see refresh()). */
+    /** Divider lines and grey labels; set per style by refresh(). */
     public static int LINE = 0x30FFFFFF;
     public static int MUTED = 0xFF8FA5AA;
 
-    // dashboard (light, flat) palette
-    public static final int FLAT_BG = 0xFFEEF1F5, FLAT_SIDE = 0xFFE2E7ED, FLAT_CARD = 0xFFFFFFFF,
-            FLAT_BORDER = 0xFFC9D2DB, FLAT_TEXT = 0xFF1B252B, FLAT_MUTED = 0xFF55656F;
+    // light palette (the "ネオブルータル" style): cream paper, white cards, ink outlines
+    public static final int FLAT_BG = 0xFFFBF6EC, FLAT_SIDE = 0xFFF2EADA, FLAT_CARD = 0xFFFFFFFF,
+            FLAT_BORDER = 0xFF1A1A1F, FLAT_TEXT = 0xFF16161B, FLAT_MUTED = 0xFF5E5950;
+    /** Ink of the light style: outlines and hard shadows. */
+    public static final int INK = 0xFF1A1A1F;
 
-    /** True with the "ダッシュボード" style: light panels, flat coloured widgets, dark text. */
-    public static boolean flat() {
-        return dev.fzkc.fzhud.Modules.uiStyle.get() == 2;
+    // ------------------------------------------------------------------ styles
+
+    /** The "スタイル" choice: liquid glass, classic, neo-brutalism (light), terminal, aurora. */
+    public static final int GLASS = 0, CLASSIC = 1, BRUTAL = 2, TERMINAL = 3, AURORA = 4;
+
+    public static int style() {
+        return dev.fzkc.fzhud.Modules.uiStyle.get();
     }
+
+    /** True with the light style (dark text on light panels). */
+    public static boolean light() {
+        return style() == BRUTAL;
+    }
+
+    private static boolean terminal() { return style() == TERMINAL; }
 
     // ------------------------------------------------------------------ look & layout from the "UI" page
 
     /** Menu accent colour (ARGB, opaque); refreshed every frame by {@link #refresh()}. */
     public static int accent = 0xFF5CE1E6;
+    /** Second colour of the aurora style: the accent's hue turned, drifting slowly. */
+    public static int accent2 = 0xFF9B8CFF;
     /** Main text colour of the menus. */
     public static int text = 0xFFFFFFFF;
 
@@ -42,30 +57,57 @@ public final class Ui {
     public static void refresh() {
         accent = 0xFF000000 | (R.solid(dev.fzkc.fzhud.Modules.uiAccent.get()) & 0xFFFFFF);
         text = 0xFF000000 | (R.solid(dev.fzkc.fzhud.Modules.uiTextColor.get()) & 0xFFFFFF);
-        boolean f = flat();
-        if (f) {
+        if (light()) {
             // light panels: a light text colour (white, the default, or any pale one) is unreadable, and a pale accent
             // (the cyan default) is too faint for titles and links: those are made dark enough here
             if (luma(text) > 0.55f) text = FLAT_TEXT;
             for (int i = 0; i < 6 && luma(accent) > 0.5f; i++) accent = R.lerpColor(accent, 0xFF000000, 0.18f) | 0xFF000000;
+        } else if (style() == TERMINAL || (style() == AURORA && luma(panelRgb()) < 0.5f)) {
+            // terminal always draws near-black fills, and aurora on a dark panel: dark text (e.g. left over from the
+            // white theme) would vanish there, and a very dark accent would too
+            if (luma(text) < 0.45f) text = style() == TERMINAL ? R.lerpColor(0xFFFFFFFF, accent, 0.15f) | 0xFF000000 : 0xFFFFFFFF;
+            for (int i = 0; i < 6 && luma(accent) < 0.35f; i++) accent = R.lerpColor(accent, 0xFFFFFFFF, 0.2f) | 0xFF000000;
         }
-        MUTED = f ? FLAT_MUTED : 0xFF8FA5AA;
-        LINE = f ? FLAT_BORDER : 0x30FFFFFF;
+        updateAccent2();
+        switch (style()) {
+            case BRUTAL: MUTED = FLAT_MUTED; LINE = 0x38000000; break;
+            case TERMINAL: MUTED = R.lerpColor(accent, 0xFF000000, 0.38f) | 0xFF000000; LINE = accentA(0x40); break;
+            case AURORA: MUTED = 0xFF9EA6C8; LINE = 0x26FFFFFF; break;
+            default: MUTED = 0xFF8FA5AA; LINE = 0x30FFFFFF; break;
+        }
+    }
+
+    /** The aurora's second colour: the accent with its hue turned a little, drifting slowly. */
+    private static void updateAccent2() {
+        double t = System.currentTimeMillis() / 1000.0;
+        accent2 = hue(accent, 0.15f + 0.05f * (float) Math.sin(t * 0.6));
+    }
+
+    /** The colour with its hue turned by {@code turn} (0..1 of the colour wheel). */
+    private static int hue(int rgb, float turn) {
+        float[] hsb = java.awt.Color.RGBtoHSB(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255, null);
+        return 0xFF000000 | (java.awt.Color.HSBtoRGB(hsb[0] + turn, Math.max(0.45f, hsb[1]), Math.max(0.75f, hsb[2])) & 0xFFFFFF);
     }
 
     /**
      * The text and accent exactly as set, without the darkening for light panels: for screens that draw on the
-     * game picture (the title screen) even while the dashboard style is on.
+     * game picture (the title screen) even while the light style is on.
      */
     public static void refreshRaw() {
         accent = 0xFF000000 | (R.solid(dev.fzkc.fzhud.Modules.uiAccent.get()) & 0xFFFFFF);
         text = 0xFF000000 | (R.solid(dev.fzkc.fzhud.Modules.uiTextColor.get()) & 0xFFFFFF);
         if (luma(text) < 0.45f) text = 0xFFFFFFFF;
+        updateAccent2();
     }
 
-    /** Text for a light dashboard button (its own colour when that is dark enough). */
+    /** Text for a light button (its own colour when that is dark enough). */
     public static int buttonText() {
-        return flat() && luma(text) > 0.55f ? FLAT_TEXT : text;
+        return light() && luma(text) > 0.55f ? FLAT_TEXT : text;
+    }
+
+    /** Dark or white text, whichever reads on a fill of this colour. */
+    private static int on(int fill) {
+        return luma(fill) > 0.6f ? 0xFF111114 : 0xFFFFFFFF;
     }
 
     /** Perceived brightness 0..1 of an RGB colour. */
@@ -73,7 +115,61 @@ public final class Ui {
         return (0.299f * (rgb >> 16 & 255) + 0.587f * (rgb >> 8 & 255) + 0.114f * (rgb & 255)) / 255f;
     }
 
-    /** Pie / ring piece from fraction {@code from} to {@code to} (0 = top, clockwise), for the dashboard. */
+    // ------------------------------------------------------------------ style pieces
+
+    /** Neo-brutalism box: a hard ink shadow (no blur) offset by {@code off}, the fill, and an ink outline. */
+    private static void inkBox(float x, float y, float w, float h, float r, int fill, float off, float line, float alpha) {
+        if (off > 0.05f) R.rounded(x + off, y + off, w, h, r, R.alpha(INK, alpha));
+        R.rounded(x, y, w, h, r, R.alpha(fill, alpha));
+        R.roundedOutline(x, y, w, h, r, line, R.alpha(INK, alpha));
+    }
+
+    /** Terminal: L-shaped marks in the four corners. */
+    private static void brackets(float x, float y, float w, float h, float len, float th, int argb) {
+        R.rect(x, y, len, th, argb);                 R.rect(x, y, th, len, argb);
+        R.rect(x + w - len, y, len, th, argb);       R.rect(x + w - th, y, th, len, argb);
+        R.rect(x, y + h - th, len, th, argb);        R.rect(x, y + h - len, th, len, argb);
+        R.rect(x + w - len, y + h - th, len, th, argb); R.rect(x + w - th, y + h - len, th, len, argb);
+    }
+
+    /** Terminal: square frame of 1px lines. */
+    private static void frame(float x, float y, float w, float h, float th, int argb) {
+        R.rect(x, y, w, th, argb);
+        R.rect(x, y + h - th, w, th, argb);
+        R.rect(x, y + th, th, h - th * 2, argb);
+        R.rect(x + w - th, y + th, th, h - th * 2, argb);
+    }
+
+    /** Terminal: faint scan lines, like an old monitor. */
+    private static void scanlines(float x, float y, float w, float h, float alpha) {
+        int c = R.alpha(accentA(0x09), alpha);
+        for (float yy = y + 1; yy < y + h - 1; yy += 3) R.rect(x, yy, w, 1, c);
+    }
+
+    /** Aurora: a soft coloured glow around a shape (a few widening, fading outlines). */
+    private static void glow(float x, float y, float w, float h, float r, int rgb, float strength, float alpha) {
+        for (int i = 1; i <= 4; i++) {
+            int a = (int) ((0x2C - i * 6) * strength);
+            if (a <= 0) continue;
+            R.roundedOutline(x - i, y - i, w + i * 2, h + i * 2, r + i, 1f, R.alpha((a << 24) | (rgb & 0xFFFFFF), alpha));
+        }
+    }
+
+    /** Aurora: a bright spot travelling along the top edge. */
+    private static void shimmer(float x, float y, float w, float alpha) {
+        if (w < 40) return;
+        float p = (float) ((System.currentTimeMillis() % 4200L) / 4200.0);
+        float sw = Math.min(90f, w * 0.35f);
+        float sx = x - sw + (w + sw) * p;
+        float a = Math.max(x, sx), b = Math.min(x + w, sx + sw);
+        if (b <= a) return;
+        float mid = sx + sw / 2f;
+        int clear = 0x00FFFFFF, bright = R.alpha(0xB0FFFFFF, alpha);
+        if (mid > a) gradient(a, y, Math.min(mid, b) - a, 1, clear, bright, clear, bright);
+        if (b > mid) gradient(Math.max(mid, a), y, b - Math.max(mid, a), 1, bright, clear, bright, clear);
+    }
+
+    /** Pie / ring piece from fraction {@code from} to {@code to} (0 = top, clockwise). */
     public static void ring(float cx, float cy, float rOuter, float rInner, float from, float to, int argb) {
         if (to <= from) return;
         int seg = Math.max(2, (int) Math.ceil((to - from) * 72));
@@ -106,9 +202,9 @@ public final class Ui {
         return (Math.max(0, Math.min(255, a)) << 24) | (text & 0xFFFFFF);
     }
 
-    /** Corner radius scaled by the "角の丸み" slider. */
+    /** Corner radius scaled by the "角の丸み" slider (the terminal style is always square). */
     public static float rad(float r) {
-        return r * dev.fzkc.fzhud.Modules.uiRadius.get() / 100f;
+        return terminal() ? 0f : r * dev.fzkc.fzhud.Modules.uiRadius.get() / 100f;
     }
 
     /** 0..1 from the "パネルの濃さ" slider. */
@@ -127,6 +223,12 @@ public final class Ui {
         int rgb = (lift >= 0 ? R.lerpColor(base, 0xFFFFFFFF, Math.min(1f, lift))
                 : R.lerpColor(base, 0xFF000000, Math.min(1f, -lift))) & 0xFFFFFF;
         return (Math.max(0, Math.min(255, (int) (a * opacity()))) << 24) | rgb;
+    }
+
+    /** Terminal background: near black with a trace of the accent. */
+    private static int termFill(int a) {
+        int rgb = R.lerpColor(0xFF020403, accent, 0.035f) & 0xFFFFFF;
+        return (Math.max(0, Math.min(255, (int) (a * Math.max(0.85f, opacity())))) << 24) | rgb;
     }
 
     /** Menu width / height: the screen's own maximum, scaled by "メニューの大きさ" (never past the window). */
@@ -176,43 +278,104 @@ public final class Ui {
     }
 
     public static void button(float x, float y, float w, float h, String label, float hover, float alpha) {
-        if (flat()) {
-            R.rounded(x, y, w, h, rad(4f), R.alpha(R.lerpColor(0xFFFFFFFF, 0xFFE8EEF4, hover), alpha));
-            R.roundedOutline(x, y, w, h, rad(4f), 1f, R.alpha(R.lerpColor(FLAT_BORDER, accent, hover), alpha));
-            R.textCentered(label, x + w / 2f, y + (h - 8) / 2f, R.alpha(buttonText(), alpha));
-            return;
+        float ty = y + (h - 8) / 2f;
+        switch (style()) {
+            case BRUTAL: {
+                // pressed in under the mouse: the face slides onto its hard shadow (not when the caller draws the
+                // label itself: that text would stay behind)
+                float d = label.isEmpty() ? 0f : 2f * hover;
+                R.rounded(x + 2, y + 2, w, h, rad(4f), R.alpha(INK, alpha));
+                inkBox(x + d, y + d, w, h, rad(4f), R.lerpColor(0xFFFFFFFF, 0xFFFFF1C9, hover), 0f, 1.5f, alpha);
+                R.textCentered(label, x + d + w / 2f, ty + d, R.alpha(buttonText(), alpha));
+                return;
+            }
+            case TERMINAL: {
+                // lit up under the mouse (only a tint: callers that draw their own label keep the normal text colour)
+                R.rect(x, y, w, h, R.alpha(termFill(0xC0), alpha));
+                if (hover > 0.01f) R.rect(x, y, w, h, R.alpha(accentA((int) (0x38 * hover)), alpha));
+                frame(x, y, w, h, 1f, R.alpha(accentA(0x70 + (int) (0x8F * hover)), alpha));
+                R.textCentered(label, x + w / 2f, ty, R.alpha(R.lerpColor(R.lerpColor(text, accent, 0.35f), accent, hover), alpha));
+                return;
+            }
+            case AURORA: {
+                float r = rad(Math.min(h / 2f, 10f));
+                if (hover > 0.02f) glow(x, y, w, h, r, accent2, hover, alpha);
+                R.rounded(x, y, w, h, r, R.alpha(R.lerpColor(panelShade(0.07f, 0xF0), panelShade(0.13f, 0xF0), hover), alpha));
+                R.roundedOutline(x, y, w, h, r, 1f, R.alpha(R.lerpColor(0x34FFFFFF, accent2, hover), alpha));
+                R.textCentered(label, x + w / 2f, ty, R.alpha(Ui.text, alpha));
+                return;
+            }
+            default: break;
         }
         if (Glass.on()) {
             Glass.surface(x, y, w, h, rad(Math.min(h / 2f, 9f)), alpha, hover, hover * 0.22f, 1f);
-            R.textCentered(label, x + w / 2f, y + (h - 8) / 2f, R.alpha(Ui.text, alpha));
+            R.textCentered(label, x + w / 2f, ty, R.alpha(Ui.text, alpha));
             return;
         }
         R.rounded(x, y, w, h, rad(4f), R.alpha(R.lerpColor(panelShade(0.06f, 255), panelShade(0.14f, 255), hover), alpha));
         R.roundedOutline(x, y, w, h, rad(4f), 1f, R.alpha(R.lerpColor(0x60FFFFFF, accent, hover), alpha));
-        R.textCentered(label, x + w / 2f, y + (h - 8) / 2f, R.alpha(Ui.text, alpha));
+        R.textCentered(label, x + w / 2f, ty, R.alpha(Ui.text, alpha));
     }
 
     public static void primaryButton(float x, float y, float w, float h, String label, float hover, float alpha) {
-        if (flat()) {
-            R.rounded(x, y, w, h, rad(4f), R.alpha(R.lerpColor(accent, R.lerpColor(accent, 0xFF000000, 0.15f), hover), alpha));
-            R.textCentered(label, x + w / 2f, y + (h - 8) / 2f, R.alpha(0xFFFFFFFF, alpha));
-            return;
+        float ty = y + (h - 8) / 2f;
+        switch (style()) {
+            case BRUTAL: {
+                float d = label.isEmpty() ? 0f : 2f * hover;
+                R.rounded(x + 2, y + 2, w, h, rad(4f), R.alpha(INK, alpha));
+                inkBox(x + d, y + d, w, h, rad(4f), accent, 0f, 1.5f, alpha);
+                R.textCentered(label, x + d + w / 2f, ty + d, R.alpha(on(accent), alpha));
+                return;
+            }
+            case TERMINAL: {
+                R.rect(x, y, w, h, R.alpha(R.lerpColor(R.lerpColor(accent, 0xFF000000, 0.25f), accent, hover), alpha));
+                R.textCentered(label, x + w / 2f, ty, R.alpha(on(accent), alpha));
+                return;
+            }
+            case AURORA: {
+                float r = rad(Math.min(h / 2f, 10f));
+                glow(x, y, w, h, r, accent, 0.6f + 0.4f * hover, alpha);
+                // the fill drifts between the two aurora colours
+                float s = 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 900.0);
+                int fill = R.lerpColor(accent, accent2, s * 0.6f + hover * 0.2f);
+                R.rounded(x, y, w, h, r, R.alpha(fill, alpha));
+                R.textCentered(label, x + w / 2f, ty, R.alpha(on(fill), alpha));
+                return;
+            }
+            default: break;
         }
         if (Glass.on()) {
             Glass.surface(x, y, w, h, rad(Math.min(h / 2f, 9f)), alpha, 0.5f + hover * 0.5f, 0.85f + hover * 0.15f, 1f);
-            R.textCentered(label, x + w / 2f, y + (h - 8) / 2f, R.alpha(Ui.text, alpha));
+            R.textCentered(label, x + w / 2f, ty, R.alpha(Ui.text, alpha));
             return;
         }
         R.rounded(x, y, w, h, rad(4f), R.alpha(R.lerpColor(R.lerpColor(accent, 0xFF000000, 0.2f), accent, hover), alpha));
-        R.textCentered(label, x + w / 2f, y + (h - 8) / 2f, R.alpha(0xFF071012, alpha));
+        R.textCentered(label, x + w / 2f, ty, R.alpha(0xFF071012, alpha));
     }
 
     /** Pill switch 24x12. t = 0..1 animated state. */
     public static void toggle(float x, float y, float t, float alpha) {
-        if (flat()) {
-            R.rounded(x, y, 24, 12, rad(6f), R.alpha(R.lerpColor(0xFFAEB9C3, accent, t), alpha));
-            R.rounded(x + 2 + t * 12, y + 2, 8, 8, rad(4f), R.alpha(0xFFFFFFFF, alpha));
-            return;
+        switch (style()) {
+            case BRUTAL: {
+                inkBox(x, y, 24, 12, rad(6f), R.lerpColor(0xFFFFFFFF, accent, t), 0f, 1.3f, alpha);
+                float kx = x + 2 + t * 12;
+                inkBox(kx, y + 2, 8, 8, rad(2f), 0xFFFFFFFF, 0f, 1.2f, alpha);
+                return;
+            }
+            case TERMINAL: {
+                R.rect(x, y, 24, 12, R.alpha(termFill(0xC0), alpha));
+                if (t > 0.01f) R.rect(x, y, 24, 12, R.alpha(accentA((int) (0x40 * t)), alpha));
+                frame(x, y, 24, 12, 1f, R.alpha(accentA(0x60 + (int) (0x9F * t)), alpha));
+                R.rect(x + 2 + t * 12, y + 2, 8, 8, R.alpha(t > 0.5f ? accent : accentA(0x70), alpha));
+                return;
+            }
+            case AURORA: {
+                if (t > 0.02f) glow(x, y, 24, 12, rad(6f), accent2, t * 0.7f, alpha);
+                R.rounded(x, y, 24, 12, rad(6f), R.alpha(R.lerpColor(0x40FFFFFF, R.lerpColor(accent, accent2, 0.35f), t), alpha));
+                R.rounded(x + 2 + t * 12, y + 2, 8, 8, rad(4f), R.alpha(0xFFFFFFFF, alpha));
+                return;
+            }
+            default: break;
         }
         if (Glass.on()) {
             Glass.surface(x, y, 24, 12, rad(6f), alpha, 0f, t * 0.9f, 0.7f);
@@ -226,16 +389,33 @@ public final class Ui {
     }
 
     public static void slider(float x, float y, float w, float frac, float hover, float alpha) {
-        if (flat()) {
-            float f = Math.max(0f, Math.min(1f, frac));
-            R.rounded(x, y + 4, w, 4, 2f, R.alpha(0xFFD3DAE0, alpha));
-            R.rounded(x, y + 4, Math.max(4, w * f), 4, 2f, R.alpha(accent, alpha));
-            float r = 4.5f + hover;
-            R.roundedOutline(x + w * f - r, y + 6 - r, r * 2, r * 2, r, 1.5f, R.alpha(accent, alpha));
-            R.rounded(x + w * f - r + 1, y + 6 - r + 1, r * 2 - 2, r * 2 - 2, r - 1, R.alpha(0xFFFFFFFF, alpha));
-            return;
-        }
         frac = Math.max(0f, Math.min(1f, frac));
+        switch (style()) {
+            case BRUTAL: {
+                inkBox(x, y + 3, w, 6, rad(3f), 0xFFFFFFFF, 0f, 1.2f, alpha);
+                if (w * frac > 2) R.rounded(x + 1, y + 4, Math.max(2, w * frac - 2), 4, rad(2f), R.alpha(accent, alpha));
+                float s = 9f + hover;
+                inkBox(x + w * frac - s / 2f, y + 6 - s / 2f, s, s, rad(2f), 0xFFFFFFFF, 1.5f, 1.2f, alpha);
+                return;
+            }
+            case TERMINAL: {
+                R.rect(x, y + 6, w, 1, R.alpha(accentA(0x50), alpha));
+                // the filled part as a row of blocks
+                for (float bx = x; bx + 3 <= x + w * frac; bx += 4) R.rect(bx, y + 4, 3, 5, R.alpha(accent, alpha));
+                R.rect(x + w * frac - 1.5f, y + 1, 3, 10, R.alpha(R.lerpColor(accent, 0xFFFFFFFF, 0.3f + 0.4f * hover), alpha));
+                return;
+            }
+            case AURORA: {
+                R.rounded(x, y + 4, w, 4, rad(2f), R.alpha(0x99060B0D, alpha));
+                if (w * frac > 1) gradient(x, y + 4, w * frac, 4, R.alpha(accent, alpha), R.alpha(accent2, alpha), R.alpha(accent, alpha), R.alpha(accent2, alpha));
+                float kr = 4.5f + hover;
+                float kx = x + w * frac - kr;
+                glow(kx, y + 6 - kr, kr * 2, kr * 2, kr, accent2, 0.5f + 0.5f * hover, alpha);
+                R.rounded(kx, y + 6 - kr, kr * 2, kr * 2, kr, R.alpha(0xFFFFFFFF, alpha));
+                return;
+            }
+            default: break;
+        }
         if (Glass.on()) {
             R.rounded(x, y + 4, w, 4, rad(2f), R.alpha(0x99060B0D, alpha));
             R.rounded(x, y + 4, Math.max(4, w * frac), 4, rad(2f), R.alpha(accent, alpha));
@@ -251,12 +431,28 @@ public final class Ui {
         R.rounded(x + w * frac - r, y + 6 - r, r * 2, r * 2, r, R.alpha(0xFFFFFFFF, alpha));
     }
 
-    /** Frame of the text boxes: a dark inset in glass mode. */
+    /** Frame of the text boxes. */
     private static void boxFrame(float x, float y, float w, float h, boolean focused, float alpha) {
-        if (flat()) {
-            R.rounded(x, y, w, h, rad(3f), R.alpha(0xFFFFFFFF, alpha));
-            R.roundedOutline(x, y, w, h, rad(3f), 1f, R.alpha(focused ? accent : FLAT_BORDER, alpha));
-            return;
+        switch (style()) {
+            case BRUTAL:
+                if (focused) R.rounded(x + 2, y + 2, w, h, rad(3f), R.alpha(accent, alpha));
+                inkBox(x, y, w, h, rad(3f), 0xFFFFFFFF, 0f, focused ? 2f : 1.4f, alpha);
+                return;
+            case TERMINAL:
+                R.rect(x, y, w, h, R.alpha(termFill(0xD0), alpha));
+                if (focused) frame(x, y, w, h, 1f, R.alpha(accent, alpha));
+                else R.rect(x, y + h - 1, w, 1, R.alpha(accentA(0x90), alpha));
+                return;
+            case AURORA:
+                R.rounded(x, y, w, h, rad(5f), R.alpha(0xB005070C, alpha));
+                if (focused) {
+                    glow(x, y, w, h, rad(5f), accent2, 0.6f, alpha);
+                    R.roundedOutline(x, y, w, h, rad(5f), 1f, R.alpha(accent2, alpha));
+                } else {
+                    R.roundedOutline(x, y, w, h, rad(5f), 1f, R.alpha(0x28FFFFFF, alpha));
+                }
+                return;
+            default: break;
         }
         if (Glass.on()) {
             R.rounded(x, y, w, h, rad(4f), R.alpha(0xCC04080A, alpha));
@@ -268,12 +464,17 @@ public final class Ui {
         R.roundedOutline(x, y, w, h, rad(3f), 1f, R.alpha(focused ? accent : 0x50FFFFFF, alpha));
     }
 
+    /** Placeholder text colour of the text boxes. */
+    private static int hint(int darkA) {
+        return light() ? (MUTED & 0xFFFFFF) | (darkA == 0x70 ? 0xFF000000 : 0xA0000000) : (darkA << 24) | 0xFFFFFF;
+    }
+
     /** Text box whose "_" caret always sits at the end of the text (used by the settings screens). */
     public static void textBox(float x, float y, float w, float h, String text, String placeholder, boolean focused, float alpha) {
         boxFrame(x, y, w, h, focused, alpha);
         float ty = y + (h - 8) / 2f;
         if ((text == null || text.isEmpty()) && !focused) {
-            R.text(placeholder, x + 5, ty, R.alpha(flat() ? MUTED : 0x70FFFFFF, alpha));
+            R.text(placeholder, x + 5, ty, R.alpha(hint(0x70), alpha));
             return;
         }
         String vis = text == null ? "" : text;
@@ -292,7 +493,7 @@ public final class Ui {
         float ty = y + (h - 8) / 2f;
         String t = text == null ? "" : text;
         if (t.isEmpty() && !focused) {
-            R.text(placeholder, x + 5, ty, R.alpha(flat() ? MUTED : 0x70FFFFFF, alpha));
+            R.text(placeholder, x + 5, ty, R.alpha(hint(0x70), alpha));
             return;
         }
         cursor = Math.max(0, Math.min(cursor, t.length()));
@@ -301,7 +502,7 @@ public final class Ui {
         while (end > cursor && R.width(t.substring(start, end)) > w - 14) end--;
         if (t.isEmpty()) {
             // empty and focused: hint text stays visible next to the caret
-            R.text(placeholder, x + 8, ty, R.alpha(flat() ? (MUTED & 0xFFFFFF) | 0xA0000000 : 0x50FFFFFF, alpha));
+            R.text(placeholder, x + 8, ty, R.alpha(hint(0x50), alpha));
         } else {
             R.text(t.substring(start, end), x + 5, ty, R.alpha(Ui.text, alpha));
         }
@@ -337,10 +538,31 @@ public final class Ui {
     }
 
     public static void panel(float x, float y, float w, float h, float alpha) {
-        if (flat()) {
-            R.rounded(x - 1, y + 1, w + 2, h + 2, rad(7f), R.alpha(0x40000000, alpha));
-            R.rounded(x, y, w, h, rad(6f), R.alpha(FLAT_BG, alpha));
-            return;
+        switch (style()) {
+            case BRUTAL:
+                // cream paper, thick ink outline, big hard shadow
+                inkBox(x, y, w, h, rad(6f), FLAT_BG, 5f, 2f, alpha);
+                return;
+            case TERMINAL:
+                R.rect(x, y, w, h, R.alpha(termFill(0xF2), alpha));
+                scanlines(x, y, w, h, alpha);
+                frame(x, y, w, h, 1f, R.alpha(accentA(0x90), alpha));
+                frame(x + 3, y + 3, w - 6, h - 6, 1f, R.alpha(accentA(0x22), alpha));
+                brackets(x - 2, y - 2, w + 4, h + 4, 12f, 2f, R.alpha(accent, alpha));
+                return;
+            case AURORA: {
+                float r = rad(12f);
+                glow(x, y, w, h, r, accent, 1f, alpha);
+                R.rounded(x, y, w, h, r, R.alpha(panelShade(-0.1f, 0xEE), alpha));
+                // the aurora: a soft band of the two colours across the top, fading down
+                float inset = Math.max(2f, r * 0.6f), bandH = Math.min(h * 0.45f, 120f);
+                gradient(x + inset, y + 1, w - inset * 2, bandH,
+                        R.alpha((0x30 << 24) | (accent & 0xFFFFFF), alpha), R.alpha((0x30 << 24) | (accent2 & 0xFFFFFF), alpha), 0, 0);
+                R.roundedOutline(x, y, w, h, r, 1.2f, R.alpha(R.lerpColor(accent, accent2, 0.5f) & 0x90FFFFFF, alpha));
+                shimmer(x + r, y, w - r * 2, alpha);
+                return;
+            }
+            default: break;
         }
         if (Glass.on()) {
             Glass.shadow(x, y, w, h, rad(12f), alpha);
@@ -354,9 +576,19 @@ public final class Ui {
 
     /** Dark veil behind a whole menu (lighter when the picture behind is blurred). */
     public static void backdrop(float w, float h, float alpha) {
-        if (flat()) {
-            R.rect(0, 0, w, h, R.alpha(backdropAlpha(0x90) << 24, alpha));
-            return;
+        switch (style()) {
+            case BRUTAL:
+                R.rect(0, 0, w, h, R.alpha(backdropAlpha(0x90) << 24, alpha));
+                return;
+            case TERMINAL:
+                R.rect(0, 0, w, h, R.alpha(backdropAlpha(0xC0) << 24, alpha));
+                return;
+            case AURORA:
+                R.rect(0, 0, w, h, R.alpha(backdropAlpha(0xA0) << 24, alpha));
+                gradient(0, h * 0.35f, w, h * 0.65f, 0, 0,
+                        R.alpha((0x34 << 24) | (accent & 0xFFFFFF), alpha), R.alpha((0x34 << 24) | (accent2 & 0xFFFFFF), alpha));
+                return;
+            default: break;
         }
         if (Glass.on()) Glass.backdrop(w, h, alpha);
         else R.rect(0, 0, w, h, R.alpha(backdropAlpha(0xA0) << 24, alpha));
@@ -369,9 +601,20 @@ public final class Ui {
 
     /** Left column of the two-column menus. */
     public static void sidebar(float x, float y, float w, float h, float alpha) {
-        if (flat()) {
-            R.rounded(x, y, w, h, rad(6f), R.alpha(FLAT_SIDE, alpha));
-            return;
+        switch (style()) {
+            case BRUTAL:
+                R.rounded(x, y, w, h, rad(6f), R.alpha(FLAT_SIDE, alpha));
+                R.roundedOutline(x, y, w, h, rad(6f), 2f, R.alpha(INK, alpha));
+                return;
+            case TERMINAL:
+                R.rect(x, y, w, h, R.alpha(0x70000000, alpha));
+                frame(x, y, w, h, 1f, R.alpha(accentA(0x50), alpha));
+                return;
+            case AURORA:
+                R.rounded(x, y, w, h, rad(12f), R.alpha(panelShade(-0.35f, 0xB0), alpha));
+                R.roundedOutline(x, y, w, h, rad(12f), 1f, R.alpha(0x1CFFFFFF, alpha));
+                return;
+            default: break;
         }
         if (Glass.on()) R.rounded(x, y, w, h, rad(12f), R.alpha((int) (0x58 * opacity()) << 24, alpha));
         else R.rounded(x, y, w, h, rad(7f), R.alpha(panelShade(-0.25f, 0xF0), alpha));
@@ -382,14 +625,36 @@ public final class Ui {
      * (no accent, and no outline in the classic look).
      */
     public static void card(float x, float y, float w, float h, float hover, float accentT, float alpha) {
-        if (flat()) {
-            R.rounded(x, y + 1, w, h, rad(4f), R.alpha(0x14000000, alpha));   // a soft shadow under each card
-            R.rounded(x, y, w, h, rad(4f), R.alpha(R.lerpColor(FLAT_CARD, 0xFFF6F9FC, hover), alpha));
-            R.roundedOutline(x, y, w, h, rad(4f), 1f, R.alpha(R.lerpColor(FLAT_BORDER, accent, hover), alpha));
-            return;
+        float at = Math.max(0f, accentT);
+        switch (style()) {
+            case BRUTAL: {
+                // the hard shadow shrinks under the mouse (the card is "pressed"); "on" cards get a tint of the accent
+                float off = accentT < 0f ? 0f : 3f - 2f * hover;
+                int fill = R.lerpColor(FLAT_CARD, accent, at * 0.10f);
+                if (accentT < 0f) fill = R.lerpColor(fill, 0xFFFFF6DA, hover);
+                inkBox(x, y, w, h, rad(4f), fill, off, accentT < 0f ? 1f : 1.5f, alpha);
+                if (at > 0.01f && accentT >= 0f) R.rect(x + 1.5f, y + 3, 3, h - 6, R.alpha(accent, alpha * at));
+                return;
+            }
+            case TERMINAL: {
+                R.rect(x, y, w, h, R.alpha(accentA(0x07 + (int) (0x16 * hover)), alpha));
+                if (accentT >= 0f) {
+                    frame(x, y, w, h, 1f, R.alpha(accentA(0x2A + (int) (0x80 * Math.max(hover, at * 0.6f))), alpha));
+                    if (hover > 0.05f) brackets(x - 1, y - 1, w + 2, h + 2, 5f, 1f, R.alpha(accentA((int) (0xFF * hover)), alpha));
+                    if (at > 0.01f) R.rect(x, y, 2, h, R.alpha(accent, alpha * at));
+                }
+                return;
+            }
+            case AURORA: {
+                float r = rad(Math.min(8f, h / 2f));
+                if (at > 0.01f && accentT >= 0f) glow(x, y, w, h, r, accent2, at * 0.45f, alpha);
+                R.rounded(x, y, w, h, r, R.alpha(R.lerpColor(panelShade(0.05f, 0xD0), panelShade(0.11f, 0xD0), hover), alpha));
+                if (accentT >= 0f) R.roundedOutline(x, y, w, h, r, 1f, R.alpha(R.lerpColor(0x1EFFFFFF, accent2, Math.max(hover, at * 0.55f)), alpha));
+                return;
+            }
+            default: break;
         }
         if (Glass.on()) {
-            float at = Math.max(0f, accentT);
             Glass.surface(x, y, w, h, rad(Math.min(8f, h / 2f)), alpha, hover * 0.8f, Math.max(hover * 0.12f, at * 0.12f), 0.5f);
             return;
         }
@@ -401,12 +666,26 @@ public final class Ui {
         R.roundedOutline(x, y, w, h, rad(5f), 1f, R.alpha(R.lerpColor(0x28FFFFFF, accentA(0x90), Math.max(hover, accentT * 0.6f)), alpha));
     }
 
-    /** The two big buttons of the main FzClient menu. */
+    /** Big buttons (a menu's main choices). */
     public static void bigCard(float x, float y, float w, float h, float hover, float alpha) {
-        if (flat()) {
-            R.rounded(x, y, w, h, rad(6f), R.alpha(R.lerpColor(FLAT_CARD, 0xFFF4F8FB, hover), alpha));
-            R.roundedOutline(x, y, w, h, rad(6f), 1.2f, R.alpha(R.lerpColor(FLAT_BORDER, accent, hover), alpha));
-            return;
+        switch (style()) {
+            case BRUTAL:
+                inkBox(x, y, w, h, rad(6f), R.lerpColor(FLAT_CARD, 0xFFFFF1C9, hover), 4f - 2f * hover, 2f, alpha);
+                return;
+            case TERMINAL:
+                R.rect(x, y, w, h, R.alpha(termFill(0xE0), alpha));
+                if (hover > 0.01f) R.rect(x, y, w, h, R.alpha(accentA((int) (0x30 * hover)), alpha));
+                frame(x, y, w, h, 1f, R.alpha(accentA(0x80 + (int) (0x7F * hover)), alpha));
+                brackets(x - 2, y - 2, w + 4, h + 4, 8f, 2f, R.alpha(accent, alpha));
+                return;
+            case AURORA: {
+                float r = rad(14f);
+                glow(x, y, w, h, r, accent2, 0.5f + 0.5f * hover, alpha);
+                R.rounded(x, y, w, h, r, R.alpha(R.lerpColor(panelShade(0.05f, 0xF0), panelShade(0.12f, 0xF0), hover), alpha));
+                R.roundedOutline(x, y, w, h, r, 1.2f, R.alpha(R.lerpColor(accent, accent2, 0.5f + 0.5f * hover), alpha));
+                return;
+            }
+            default: break;
         }
         if (Glass.on()) {
             Glass.surface(x, y, w, h, rad(14f), alpha, hover, hover * 0.30f, 1f);

@@ -7,9 +7,7 @@ import dev.fzkc.fzhud.render.Anim;
 import dev.fzkc.fzhud.render.Icons;
 import dev.fzkc.fzhud.render.R;
 import net.minecraft.client.gui.GuiScreen;
-import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.util.ChatAllowedCharacters;
-import net.minecraft.util.ResourceLocation;
 import org.lwjgl.input.Keyboard;
 
 import java.util.ArrayList;
@@ -42,8 +40,6 @@ public class ModsScreen extends FzScreen {
         return i == CLIENT_CAT ? "menu_options" : Icons.category(i);
     }
     private static int cat = 0;
-    /** Dashboard style: showing the home page (tiles, rings, recent changes) instead of a category's cards. */
-    private static boolean home = true;
     private static final float SW = 130;
     /** Card height / gap from the UI page. */
     private static float CARD_H() { return dev.fzkc.fzhud.Modules.uiCardHeight.get(); }
@@ -60,10 +56,9 @@ public class ModsScreen extends FzScreen {
     private int cursor;
     private final Map<Object, Anim> anims = new HashMap<Object, Anim>();
 
-    /** Dev check (DevTest "mods"): which category or the dashboard home the next screen opens on. */
-    public static void devShow(int category, boolean onHome) {
+    /** Dev check (DevTest "mods"): which category the next screen opens on. */
+    public static void devShow(int category) {
         cat = category;
-        home = onHome;
     }
 
     /** The HUD editor: back to the one this was opened from (Right Shift), or a new one. */
@@ -93,8 +88,7 @@ public class ModsScreen extends FzScreen {
     private float py() { return (vh - H()) / 2f; }
     /** Left edge of the sidebar (left or right side of the panel, see the UI page). */
     private float sx() { return Ui.sidebarRight() ? px() + W() - SW : px(); }
-    private boolean top() { return Ui.sidebarTop() || Ui.flat(); }
-    private boolean showHome() { return Ui.flat() && home && query.trim().isEmpty(); }
+    private boolean top() { return Ui.sidebarTop(); }
     private float x0() { return top() || Ui.sidebarRight() ? px() + 14 : px() + SW + 14; }
     private float cw() { return top() ? W() - 28 : W() - SW - 28; }
     /** Top layout: row 1 = logo + search, row 2 = category tabs + buttons, then the cards. */
@@ -272,24 +266,13 @@ public class ModsScreen extends FzScreen {
         float o = open.update(1f);
         Ui.backdrop(vw, vh, o);
         Ui.panel(px(), py(), W(), H(), o);
-        if (showHome()) {
-            renderHome(mx, my, o);
-            Decoration.corner(vw, vh, o);
-            return;
-        }
-
         // ---- categories: sidebar, or a row of tabs along the top
         if (!top()) {
             Ui.sidebar(sx(), py(), SW, H(), o);
             Ui.title(sx() + 10, py() + 4, 100, R.alpha(Ui.accent, o));
             R.text("Mods & Settings", sx() + 15, py() + 41, R.alpha(Ui.MUTED, o));
         } else {
-            if (Ui.flat()) {
-                float[] hr = homeRect();
-                Ui.button(hr[0], hr[1], hr[2], hr[3], "‹ ホーム", anim("home", 0).update(in(mx, my, hr) ? 1 : 0), o);
-            } else {
-                Ui.title(x0() - 2, py() + 6, 66, R.alpha(Ui.accent, o));
-            }
+            Ui.title(x0() - 2, py() + 6, 66, R.alpha(Ui.accent, o));
         }
         int detail = top() ? tabDetail() : 0;
         boolean icons = detail == 0;
@@ -380,207 +363,14 @@ public class ModsScreen extends FzScreen {
         if (maxScroll > 0) {
             float barH = Math.max(20, ch() * ch() / content);
             float barY = y0() + (ch() - barH) * (sc / maxScroll);
-            R.rounded(x0() + cw() + 7, barY, 3, barH, 1.5f, R.alpha(Ui.flat() ? 0x50000000 : 0x70FFFFFF, o));
+            R.rounded(x0() + cw() + 7, barY, 3, barH, 1.5f, R.alpha(Ui.light() ? 0x50000000 : 0x70FFFFFF, o));
         }
         Decoration.corner(vw, vh, o);
-    }
-
-    // ================================================================== dashboard home
-
-    /** Tile colours: すべて, HUD, PvP, Visual, Server, Hypixel, Utility. */
-    private static final int[] TILE = {0xFF4CAF50, 0xFFA23CBF, 0xFF2D9CEB, 0xFFEF5350, 0xFFE73370, 0xFFF0A020, 0xFF4C5BC0};
-    private static final float TILE_H = 56;
-    private final Anim recentScroll = new Anim(0f, 16f);
-    private float recentScrollTarget;
-
-    private float[] homeRect() { return new float[]{x0(), py() + 12, R.width(dev.fzkc.fzhud.util.Lang.t("‹ ホーム")) + 18, 20}; }
-    private float rightW() { return Math.max(150, Math.min(200, cw() * 0.3f)); }
-    private float mainW() { return cw() - rightW() - 12; }
-    private float tileW() { return (mainW() - 24) / 4f; }
-
-    private float[] tileRect(int i) {
-        int c = i % 4, r = i / 4;   // 4 across: すべて and the 6 categories fit in 2 rows
-        return new float[]{x0() + c * (tileW() + 8), py() + 46 + r * (TILE_H + 8), tileW(), TILE_H};
-    }
-
-    private float[] recentRect() {
-        return new float[]{x0() + mainW() + 12, py() + 46, rightW(), H() - 56};
-    }
-
-    /** Home header buttons, left of "Client Settings": 0 = presets, 1 = edit HUD, 2 = close. */
-    private float[] homeAction(int k) {
-        float wClose = actionW("閉じる"), wEdit = actionW("HUD編集"), wPreset = actionW("プリセット");
-        float right = clientX() - 6, y = py() + 12;
-        if (k == 2) return new float[]{right - wClose, y, wClose, 20};
-        if (k == 1) return new float[]{right - wClose - 6 - wEdit, y, wEdit, 20};
-        return new float[]{right - wClose - 6 - wEdit - 6 - wPreset, y, wPreset, 20};
-    }
-
-    /** ON / all of the switchable features in a category. */
-    private int[] onCount(int c) {
-        int on = 0, n = 0;
-        for (Module m : all()) {
-            if (!inCat(m, c, false) || !m.toggleable) continue;
-            n++;
-            if (m.enabled) on++;
-        }
-        return new int[]{on, n};
-    }
-
-    private void renderHome(int mx, int my, float o) {
-        // header: logo, buttons, client settings, language, search
-        Ui.title(x0() - 2, py() + 6, 66, R.alpha(Ui.accent, o));
-        float[] pr = homeAction(0), er = homeAction(1), cr = homeAction(2);
-        Ui.button(pr[0], pr[1], pr[2], pr[3], "プリセット", anim("preset", 0).update(in(mx, my, pr) ? 1 : 0), o);
-        Ui.primaryButton(er[0], er[1], er[2], er[3], "HUD編集", anim("edit", 0).update(in(mx, my, er) ? 1 : 0), mc.theWorld != null ? o : o * 0.5f);
-        Ui.button(cr[0], cr[1], cr[2], cr[3], "閉じる", anim("close", 0).update(in(mx, my, cr) ? 1 : 0), o);
-        float ch = anim("client", 0).update(Ui.inside(mx, my, clientX(), clientY(), clientW(), 20) ? 1 : 0);
-        Ui.button(clientX(), clientY(), clientW(), 20, CLIENT_LABEL, ch, o);
-        Ui.langButton(langX(), py() + 12, anim("lang", 0).update(Ui.inside(mx, my, langX(), py() + 12, Ui.langW(), 20) ? 1 : 0), o);
-        cursor = Math.max(0, Math.min(cursor, query.length()));
-        Ui.textBox(searchX(), py() + 12, searchW(), SEARCH_H, query, "⌕ 検索", true, cursor, o);
-        R.rect(x0(), py() + 38, cw(), 1, R.alpha(Ui.LINE, o));
-
-        // tiles: name, how many features, a big faint icon, and a darker "show" strip
-        for (int i = 0; i < CLIENT_CAT && i < TILE.length; i++) {
-            float[] r = tileRect(i);
-            float h = anim("tile" + i, 0).update(in(mx, my, r) ? 1 : 0);
-            int c = R.lerpColor(TILE[i], R.lerpColor(TILE[i], 0xFFFFFFFF, 0.12f), h);
-            float strip = 12;
-            R.rounded(r[0], r[1], r[2], r[3], Ui.rad(3f), R.alpha(c, o));
-            R.rect(r[0], r[1] + r[3] - strip, r[2], strip - Math.min(Ui.rad(3f), 3f), R.alpha(R.lerpColor(c, 0xFF000000, 0.14f), o));
-            R.rounded(r[0], r[1] + r[3] - strip, r[2], strip, Ui.rad(3f), R.alpha(R.lerpColor(c, 0xFF000000, 0.14f), o));
-            Icons.draw(catIcon(i), r[0] + r[2] - 42, r[1] + 5, 34, R.alpha(0x40FFFFFF, o));
-            boolean ns = R.noShadow;
-            R.noShadow = false;   // white on colour reads better with a shadow
-            R.textScaled(CATS[i], r[0] + 7, r[1] + 6, 1.25f, R.alpha(0xFFFFFFFF, o));
-            String n = String.valueOf(count(i));
-            R.textScaled(n, r[0] + r[2] - 7 - R.width(n) * 2f, r[1] + r[3] - strip - 18, 2f, R.alpha(0xFFFFFFFF, o));
-            R.noShadow = ns;
-            R.textCentered("表示", r[0] + r[2] / 2f, r[1] + r[3] - strip + 2, R.alpha(0xFFFFFFFF, o));
-        }
-
-        // rings: how many of each category's features are switched on
-        float top = py() + 46 + 2 * (TILE_H + 8) + 6, bottom = py() + H() - 10;
-        int n = Math.min(CLIENT_CAT, TILE.length) - 1;
-        float slot = mainW() / n;
-        float rad = Math.max(10, Math.min(slot / 2f - 8, (bottom - top - 16) / 2f));
-        for (int k = 0; k < n; k++) {
-            int i = k + 1;
-            float cx = x0() + slot * k + slot / 2f;
-            int[] oc = onCount(i);
-            float frac = oc[1] == 0 ? 0 : oc[0] / (float) oc[1];
-            float f = anim("ring" + i, 0).update(frac);
-            R.textScaledCentered(CATS[i], cx, top, 1.1f, R.alpha(TILE[i], o));
-            float cy = top + 14 + rad;
-            Ui.ring(cx, cy, rad, rad * 0.72f, 0f, 1f, R.alpha(0xFFD5DADF, o));
-            Ui.ring(cx, cy, rad, rad * 0.72f, 0f, f, R.alpha(TILE[i], o));
-            String pct = Math.round(frac * 100) + "%";
-            R.textScaledCentered(pct, cx, cy - 6, 1.4f, R.alpha(0xFFB4BEC5, o));
-            R.textCentered(oc[0] + " / " + oc[1], cx, cy + rad + 3, R.alpha(Ui.MUTED, o));
-        }
-
-        // recent changes
-        float[] rr = recentRect();
-        Ui.card(rr[0], rr[1], rr[2], rr[3], 0f, -1f, o);
-        R.textCentered("最近の変更", rr[0] + rr[2] / 2f, rr[1] + 6, R.alpha(Ui.text, o));
-        List<RecentActions.Entry> list = RecentActions.list();
-        float rowH = 20, listY = rr[1] + 20, listH = rr[3] - 24;
-        float maxScroll = Math.max(0, list.size() * rowH - listH);
-        recentScrollTarget = Math.max(0, Math.min(maxScroll, recentScrollTarget));
-        float sc = recentScroll.update(recentScrollTarget);
-        Ui.scissor(rr[0], listY, rr[2], listH);
-        if (list.isEmpty()) R.textCentered("まだ変更はありません", rr[0] + rr[2] / 2f, listY + 10, R.alpha(Ui.MUTED, o));
-        for (int i = 0; i < list.size(); i++) {
-            float y = listY + i * rowH - sc;
-            if (y + rowH < listY || y > listY + listH) continue;
-            RecentActions.Entry e = list.get(i);
-            boolean over = Ui.within(mx, my, rr[0] + 2, y, rr[2] - 4, rowH) && my >= listY && my < listY + listH;
-            if (over && e.module != null) R.rounded(rr[0] + 3, y, rr[2] - 6, rowH, 3f, R.alpha(0x14000000, o));
-            int dot = e.kind == RecentActions.ON ? 0xFF43A047 : e.kind == RecentActions.OFF ? 0xFFE53935
-                    : e.kind == RecentActions.MANY ? 0xFF7A8992 : 0xFFF0B429;
-            R.rounded(rr[0] + 8, y + 4, 5, 5, 2.5f, R.alpha(dot, o));
-            Module m = RecentActions.module(e.module);
-            String name = e.kind == RecentActions.MANY ? dev.fzkc.fzhud.util.Lang.t("まとめて変更")
-                    : m != null ? m.name : String.valueOf(e.module);
-            String detail = e.kind == RecentActions.ON ? "ON" : e.kind == RecentActions.OFF ? "OFF"
-                    : e.kind == RecentActions.MANY ? dev.fzkc.fzhud.util.Lang.f("{0} 件", e.detail) : dev.fzkc.fzhud.util.Lang.t(e.detail);
-            float tx = rr[0] + 17, room = rr[2] - 24;
-            String nm = Ui.trim(name, room);
-            R.text(nm, tx, y + 2, R.alpha(0xFF2F80C9, o));
-            float dx = tx + R.width(nm) + 4;
-            if (dx < rr[0] + rr[2] - 10) R.text(Ui.trim(detail, rr[0] + rr[2] - 8 - dx), dx, y + 2, R.alpha(Ui.text, o));
-            String ago = RecentActions.ago(e.time);
-            R.text(ago, rr[0] + rr[2] - 8 - R.width(ago), y + 11, R.alpha(Ui.MUTED, o));
-        }
-        Ui.endScissor();
-    }
-
-    private void clickHome(int mx, int my) {
-        for (int i = 0; i < CLIENT_CAT && i < TILE.length; i++) {
-            if (in(mx, my, tileRect(i))) {
-                cat = i;
-                home = false;
-                scrollTarget = 0;
-                return;
-            }
-        }
-        if (in(mx, my, homeAction(0))) {
-            mc.displayGuiScreen(new PresetScreen(this));
-            return;
-        }
-        if (in(mx, my, homeAction(1))) {
-            editHud();
-            return;
-        }
-        if (in(mx, my, homeAction(2))) {
-            UiSound.cancel();
-            mc.displayGuiScreen(parent);
-            return;
-        }
-        if (Ui.inside(mx, my, clientX(), clientY(), clientW(), 20)) {
-            mc.displayGuiScreen(new SettingsScreen(Modules.clientPage(), this));
-            return;
-        }
-        if (Ui.inside(mx, my, langX(), py() + 12, Ui.langW(), 20)) {
-            dev.fzkc.fzhud.util.Lang.toggle();
-            return;
-        }
-        if (Ui.inside(mx, my, searchX(), py() + 12, searchW(), SEARCH_H)) {
-            cursor = Ui.cursorFromX(query, searchX(), searchW(), cursor, mx);
-            return;
-        }
-        // a recent change: open that feature's settings
-        float[] rr = recentRect();
-        float rowH = 20, listY = rr[1] + 20, listH = rr[3] - 24;
-        if (!Ui.within(mx, my, rr[0], listY, rr[2], listH)) return;
-        int idx = (int) ((my - listY + recentScroll.value) / rowH);
-        List<RecentActions.Entry> list = RecentActions.list();
-        if (idx < 0 || idx >= list.size()) return;
-        Module m = RecentActions.module(list.get(idx).module);
-        if (m != null) {
-            UiSound.hit();
-            if (m.settings.isEmpty()) {
-                cat = 0;
-                home = false;
-            } else {
-                mc.displayGuiScreen(new SettingsScreen(m, this));
-            }
-        }
     }
 
     @Override
     protected void click(int mx, int my, int button) {
         if (button != 0) return;
-        if (showHome()) {
-            clickHome(mx, my);
-            return;
-        }
-        if (Ui.flat() && in(mx, my, homeRect())) {
-            home = true;
-            UiSound.cancel();
-            return;
-        }
         for (int i = 0; i < CLIENT_CAT; i++) {
             if (in(mx, my, catRect(i))) {
                 cat = i;
@@ -634,10 +424,6 @@ public class ModsScreen extends FzScreen {
 
     @Override
     protected void scroll(int mx, int my, int amount) {
-        if (showHome()) {
-            recentScrollTarget += amount * 20;
-            return;
-        }
         scrollTarget += amount * 34;
     }
 
@@ -693,7 +479,6 @@ public class ModsScreen extends FzScreen {
 
     /** Inserts text at the caret (so you can type between characters). */
     private void insert(String s) {
-        if (showHome()) cat = 0;   // a search from the home page looks through everything
         if (s == null) return;
         for (char ch : s.toCharArray()) {
             if (query.length() >= MAX_QUERY) break;
