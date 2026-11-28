@@ -25,7 +25,6 @@ import dev.fzkc.fzhud.util.HudValues;
 import dev.fzkc.fzhud.gui.EditScreen;
 import dev.fzkc.fzhud.gui.Decoration;
 import dev.fzkc.fzhud.gui.Glass;
-import dev.fzkc.fzhud.gui.MenuScreen;
 import dev.fzkc.fzhud.hud.ArmorStatus;
 import dev.fzkc.fzhud.hud.ClockSpeed;
 import dev.fzkc.fzhud.hud.Compass;
@@ -349,7 +348,7 @@ public class FzHud {
             }
         }
         if (editKey.isPressed() && mc.currentScreen == null) {
-            mc.displayGuiScreen(new MenuScreen());
+            mc.displayGuiScreen(new dev.fzkc.fzhud.gui.EditScreen(null));   // HUD editor, MODS in the middle
         }
     }
 

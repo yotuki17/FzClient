@@ -227,7 +227,8 @@ public class TabList extends HudElement {
         StringBuilder sb = new StringBuilder();
         if (d != null && !d.nicked) {
             String star = g.tabPrefix(dev.fzkc.fzhud.stats.Stats.shown(d, g));
-            if (!star.isEmpty()) sb.append(star).append(' ');
+            // reset after the star: the white team's letter has no colour code and took the star's colour
+            if (!star.isEmpty()) sb.append(star).append("§r ");
             ScorePlayerTeam team = info.getPlayerTeam();
             if (!dev.fzkc.fzhud.stats.Stats.lobby && dev.fzkc.fzhud.Modules.statsRankColors.get()
                     && info.getDisplayName() == null && team != null) {

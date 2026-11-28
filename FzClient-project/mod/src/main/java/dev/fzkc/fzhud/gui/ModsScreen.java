@@ -66,6 +66,16 @@ public class ModsScreen extends FzScreen {
         home = onHome;
     }
 
+    /** The HUD editor: back to the one this was opened from (Right Shift), or a new one. */
+    private void editHud() {
+        EditScreen.openFrom(mc, this, parent);
+    }
+
+    /** The HUD editor this was opened from (Right Shift's MODS), or null. */
+    public EditScreen editor() {
+        return parent instanceof EditScreen ? (EditScreen) parent : null;
+    }
+
     public ModsScreen(GuiScreen parent) {
         this.parent = parent;
     }
@@ -520,7 +530,7 @@ public class ModsScreen extends FzScreen {
             return;
         }
         if (in(mx, my, homeAction(1))) {
-            if (mc.theWorld != null) mc.displayGuiScreen(new EditScreen(this));
+            editHud();
             return;
         }
         if (in(mx, my, homeAction(2))) {
@@ -597,7 +607,7 @@ public class ModsScreen extends FzScreen {
             return;
         }
         if (in(mx, my, actionRect(1))) {
-            if (mc.theWorld != null) mc.displayGuiScreen(new EditScreen(this));
+            editHud();
             return;
         }
         if (in(mx, my, actionRect(2))) {

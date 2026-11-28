@@ -828,7 +828,7 @@ public class SettingsScreen extends FzScreen {
             return;
         }
         if (module instanceof HudElement && ((HudElement) module).movable() && Ui.inside(mx, my, moveX(), py() + 13, moveW(), 18)) {
-            if (mc.theWorld != null) mc.displayGuiScreen(new EditScreen(this));
+            EditScreen.openFrom(mc, this, parent);   // back to the editor it came from, so screens do not pile up
             return;
         }
         if (!pages().isEmpty() && my >= py() + 56 && my < py() + 74) {

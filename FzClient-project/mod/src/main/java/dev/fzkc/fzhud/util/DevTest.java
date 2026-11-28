@@ -71,6 +71,7 @@ public class DevTest {
         else if ("vc".equals(MODE)) vc(mc, w);
         else if ("badge".equals(MODE)) badge(mc, w);
         else if ("cmds".equals(MODE)) cmds(mc, w);
+        else if ("hudedit".equals(MODE)) hudEdit(mc, w);
         else if ("winkey".equals(MODE)) { if (w == 40) Modules.winKey.enabled = true; if (w == 1400) { Modules.winKey.enabled = false; LOG.info("winkey done"); mc.shutdown(); } }
     }
 
@@ -509,6 +510,22 @@ public class DevTest {
         if (w == 190) LOG.info("ime add server (text box): " + imeState());
         if (w == 200) mc.displayGuiScreen(new net.minecraft.client.gui.inventory.GuiInventory(mc.thePlayer));
         if (w == 220) { LOG.info("ime inventory: " + imeState()); mc.displayGuiScreen(null); mc.shutdown(); }
+    }
+
+    /** Right Shift screen: the HUD editor with MODS in the middle, a switched off element invisible; then MODS. */
+    private static net.minecraft.client.gui.GuiScreen editor;
+    private void hudEdit(Minecraft mc, int w) {
+        if (w == 40) {
+            for (dev.fzkc.fzhud.hud.HudElement e : dev.fzkc.fzhud.FzHud.elements) LOG.info("hudedit element " + e.name + " on=" + e.enabled);
+            dev.fzkc.fzhud.hud.HudElement off = null;
+            for (dev.fzkc.fzhud.hud.HudElement e : dev.fzkc.fzhud.FzHud.elements) if (e.enabled && e.movable()) { off = e; break; }
+            if (off != null) { off.enabled = false; LOG.info("hudedit switched off " + off.name); }
+            mc.displayGuiScreen(editor = new dev.fzkc.fzhud.gui.EditScreen(null));
+        }
+        if (w == 70) shot(mc, "hudedit_editor");
+        if (w == 75) mc.displayGuiScreen(new dev.fzkc.fzhud.gui.ModsScreen(editor));
+        if (w == 100) shot(mc, "hudedit_mods");
+        if (w == 110) { mc.displayGuiScreen(null); LOG.info("hudedit done"); mc.shutdown(); }
     }
 
     /** Command suggestions: logs the rows for a few texts (an old sent command must not show), and one screenshot. */
