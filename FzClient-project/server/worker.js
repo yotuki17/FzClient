@@ -604,11 +604,18 @@ async function discordVc(req, env, url) {
 //   POST /profile {name, serverId, show}  from the game at each start (proven): show = the player lets others see
 //        that they use FzClient. Sets the "using FzClient since" date the first time; show false hides the player
 //        from /fzclient. (/hello and /bye are not proven, so they only move the 15-minute online flag.)
+//   /fzclient-download <channel> (Manage Server) posts the download panel (Windows / Mac / site buttons).
+//   /fzclient-verify <channel> (Manage Server) puts a panel with a "Verify" button there; pressing it is the
+//        same as /fzclient-link (a code only that person sees; already linked = the role right away).
 //   Cron (scheduled): registers the slash commands when they changed, and posts each new GitHub release to every
 //        channel set with /fzclient-setup (the news lines come from the launcher's news card of that version).
 //
 // Secrets / variables: DISCORD_BOT_TOKEN (secret), DISCORD_PUBLIC_KEY (the app's public key), DISCORD_CLIENT_ID
-// (already there for the VC HUD), DISCORD_GUILD_ID + DISCORD_ROLE_ID (FzClient's server and its role; optional).
+// (already there for the VC HUD), DISCORD_GUILD_ID + DISCORD_ROLE_ID (FzClient's server and its role; optional),
+// DISCORD_VERIFY_ROLE_ID (optional: the role the verify panel's "Verify" button gives to anyone, for people
+// without FzClient; FzClient's server only),
+// DISCORD_LEVEL_ROLES (optional: role ids in FzClient's server, comma separated, that count as a "level" such as
+// admin or tester; /fzclient shows the name of the highest of them a linked player has, live from Discord).
 // Stores: profiles (uuid, first = first proven start, hidden, level = shown rank), links (discord id <-> uuid),
 // link_codes, link_tries (bad codes per account), announce (guild -> channel), bot_state (what was announced /
 // registered last, and which servers already got the newest post).
@@ -656,7 +663,30 @@ const COMMANDS = [
       description: 'Channel for the posts', description_localizations: { ja: 'お知らせを流すチャンネル' },
     }],
   },
+  {
+    name: 'fzclient-download', type: 1, dm_permission: false, default_member_permissions: '32',   // Manage Server
+    description: 'Post the FzClient download panel (Windows / Mac buttons)',
+    description_localizations: { ja: 'FzClient のダウンロード案内を置く（Windows / Mac ボタン）' },
+    options: [{
+      name: 'channel', type: 7, required: true, channel_types: [0, 5],
+      description: 'Channel for the panel', description_localizations: { ja: '案内を置くチャンネル' },
+    }],
+  },
+  {
+    name: 'fzclient-verify', type: 1, dm_permission: false, default_member_permissions: '32',   // Manage Server
+    description: 'Post a "link with FzClient" button (link + role in one go)',
+    description_localizations: { ja: 'FzClient 認証ボタンを置く（連携とロールを一度に）' },
+    options: [{
+      name: 'channel', type: 7, required: true, channel_types: [0, 5],
+      description: 'Channel for the button', description_localizations: { ja: 'ボタンを置くチャンネル' },
+    }],
+  },
 ];
+
+/** custom_id of the button on the verify panel (pressing it is the same as /fzclient-link). */
+const VERIFY_BUTTON = 'fzclient:link';
+/** custom_id of the panel's plain "Verify" button (no game needed: gives DISCORD_VERIFY_ROLE_ID). */
+const GUEST_BUTTON = 'fzclient:verify';
 
 function hexBytes(h) {
   const s = String(h || '').trim();
@@ -690,7 +720,10 @@ async function discordApi(env, method, path, body, reason) {
   return fetch(DISCORD_API + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
 }
 
-const ja = it => String(it.locale || it.guild_locale || '').startsWith('ja');
+/** Every bot message: Japanese first, the English version under it (small text in plain messages). */
+const bi = (j, e) => j + '\n-# ' + e.replace(/\n/g, '\n-# ');
+/** Short labels (embed field names / values): "日本語 / English". */
+const bs = (j, e) => j + ' / ' + e;
 const reply = (content, ephemeral) => json({ type: 4, data: { content, flags: ephemeral ? 64 : 0, allowed_mentions: { parse: [] } } });
 
 /** Minecraft name -> {id, name}, from public lookups (Mojang itself turns Cloudflare away). */
@@ -720,12 +753,39 @@ async function lookupName(ign) {
   return undefined;   // nobody could answer
 }
 
+/** The levels shown by /fzclient: the highest DISCORD_LEVEL_ROLES role the player's linked Discord account has in
+ *  FzClient's server and every level role below it (admin -> admin, tester; tester -> tester), one per line, by
+ *  their current names (renaming a role in Discord renames the level). "Member" is added by the caller. null = none. */
+async function levelFromRoles(env, uuid) {
+  const g = String(env.DISCORD_GUILD_ID || '').trim();
+  const ids = String(env.DISCORD_LEVEL_ROLES || '').split(',').map(s => s.trim()).filter(s => /^\d{5,25}$/.test(s));
+  if (!g || !ids.length || !env.DISCORD_BOT_TOKEN) return null;
+  const link = await env.DB.prepare('SELECT discord_id FROM links WHERE uuid = ?1').bind(uuid).first();
+  if (!link) return null;
+  try {
+    const m = await discordApi(env, 'GET', `/guilds/${g}/members/${link.discord_id}`);
+    if (m.status !== 200) return null;   // not in the server (any more)
+    const has = new Set(((await m.json()).roles || []).map(String));
+    const mine = ids.filter(id => has.has(id));
+    if (!mine.length) return null;
+    const rr = await discordApi(env, 'GET', `/guilds/${g}/roles`);
+    if (rr.status !== 200) return null;
+    // levels stack: the highest level role the player has, and every level role below it in the server's list
+    const levels = (await rr.json()).filter(r => ids.includes(String(r.id))).sort((a, b) => (b.position || 0) - (a.position || 0));
+    const top = levels.findIndex(r => mine.includes(String(r.id)));
+    if (top < 0) return null;
+    return levels.slice(top).map(r => String(r.name || '').slice(0, 64)).filter(Boolean).join('\n').slice(0, 900) || null;   // an embed field holds 1024
+  } catch {
+    return null;
+  }
+}
+
 /** Gives the FzClient role in FzClient's own server -> granted | not_member | off | failed. */
-async function grantRole(env, discordId) {
-  const g = String(env.DISCORD_GUILD_ID || '').trim(), r = String(env.DISCORD_ROLE_ID || '').trim();
+async function grantRole(env, discordId, roleId, reason) {
+  const g = String(env.DISCORD_GUILD_ID || '').trim(), r = String(roleId === undefined ? env.DISCORD_ROLE_ID || '' : roleId).trim();
   if (!g || !r || !env.DISCORD_BOT_TOKEN) return 'off';
   try {
-    const res = await discordApi(env, 'PUT', `/guilds/${g}/members/${discordId}/roles/${r}`, undefined, 'FzClient account linked');
+    const res = await discordApi(env, 'PUT', `/guilds/${g}/members/${discordId}/roles/${r}`, undefined, reason || 'FzClient account linked');
     if (res.status === 204) return 'granted';
     if (res.status === 404) return 'not_member';
     return 'failed';
@@ -737,35 +797,34 @@ async function grantRole(env, discordId) {
 async function cmdInfo(env, it, ctx) {
   const opt = (it.data.options || []).find(o => o.name === 'ign');
   const ign = String(opt && opt.value || '').trim();
-  const J = ja(it);
   // looking the name up can take a moment: answer "thinking..." now, the result follows
   ctx.waitUntil((async () => {
     let content;
     const embeds = [];
     try {
       const p = await lookupName(ign);
-      if (p === undefined) content = J ? 'Minecraft の名前を今は調べられません。少ししてからもう一度試してね。' : 'Could not look the name up right now. Try again in a bit.';
-      else if (!p) content = J ? `\`${ign}\` という Minecraft プレイヤーは見つかりませんでした。` : `No Minecraft player called \`${ign}\`.`;
+      if (p === undefined) content = bi('Minecraft の名前を今は調べられません。少ししてからもう一度試してね。', 'Could not look the name up right now. Try again in a bit.');
+      else if (!p) content = bi(`\`${ign}\` という Minecraft プレイヤーは見つかりませんでした。`, `No Minecraft player called \`${ign}\`.`);
       else {
         await botTables(env);
         const u = await env.DB.prepare('SELECT seen FROM users WHERE uuid = ?1').bind(p.id).first();
         const pr = await env.DB.prepare('SELECT first, hidden, level FROM profiles WHERE uuid = ?1').bind(p.id).first();
         if (!pr || !pr.first || pr.hidden) {
-          content = J ? `**${p.name}** は FzClient を使っていないか、「FzClient を使っていることを表示」をオフにしています。`
-            : `**${p.name}** does not use FzClient, or has "show that I use FzClient" turned off.`;
+          content = bi(`**${p.name}** は FzClient を使っていないか、「FzClient を使っていることを表示」をオフにしています。`, `**${p.name}** does not use FzClient, or has "show that I use FzClient" turned off.`);
         } else {
           const now = Date.now();
           const online = u && now - u.seen < ONLINE_MS;
           const t = ms => Math.floor(ms / 1000);
           const fields = [];
-          fields.push({ name: J ? '使い始めた日' : 'Using FzClient since', value: pr && pr.first ? `<t:${t(pr.first)}:D>（<t:${t(pr.first)}:R>）` : (J ? '記録なし' : 'not recorded'), inline: true });
-          fields.push({ name: J ? '状態' : 'Status', value: online ? (J ? '🟢 オンライン' : '🟢 Online') : (J ? '⚫ オフライン' : '⚫ Offline') + (u ? (J ? `（最後: <t:${t(u.seen)}:R>）` : ` (last seen <t:${t(u.seen)}:R>)`) : ''), inline: true });
-          fields.push({ name: J ? 'レベル' : 'Level', value: pr && pr.level ? String(pr.level).slice(0, 64) : (J ? 'メンバー' : 'Member'), inline: true });
+          fields.push({ name: bs('使い始めた日', 'Since'), value: pr && pr.first ? `<t:${t(pr.first)}:D>（<t:${t(pr.first)}:R>）` : bs('記録なし', 'not recorded'), inline: true });
+          fields.push({ name: bs('状態', 'Status'), value: online ? '🟢 ' + bs('オンライン', 'Online') : '⚫ ' + bs('オフライン', 'Offline') + (u ? `\n<t:${t(u.seen)}:R>` : ''), inline: true });
+          const level = await levelFromRoles(env, p.id) || (pr && pr.level ? String(pr.level).slice(0, 64) : null);
+          fields.push({ name: bs('レベル', 'Level'), value: (level ? level + '\n' : '') + bs('メンバー', 'Member'), inline: true });   // everyone is a member too
           embeds.push({ title: p.name, color: 0x8e5cff, thumbnail: { url: `https://mc-heads.net/avatar/${p.id}/64` }, fields, footer: { text: 'FzClient' } });
         }
       }
     } catch {
-      content = J ? 'エラーが起きました。少ししてからもう一度試してね。' : 'Something went wrong. Try again in a bit.';
+      content = bi('エラーが起きました。少ししてからもう一度試してね。', 'Something went wrong. Try again in a bit.');
     }
     await fetch(`${DISCORD_API}/webhooks/${it.application_id}/${it.token}/messages/@original`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -776,17 +835,27 @@ async function cmdInfo(env, it, ctx) {
 }
 
 async function cmdLink(env, it) {
-  const J = ja(it);
   const user = (it.member && it.member.user) || it.user;
-  if (!user || !/^\d{5,25}$/.test(user.id)) return reply(J ? 'エラーが起きました。' : 'Something went wrong.', true);
+  if (!user || !/^\d{5,25}$/.test(user.id)) return reply(bi('エラーが起きました。', 'Something went wrong.'), true);
   await botTables(env);
   const now = Date.now();
   const linked = await env.DB.prepare('SELECT uuid FROM links WHERE discord_id = ?1').bind(user.id).first();
-  let extra = '';
+  let exJ = '', exE = '';
   if (linked && it.guild_id && it.guild_id === String(env.DISCORD_GUILD_ID || '').trim()) {
     // already linked (e.g. joined the server after linking): the role now
     const role = await grantRole(env, user.id);
-    if (role === 'granted') extra = J ? '\nもう連携済みなので、FzClient ロールを付けました。' : '\nYou are already linked, so you got the FzClient role.';
+    // a role mention shows the role's current name (no ping: replies send allowed_mentions parse [])
+    const rn = `<@&${String(env.DISCORD_ROLE_ID || '').trim()}>`;
+    if (role === 'granted') { exJ = `\nもう連携済みなので、${rn} ロールを付けました。`; exE = `\nYou are already linked, so you got the ${rn} role.`; }
+    else if (role === 'failed') {
+      exJ = `\n${rn} ロールを付けられませんでした（bot のロールの順番や権限をサーバーの管理者に確認してもらってね）。`;
+      exE = `\nCould not give the ${rn} role (ask a server admin to check the bot role order and permissions).`;
+    }
+  }
+  // already linked (the panel button or /fzclient-link): no new code, just the role
+  if (linked) {
+    return reply(bi('✅ もう連携済みです。' + exJ + '\n別の Minecraft アカウントにつなぎ直したいときは、サーバーの管理者に言ってね。',
+      'You are already linked.' + exE + '\nTo link another Minecraft account, ask a server admin.'), true);
   }
   await env.DB.prepare('DELETE FROM link_codes WHERE discord_id = ?1 OR exp < ?2').bind(user.id, now).run();
   let code = '';
@@ -798,37 +867,126 @@ async function cmdLink(env, it) {
     const r = await env.DB.prepare('INSERT OR IGNORE INTO link_codes (code, discord_id, exp) VALUES (?1, ?2, ?3)').bind(c, user.id, now + LINK_CODE_MS).run();
     if (r && r.meta && r.meta.changes === 1) code = c;
   }
-  if (!code) return reply(J ? 'エラーが起きました。少ししてからもう一度試してね。' : 'Something went wrong. Try again in a bit.', true);
-  return reply((J
-    ? `FzClient を起動して、チャットに \`/fzlink ${code}\` と入力してね（10分有効・他の人に見せないで）。`
-    : `Start FzClient and type \`/fzlink ${code}\` in the chat (valid for 10 minutes, keep it to yourself).`) + extra, true);
+  if (!code) return reply(bi('エラーが起きました。少ししてからもう一度試してね。', 'Something went wrong. Try again in a bit.'), true);
+  return reply(bi(`FzClient を起動して、チャットに \`/fzlink ${code}\` と入力してね（10分有効・他の人に見せないで）。` + exJ,
+    `Start FzClient and type \`/fzlink ${code}\` in the chat (valid for 10 minutes, keep it to yourself).` + exE), true);
 }
 
 async function cmdSetup(env, it) {
-  const J = ja(it);
-  if (!it.guild_id) return reply(J ? 'サーバーの中で使ってね。' : 'Use this in a server.', true);
+  if (!it.guild_id) return reply(bi('サーバーの中で使ってね。', 'Use this in a server.'), true);
   const perms = BigInt((it.member && it.member.permissions) || '0');
-  if ((perms & 0x20n) === 0n && (perms & 0x8n) === 0n) return reply(J ? '「サーバー管理」の権限がある人だけ使えます。' : 'Only members who can manage the server can use this.', true);
+  if ((perms & 0x20n) === 0n && (perms & 0x8n) === 0n) return reply(bi('「サーバー管理」の権限がある人だけ使えます。', 'Only members who can manage the server can use this.'), true);
   await botTables(env);
   const opt = (it.data.options || []).find(o => o.name === 'channel');
   if (!opt) {
     await env.DB.prepare('DELETE FROM announce WHERE guild_id = ?1').bind(it.guild_id).run();
-    return reply(J ? 'このサーバーへの新バージョンのお知らせをやめました。' : 'This server will no longer get new version posts.', true);
+    return reply(bi('このサーバーへの新バージョンのお知らせをやめました。', 'This server will no longer get new version posts.'), true);
   }
   const ch = String(opt.value);
-  if (!/^\d{5,25}$/.test(ch)) return reply(J ? 'チャンネルが正しくありません。' : 'That channel does not work.', true);
+  if (!/^\d{5,25}$/.test(ch)) return reply(bi('チャンネルが正しくありません。', 'That channel does not work.'), true);
   // a first post right away: it also shows whether the bot may write there
   const res = await discordApi(env, 'POST', `/channels/${ch}/messages`, {
-    content: J ? '📢 このチャンネルに FzClient の新バージョンのお知らせを流します。' : '📢 New FzClient versions will be posted in this channel.',
+    content: bi('📢 このチャンネルに FzClient の新バージョンのお知らせを流します。', '📢 New FzClient versions will be posted in this channel.'),
     allowed_mentions: { parse: [] },
   }).catch(() => null);
   if (!res || res.status !== 200) {
-    return reply(J ? `<#${ch}> に書き込めませんでした。bot にそのチャンネルの「チャンネルを見る」「メッセージを送信」「埋め込みリンク」の権限があるか確認してね。`
-      : `Could not post in <#${ch}>. Check that the bot may view the channel, send messages and embed links there.`, true);
+    return reply(bi(`<#${ch}> に書き込めませんでした。bot にそのチャンネルの「チャンネルを見る」「メッセージを送信」「埋め込みリンク」の権限があるか確認してね。`, `Could not post in <#${ch}>. Check that the bot may view the channel, send messages and embed links there.`), true);
   }
   await env.DB.prepare('INSERT INTO announce (guild_id, channel_id, at) VALUES (?1, ?2, ?3) ON CONFLICT(guild_id) DO UPDATE SET channel_id = ?2, at = ?3')
     .bind(it.guild_id, ch, Date.now()).run();
-  return reply(J ? `新バージョンのお知らせを <#${ch}> に流します。` : `New versions will be posted in <#${ch}>.`, true);
+  return reply(bi(`新バージョンのお知らせを <#${ch}> に流します。`, `New versions will be posted in <#${ch}>.`), true);
+}
+
+/** The panel's "Verify" button: DISCORD_VERIFY_ROLE_ID for whoever presses it, in FzClient's server only. */
+async function guestVerify(env, it) {
+  const user = (it.member && it.member.user) || it.user;
+  const role = String(env.DISCORD_VERIFY_ROLE_ID || '').trim();
+  if (!user || !/^\d{5,25}$/.test(user.id) || !role || it.guild_id !== String(env.DISCORD_GUILD_ID || '').trim()) {
+    return reply(bi('このサーバーではこのボタンは使えません。', 'This button does not work in this server.'), true);
+  }
+  if (((it.member && it.member.roles) || []).map(String).includes(role)) return reply(bi('✅ もう認証済みです。', 'You are already verified.'), true);
+  const r = await grantRole(env, user.id, role, 'FzClient verify button');
+  if (r === 'granted') return reply(bi(`✅ 認証しました！ <@&${role}> を付けました。`, `Verified! You got <@&${role}>.`), true);
+  return reply(bi('ロールを付けられませんでした。サーバーの管理者に bot のロールの順番や権限を確認してもらってね。',
+    'Could not give the role. Ask a server admin to check the bot role order and permissions.'), true);
+}
+
+/** /fzclient-download: posts the download panel (always the latest release, so it never goes stale). */
+async function cmdDownloadPanel(env, it) {
+  if (!it.guild_id) return reply(bi('サーバーの中で使ってね。', 'Use this in a server.'), true);
+  const perms = BigInt((it.member && it.member.permissions) || '0');
+  if ((perms & 0x20n) === 0n && (perms & 0x8n) === 0n) return reply(bi('「サーバー管理」の権限がある人だけ使えます。', 'Only members who can manage the server can use this.'), true);
+  const opt = (it.data.options || []).find(o => o.name === 'channel');
+  const ch = opt ? String(opt.value) : '';
+  if (!/^\d{5,25}$/.test(ch)) return reply(bi('チャンネルが正しくありません。', 'That channel does not work.'), true);
+  const dl = `https://github.com/${REPO_SLUG}/releases/latest/download/`;
+  const ja = 'Minecraft 1.8.9 Forge 用の PvP クライアントです。FzClient ランチャーから遊ぶと、Forge や Mod の導入も更新も全部自動です。\n\n'
+    + '**🪟 Windows**\n'
+    + '　1. 下の「Windows」ボタンでインストーラーをダウンロード（約 85 MB）\n'
+    + '　2. exe を開いてインストール（デスクトップにショートカットができます）\n'
+    + '　3. Microsoft アカウントでログインして「プレイ」\n\n'
+    + '**🍎 Mac（Apple Silicon）**\n'
+    + '　dmg を開いて FzClient Launcher を「アプリケーション」へドラッグ。Apple の公証がないので、初回は「システム設定 → プライバシーとセキュリティ」で「このまま開く」を押してね。\n\n'
+    + '必要なもの：Windows 10 / 11（64bit）または M1 以降の Mac（macOS 11+）、Minecraft: Java Edition のアカウント';
+  const en = 'A PvP client for Minecraft 1.8.9 Forge. Play through the FzClient Launcher and Forge, mods and updates are all handled for you.\n\n'
+    + '**🪟 Windows**\n'
+    + '　1. Download the installer with the "Windows" button below (about 85 MB)\n'
+    + '　2. Open the exe and install it (a desktop shortcut appears)\n'
+    + '　3. Sign in with your Microsoft account and press Play\n\n'
+    + '**🍎 Mac (Apple Silicon)**\n'
+    + '　Open the dmg and drag FzClient Launcher into Applications. It is not notarized by Apple, so the first time open System Settings → Privacy & Security and press Open Anyway.\n\n'
+    + 'Needs Windows 10 / 11 (64-bit) or a Mac with M1 or later (macOS 11+), and a Minecraft: Java Edition account';
+  const embed = { title: 'FzClient ダウンロード / Download', url: 'https://yotuki17.github.io/FzClient/', description: ja + '\n\n───────────────\n\n' + en, color: 0x22d3ee };
+  const res = await discordApi(env, 'POST', `/channels/${ch}/messages`, {
+    embeds: [embed],
+    components: [{ type: 1, components: [
+      { type: 2, style: 5, label: 'Windows', emoji: { name: '🪟' }, url: dl + 'FzClient-Launcher-Setup.exe' },
+      { type: 2, style: 5, label: 'Mac (Apple Silicon)', emoji: { name: '🍎' }, url: dl + 'FzClient-Launcher-mac-arm64.dmg' },
+      { type: 2, style: 5, label: bs('公式サイト', 'Website'), emoji: { name: '🌐' }, url: 'https://yotuki17.github.io/FzClient/' },
+    ] }],
+    allowed_mentions: { parse: [] },
+  }).catch(() => null);
+  if (!res || res.status !== 200) {
+    return reply(bi(`<#${ch}> に書き込めませんでした。bot にそのチャンネルの「チャンネルを見る」「メッセージを送信」「埋め込みリンク」の権限があるか確認してね。`, `Could not post in <#${ch}>. Check that the bot may view the channel, send messages and embed links there.`), true);
+  }
+  return reply(bi(`<#${ch}> にダウンロード案内を置きました。`, `The download panel is now in <#${ch}>.`), true);
+}
+
+/** /fzclient-verify: posts the verify panel (an embed with the Verify and Link buttons) in a channel. */
+async function cmdVerifyPanel(env, it) {
+  if (!it.guild_id) return reply(bi('サーバーの中で使ってね。', 'Use this in a server.'), true);
+  const perms = BigInt((it.member && it.member.permissions) || '0');
+  if ((perms & 0x20n) === 0n && (perms & 0x8n) === 0n) return reply(bi('「サーバー管理」の権限がある人だけ使えます。', 'Only members who can manage the server can use this.'), true);
+  const opt = (it.data.options || []).find(o => o.name === 'channel');
+  const ch = opt ? String(opt.value) : '';
+  if (!/^\d{5,25}$/.test(ch)) return reply(bi('チャンネルが正しくありません。', 'That channel does not work.'), true);
+  const isHome = it.guild_id === String(env.DISCORD_GUILD_ID || '').trim();
+  const linkRole = isHome ? String(env.DISCORD_ROLE_ID || '').trim() : '';
+  const guestRole = isHome ? String(env.DISCORD_VERIFY_ROLE_ID || '').trim() : '';
+  const linkGets = linkRole ? ` <@&${linkRole}>` : '';   // role mentions in an embed show the name and ping nobody
+  const ja = (guestRole ? `**✅ 認証する** … だれでも押すだけで <@&${guestRole}> がもらえて、サーバーのチャンネルが見られるようになります。\n\n` : '')
+    + `**🔗 FzClient と連携** … Discord と Minecraft アカウントを連携${linkGets ? 'すると' + linkGets + ' がもらえます' : 'します'}。\n`
+    + '　1. ボタンを押す（あなたにだけ 6 桁のコードが表示されます。連携済みの人はロールだけ付きます）\n'
+    + '　2. FzClient を起動して、チャットに `/fzlink 123456` のようにコードを入力\n'
+    + '　コードは 10 分有効。Microsoft アカウントでログインしている FzClient 1.5.0 以降が必要です。';
+  const en = (guestRole ? `**✅ Verify** … anyone gets <@&${guestRole}> with one press and can see the server channels.\n\n` : '')
+    + `**🔗 Link FzClient** … link your Discord and Minecraft accounts${linkGets ? ' to get' + linkGets : ''}.\n`
+    + '　1. Press the button (a 6-digit code is shown only to you; already linked? you just get the role)\n'
+    + '　2. Start FzClient and type the code in the chat, like `/fzlink 123456`\n'
+    + '　The code is valid for 10 minutes. Needs FzClient 1.5.0 or newer, signed in with a Microsoft account.';
+  const embed = { title: 'FzClient 認証 / Verification', description: ja + '\n\n───────────────\n\n' + en, color: 0x8b5cf6 };
+  const buttons = [];
+  if (guestRole) buttons.push({ type: 2, style: 3, custom_id: GUEST_BUTTON, label: bs('認証する', 'Verify'), emoji: { name: '✅' } });
+  buttons.push({ type: 2, style: 1, custom_id: VERIFY_BUTTON, label: bs('FzClient と連携', 'Link FzClient'), emoji: { name: '🔗' } });
+  const res = await discordApi(env, 'POST', `/channels/${ch}/messages`, {
+    embeds: [embed],
+    components: [{ type: 1, components: buttons }],
+    allowed_mentions: { parse: [] },
+  }).catch(() => null);
+  if (!res || res.status !== 200) {
+    return reply(bi(`<#${ch}> に書き込めませんでした。bot にそのチャンネルの「チャンネルを見る」「メッセージを送信」「埋め込みリンク」の権限があるか確認してね。`, `Could not post in <#${ch}>. Check that the bot may view the channel, send messages and embed links there.`), true);
+  }
+  return reply(bi(`<#${ch}> に認証ボタンを置きました。`, `The verify button is now in <#${ch}>.`), true);
 }
 
 async function discordInteractions(req, env, ctx) {
@@ -842,13 +1000,29 @@ async function discordInteractions(req, env, ctx) {
     return json({ error: 'bad json' }, 400);
   }
   if (it.type === 1) return json({ type: 1 });   // Discord's PING when the URL is saved
+  if (it.type === 3 && it.data && it.data.custom_id === GUEST_BUTTON) {   // the panel's plain "Verify" button
+    try {
+      return await guestVerify(env, it);
+    } catch {
+      return reply(bi('エラーが起きました。少ししてからもう一度試してね。', 'Something went wrong. Try again in a bit.'), true);
+    }
+  }
+  if (it.type === 3 && it.data && it.data.custom_id === VERIFY_BUTTON) {   // the verify panel's link button
+    try {
+      return await cmdLink(env, it);
+    } catch {
+      return reply(bi('エラーが起きました。少ししてからもう一度試してね。', 'Something went wrong. Try again in a bit.'), true);
+    }
+  }
   if (it.type !== 2 || !it.data) return json({ error: 'unknown' }, 400);
   try {
+    if (it.data.name === 'fzclient-verify') return await cmdVerifyPanel(env, it);
+    if (it.data.name === 'fzclient-download') return await cmdDownloadPanel(env, it);
     if (it.data.name === 'fzclient') return await cmdInfo(env, it, ctx);
     if (it.data.name === 'fzclient-link') return await cmdLink(env, it);
     if (it.data.name === 'fzclient-setup') return await cmdSetup(env, it);
   } catch {
-    return reply(ja(it) ? 'エラーが起きました。少ししてからもう一度試してね。' : 'Something went wrong. Try again in a bit.', true);
+    return reply(bi('エラーが起きました。少ししてからもう一度試してね。', 'Something went wrong. Try again in a bit.'), true);
   }
   return reply('?', true);
 }
@@ -934,16 +1108,27 @@ async function botStatus(env, ctx) {
 
 const unescapeHtml = s => s.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').trim();
 
-/** The news lines of that version from the launcher's news card (FzClient-project/launcher/renderer/index.html). */
+/** The news lines of that version from the launcher's news card (FzClient-project/launcher/renderer/index.html),
+ *  each with its English version from the launcher's i18n.js ({ja, en}; en is '' when there is none). */
 async function releaseNews(tag) {
   try {
-    const r = await fetch(`https://raw.githubusercontent.com/${REPO_SLUG}/${tag}/FzClient-project/launcher/renderer/index.html`);
+    const base = `https://raw.githubusercontent.com/${REPO_SLUG}/${tag}/FzClient-project/launcher/renderer/`;
+    const r = await fetch(base + 'index.html');
     if (r.status !== 200) return [];
     const html = await r.text();
     const ver = tag.replace(/^v/, '').replace(/[.]/g, '\\.');
     const m = new RegExp('<div class="news-h">FzClient ' + ver + '</div>\\s*<ul>([\\s\\S]*?)</ul>').exec(html);
     if (!m) return [];
-    return [...m[1].matchAll(/<li>([\s\S]*?)<\/li>/g)].map(x => unescapeHtml(x[1])).filter(Boolean).slice(0, 10);
+    const lines = [...m[1].matchAll(/<li>([\s\S]*?)<\/li>/g)].map(x => unescapeHtml(x[1])).filter(Boolean).slice(0, 10);
+    // i18n.js lines look like:  'NEW：…': 'English…',
+    const en = new Map();
+    try {
+      const i = await fetch(base + 'i18n.js');
+      if (i.status === 200) {
+        for (const x of (await i.text()).matchAll(/^\s*'((?:[^'\\]|\\.)*)'\s*:\s*'((?:[^'\\]|\\.)*)',?\s*$/gm)) en.set(x[1].replace(/\\'/g, "'"), x[2].replace(/\\'/g, "'"));
+      }
+    } catch {}
+    return lines.map(j => ({ ja: j, en: en.get(j) || '' }));
   } catch {
     return [];
   }
@@ -989,8 +1174,10 @@ async function announceRelease(env) {
     title: `FzClient ${tag.slice(1)}`,
     url: rel.html_url || `https://github.com/${REPO_SLUG}/releases/tag/${tag}`,
     color: 0x8e5cff,
-    description: (news.length ? news.map(l => '• ' + l).join('\n') : '新しいバージョンが出ました / A new version is out.').slice(0, 3500)
-      + '\n\nランチャーを開くと自動で更新されます / The launcher updates itself when opened.\nhttps://yotuki17.github.io/FzClient/',
+    // Japanese list first, the English list under it
+    description: ((news.length ? news.map(l => '• ' + l.ja).join('\n') : '新しいバージョンが出ました。') + '\nランチャーを開くと自動で更新されます。').slice(0, 1700)
+      + '\n\n' + ((news.some(l => l.en) ? news.filter(l => l.en).map(l => '• ' + l.en).join('\n') : 'A new version is out.') + '\nThe launcher updates itself when opened.').slice(0, 1700)
+      + '\n\nhttps://yotuki17.github.io/FzClient/',
     timestamp: new Date(rel.published_at || Date.now()).toISOString(),
   };
   const rows = ((await env.DB.prepare('SELECT guild_id, channel_id FROM announce').all()).results || []).filter(r => !done.has(r.guild_id));
