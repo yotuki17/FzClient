@@ -16,6 +16,8 @@ public final class Gameplay {
     public static boolean sneakToggled;
     private static float savedGamma = -1f;
     private static int savedGuiScale = -1;
+    /** A menu was open last tick. */
+    private static boolean hadScreen;
 
     public static void tick(KeyBinding toggleSneakKey) {
         Minecraft mc = Minecraft.getMinecraft();
@@ -66,6 +68,12 @@ public final class Gameplay {
         }
 
         boolean inGame = mc.currentScreen == null;
+        // a menu (inventory, chest...) just closed while the sneak key is held: vanilla only notices a new press,
+        // so the player would stand until Shift is pressed again. Pick up the held key now.
+        if (inGame && hadScreen && on && Modules.sneakAfterGui.get() && physical(gs.keyBindSneak, true)) {
+            ((dev.fzkc.fzhud.util.KeyPress) gs.keyBindSneak).fzhud$setPressed(true);
+        }
+        hadScreen = !inGame;
         apply(gs.keyBindSprint, sprintToggled && inGame);
         apply(gs.keyBindSneak, sneakToggled && inGame);
 
@@ -119,22 +127,34 @@ public final class Gameplay {
     }
 
     private static void apply(KeyBinding kb, boolean forced) {
-        boolean physical = false;
-        for (int s = 0; s < 2; s++) {
-            int code = KeyCombos.key(kb, s);
-            if (code == 0) continue;
-            try {
-                physical |= code < 0 ? SideButtons.isDown(code + 100) : Keyboard.isKeyDown(code);
-            } catch (Exception ignored) {
-                // not held then
-            }
-        }
+        boolean physical = physical(kb, false);
         // the binding itself, not its key code (another action may share the key; the second key counts too)
         if (forced) {
             ((dev.fzkc.fzhud.util.KeyPress) kb).fzhud$setPressed(true);
         } else if (!physical && kb.isKeyDown()) {
             ((dev.fzkc.fzhud.util.KeyPress) kb).fzhud$setPressed(false);
         }
+    }
+
+    /**
+     * One of the binding's keys (or side mouse buttons) is held down right now. {@code withMods}: also its Ctrl /
+     * Shift / Alt (a combination like Alt + C only counts with Alt held) - for pressing; letting go looks at the key alone.
+     */
+    private static boolean physical(KeyBinding kb, boolean withMods) {
+        boolean physical = false;
+        for (int s = 0; s < 2; s++) {
+            int code = KeyCombos.key(kb, s);
+            if (code == 0) continue;
+            try {
+                boolean down = code < 0 ? SideButtons.isDown(code + 100) : Keyboard.isKeyDown(code);
+                int mods = KeyCombos.mods(kb, s);
+                if (down && withMods && mods != 0) down = (mods & ~KeyCombos.held(code)) == 0;
+                physical |= down;
+            } catch (Exception ignored) {
+                // not held then
+            }
+        }
+        return physical;
     }
 
     public static void onDisconnect() {

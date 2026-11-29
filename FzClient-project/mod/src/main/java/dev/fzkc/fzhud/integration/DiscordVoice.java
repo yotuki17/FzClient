@@ -75,7 +75,8 @@ public final class DiscordVoice {
     private static final Charset UTF8 = Charset.forName("UTF-8");
     /** Has to be listed under OAuth2 > Redirects in the Discord application, letter for letter. */
     private static final String REDIRECT = "http://localhost";
-    private static final String SCOPES = "rpc%20rpc.voice.read";
+    /** Same as the link made in the Discord developer portal (voice, plus video / screen share for later). */
+    private static final String SCOPES = "rpc%20rpc.voice.read%20rpc.voice.write%20rpc.video.read%20rpc.screenshare.read";
     private static final JsonObject POISON = new JsonObject();
     /** Dev check: talk to a fake Discord on this pipe name (+ "0") instead of the real one, without logging in. */
     private static final String TEST_PIPE = System.getProperty("fzclient.vctest");
@@ -129,6 +130,40 @@ public final class DiscordVoice {
     public static boolean connected() { return connected; }
 
     public static String selfId() { return selfId; }
+
+    // ---- controls (Minecraft keys) ---------------------------------------------------------------
+
+    /** Key presses waiting to be sent: "mute" (microphone) or "deaf" (sound). The connection's thread sends them. */
+    private static final java.util.concurrent.ConcurrentLinkedQueue<String> actions = new java.util.concurrent.ConcurrentLinkedQueue<String>();
+    /** The connection can send key presses (it can look whether Discord said something without waiting for it). */
+    private static volatile boolean canControl;
+    /** The login has the rpc.voice.write scope (older logins don't: they need /fzvc reset once). */
+    private static volatile boolean canWrite = true;
+
+    /** Toggles your own mute ("mute") or deafen ("deaf") in Discord. Needs the login with the rpc.voice.write scope. */
+    public static void toggle(String what) {
+        if (!connected) {
+            hint(dev.fzkc.fzhud.util.Lang.t("Discord VC: つながっていません（Discord VC の HUD をオンにしてください）"));
+            return;
+        }
+        if (!canControl) {
+            hint(dev.fzkc.fzhud.util.Lang.t("Discord VC: この環境ではキーで操作できません"));
+            return;
+        }
+        if (!canWrite) {
+            hint(dev.fzkc.fzhud.util.Lang.t("Discord VC: キー操作には /fzvc reset でログインし直してください"));
+            return;
+        }
+        if (actions.size() < 4) actions.add(what);
+    }
+
+    /** A short line above the hotbar. */
+    private static void hint(final String text) {
+        final Minecraft mc = Minecraft.getMinecraft();
+        mc.addScheduledTask(() -> {
+            if (mc.ingameGUI != null) mc.ingameGUI.setRecordPlaying(text, false);
+        });
+    }
 
     // ---- client tick -----------------------------------------------------------------------------
 
@@ -243,7 +278,10 @@ public final class DiscordVoice {
                 if (gen != generation) return; // abandoned on purpose
                 notice(dev.fzkc.fzhud.util.Lang.t("接続が切れました。15秒後にやり直します: ") + t);
             } finally {
-                connected = false;
+                if (gen == generation) {   // a stale session waking up late must not clear the new one's flags
+                    connected = false;
+                    canControl = false;
+                }
                 s.abandon();
             }
             try {
@@ -264,6 +302,9 @@ public final class DiscordVoice {
         volatile String waitFor = "";
         String subscribed;
         boolean needResync;
+        /** The pipe's handle for peeking (0 = can't: plain blocking reads, no keys). */
+        long peekHandle;
+        final com.sun.jna.ptr.IntByReference peekCount = new com.sun.jna.ptr.IntByReference();
 
         Session(int gen, String cid, String secret) {
             this.gen = gen;
@@ -275,7 +316,16 @@ public final class DiscordVoice {
 
         /** The pipe is not closed here on purpose: closing a pipe another thread is blocked reading can hang. */
         void abandon() {
+            RandomAccessFile p = pipe;
             pipe = null;
+            // abandon() runs on the session's own thread once run() has returned, so no read is waiting on the pipe;
+            // without the peek loop (blocking reads) it stays open as before, closing could hang there
+            if (p != null && peekHandle != 0L) {
+                try {
+                    p.close();
+                } catch (Exception ignored) {
+                }
+            }
         }
 
         void run() throws Exception {
@@ -290,6 +340,8 @@ public final class DiscordVoice {
 
             // 2) talk to the Discord app
             pipe = openPipe();
+            peekHandle = Peek.handle(pipe);
+            if (alive()) canControl = peekHandle != 0L;
             if (pipe == null) {
                 notice(dev.fzkc.fzhud.util.Lang.t("Discordのデスクトップアプリが見つかりません（開いているか、通常の権限で起動しているか確認してください）"));
                 return;
@@ -318,8 +370,11 @@ public final class DiscordVoice {
                 throw new AuthRejected(dev.fzkc.fzhud.util.Lang.t("Discordがトークンを受け付けません: ") + errorText(r));
             }
             JsonObject user = obj(obj(r, "data"), "user");
+            com.google.gson.JsonElement scopes = obj(r, "data") == null ? null : obj(r, "data").get("scopes");
+            canWrite = scopes == null || !scopes.isJsonArray() || scopes.toString().contains("rpc.voice.write");
             String id = str(user, "id");
             selfId = id == null ? "" : id;
+            actions.clear();   // presses from before this connection are stale
             connected = true;
             stalls = 0;
             notice(dev.fzkc.fzhud.util.Lang.t("つながりました"));
@@ -333,9 +388,9 @@ public final class DiscordVoice {
                     needResync = false;
                     resync();
                 }
-                JsonObject f = readFrame(pipe); // waits until Discord reports something
+                JsonObject f = nextFrame(); // waits until Discord reports something (sending key presses meanwhile)
                 if (!alive()) break;
-                handle(f);
+                if (f != null) handle(f);
             }
         }
 
@@ -553,6 +608,108 @@ public final class DiscordVoice {
             }
         }
 
+        // ---- key presses ----
+
+        /**
+         * The next thing Discord reports, or null after a key press was sent (look again). One thread does all the
+         * pipe work (see startWatchdog), so instead of a read that blocks until Discord speaks, the pipe is peeked at
+         * every 25 ms and a key press goes out in between.
+         */
+        JsonObject nextFrame() throws Exception {
+            if (peekHandle == 0L) return readFrame(pipe);   // can't peek: wait as before (keys then can't be used)
+            while (alive()) {
+                String a = actions.poll();
+                if (a != null) {
+                    control(a);
+                    return null;
+                }
+                JsonObject f = poll();
+                if (f != null) return f;
+                Thread.sleep(25L);
+            }
+            return null;
+        }
+
+        /** One frame if Discord has sent one, else null right away (a ping is answered and gives null too). */
+        JsonObject poll() throws Exception {
+            int n = Peek.available(peekHandle, peekCount);
+            if (n < 0) throw new IllegalStateException("Discord closed the connection");
+            if (n < 8) return null;   // nothing, or not even a whole header yet
+            waiting("Discordの応答", 10000L);   // the frame has started: the rest is a moment away
+            try {
+                return readOne(pipe, this);
+            } finally {
+                waiting(null, 0L);
+            }
+        }
+
+        /**
+         * A command for a key press. Unlike request() a slow answer only drops this press: it never counts as a
+         * stall (that would end the connection, and after three, the HUD).
+         */
+        JsonObject controlRequest(String cmd, JsonObject args) throws Exception {
+            String nonce = UUID.randomUUID().toString();
+            JsonObject c = new JsonObject();
+            c.addProperty("cmd", cmd);
+            c.add("args", args == null ? new JsonObject() : args);
+            c.addProperty("nonce", nonce);
+            write(1, c.toString());
+            long until = System.currentTimeMillis() + 8000L;
+            while (alive() && System.currentTimeMillis() < until) {
+                JsonObject f = poll();
+                if (f == null) {
+                    Thread.sleep(15L);
+                } else if (nonce.equals(str(f, "nonce"))) {
+                    return f;
+                } else if (alive()) {
+                    handle(f);
+                }
+            }
+            return null;
+        }
+
+        /** Flips your mute / deafen: reads the current state first, then sets the opposite. */
+        void control(String what) throws Exception {
+            JsonObject r = controlRequest("GET_VOICE_SETTINGS", null);
+            if (r == null || "ERROR".equals(str(r, "evt"))) {
+                controlFailed(r);
+                return;
+            }
+            boolean now = bool(obj(r, "data"), what);
+            JsonObject a = new JsonObject();
+            a.addProperty(what, !now);
+            r = controlRequest("SET_VOICE_SETTINGS", a);
+            if (r == null || "ERROR".equals(str(r, "evt"))) {
+                controlFailed(r);
+                return;
+            }
+            // the answer holds the settings after the change: mute and deafen are linked in Discord (deafen mutes
+            // too, unmuting undeafens), so show what really happened
+            JsonObject s = obj(r, "data");
+            boolean mute = s != null && s.has("mute") ? bool(s, "mute") : ("mute".equals(what) ? !now : false);
+            boolean deaf = s != null && s.has("deaf") ? bool(s, "deaf") : ("deaf".equals(what) ? !now : false);
+            hint("Discord: " + dev.fzkc.fzhud.util.Lang.t("ミュート") + " " + onOff(mute) + EnumChatFormatting.RESET
+                    + "  " + dev.fzkc.fzhud.util.Lang.t("スピーカーミュート") + " " + onOff(deaf));
+        }
+
+        String onOff(boolean on) {
+            return on ? EnumChatFormatting.RED + "ON" : EnumChatFormatting.GREEN + "OFF";
+        }
+
+        void controlFailed(JsonObject r) {
+            if (r == null) {
+                hint(dev.fzkc.fzhud.util.Lang.t("Discord VC: Discordから返事がありませんでした"));
+                return;
+            }
+            // 4006 = the login lacks the permission (logged in before the rpc.voice.write scope was asked for)
+            if ("4006".equals(str(obj(r, "data"), "code"))) {
+                canWrite = false;
+                hint(dev.fzkc.fzhud.util.Lang.t("Discord VC: キー操作には /fzvc reset でログインし直してください"));
+            } else {
+                hint(dev.fzkc.fzhud.util.Lang.t("Discord VC: 操作できませんでした: ") + errorText(r));
+            }
+        }
+
         // ---- pipe plumbing ----
 
         void waiting(String what, long ms) {
@@ -606,7 +763,7 @@ public final class DiscordVoice {
                 while (alive()) {
                     JsonObject f = readFrame(pipe);
                     if (nonce.equals(str(f, "nonce"))) return f;
-                    handle(f);
+                    if (alive()) handle(f);
                 }
             } finally {
                 waiting(null, 0L);
@@ -774,6 +931,42 @@ public final class DiscordVoice {
         }
     }
 
+    // ---- looking into the pipe without waiting -----------------------------------------------------
+
+    /** PeekNamedPipe (kernel32 through JNA) on the handle inside a RandomAccessFile. */
+    private static final class Peek {
+        private interface K32 extends com.sun.jna.win32.StdCallLibrary {
+            boolean PeekNamedPipe(com.sun.jna.Pointer pipe, com.sun.jna.Pointer buf, int size, com.sun.jna.Pointer read,
+                                  com.sun.jna.ptr.IntByReference avail, com.sun.jna.Pointer left);
+        }
+
+        private static K32 k32;
+        private static java.lang.reflect.Field handleField;
+        private static boolean tried;
+
+        /** The pipe's Windows handle, or 0 when it can't be peeked at. */
+        static synchronized long handle(RandomAccessFile f) {
+            try {
+                if (!tried) {
+                    tried = true;
+                    k32 = (K32) com.sun.jna.Native.loadLibrary("kernel32", K32.class);
+                    handleField = java.io.FileDescriptor.class.getDeclaredField("handle");
+                    handleField.setAccessible(true);
+                }
+                if (k32 == null || handleField == null || f == null) return 0L;
+                long h = handleField.getLong(f.getFD());
+                return h == -1L ? 0L : h;
+            } catch (Throwable t) {
+                return 0L;
+            }
+        }
+
+        /** Bytes waiting to be read, or -1 when the pipe is broken (Discord closed it). */
+        static int available(long h, com.sun.jna.ptr.IntByReference n) {
+            return k32.PeekNamedPipe(com.sun.jna.Pointer.createConstant(h), null, 0, null, n, null) ? n.getValue() : -1;
+        }
+    }
+
     // ---- token file ------------------------------------------------------------------------------
 
     private static File tokenFile() {
@@ -869,6 +1062,24 @@ public final class DiscordVoice {
             }
         }
         return null;
+    }
+
+    /** One frame; a ping gets its pong and gives null (readFrame would wait for the next frame instead). */
+    private static JsonObject readOne(RandomAccessFile pipe, Session s) throws Exception {
+        byte[] head = new byte[8];
+        pipe.readFully(head);
+        int op = (head[0] & 0xFF) | (head[1] & 0xFF) << 8 | (head[2] & 0xFF) << 16 | (head[3] & 0xFF) << 24;
+        int len = (head[4] & 0xFF) | (head[5] & 0xFF) << 8 | (head[6] & 0xFF) << 16 | (head[7] & 0xFF) << 24;
+        if (len < 0 || len > 1 << 20) throw new IllegalStateException("bad frame");
+        byte[] body = new byte[len];
+        pipe.readFully(body);
+        String text = new String(body, UTF8);
+        if (op == 2) throw new IllegalStateException("closed by Discord: " + text);
+        if (op == 3) {
+            s.write(4, text);
+            return null;
+        }
+        return new JsonParser().parse(text).getAsJsonObject();
     }
 
     private static JsonObject readFrame(RandomAccessFile pipe) throws Exception {

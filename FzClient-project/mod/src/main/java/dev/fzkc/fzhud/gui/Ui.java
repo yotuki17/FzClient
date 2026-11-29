@@ -119,9 +119,23 @@ public final class Ui {
 
     /** Neo-brutalism box: a hard ink shadow (no blur) offset by {@code off}, the fill, and an ink outline. */
     private static void inkBox(float x, float y, float w, float h, float r, int fill, float off, float line, float alpha) {
-        if (off > 0.05f) R.rounded(x + off, y + off, w, h, r, R.alpha(INK, alpha));
-        R.rounded(x, y, w, h, r, R.alpha(fill, alpha));
+        inkBox(x, y, w, h, r, fill, off, line, alpha, 1f);
+    }
+
+    /**
+     * Same, with the fill's strength {@code op} (0..1, "パネルの濃さ"). The hard shadow fades out faster than the fill:
+     * seen through a see-through panel it would only look like a dark smudge.
+     */
+    private static void inkBox(float x, float y, float w, float h, float r, int fill, float off, float line, float alpha, float op) {
+        float shadow = Math.max(0f, Math.min(1f, (op - 0.6f) / 0.4f));
+        if (off > 0.05f && shadow > 0.01f) R.rounded(x + off, y + off, w, h, r, R.alpha(INK, alpha * shadow));
+        R.rounded(x, y, w, h, r, R.alpha(fill, alpha * op));
         R.roundedOutline(x, y, w, h, r, line, R.alpha(INK, alpha));
+    }
+
+    /** "パネルの濃さ" for the cards and boxes inside a panel: they stay a bit stronger than the panel itself. */
+    private static float innerOpacity() {
+        return Math.min(1f, 0.35f + 0.65f * Math.max(0.55f, opacity()));
     }
 
     /** Terminal: L-shaped marks in the four corners. */
@@ -228,7 +242,7 @@ public final class Ui {
     /** Terminal background: near black with a trace of the accent. */
     private static int termFill(int a) {
         int rgb = R.lerpColor(0xFF020403, accent, 0.035f) & 0xFFFFFF;
-        return (Math.max(0, Math.min(255, (int) (a * Math.max(0.85f, opacity())))) << 24) | rgb;
+        return (Math.max(0, Math.min(255, (int) (a * opacity()))) << 24) | rgb;
     }
 
     /** Menu width / height: the screen's own maximum, scaled by "メニューの大きさ" (never past the window). */
@@ -541,7 +555,8 @@ public final class Ui {
         switch (style()) {
             case BRUTAL:
                 // cream paper, thick ink outline, big hard shadow
-                inkBox(x, y, w, h, rad(6f), FLAT_BG, 5f, 2f, alpha);
+                // never fully see-through: this style keeps its text dark, which needs the cream behind it
+                inkBox(x, y, w, h, rad(6f), FLAT_BG, 5f, 2f, alpha, Math.max(0.55f, opacity()));
                 return;
             case TERMINAL:
                 R.rect(x, y, w, h, R.alpha(termFill(0xF2), alpha));
@@ -603,7 +618,7 @@ public final class Ui {
     public static void sidebar(float x, float y, float w, float h, float alpha) {
         switch (style()) {
             case BRUTAL:
-                R.rounded(x, y, w, h, rad(6f), R.alpha(FLAT_SIDE, alpha));
+                R.rounded(x, y, w, h, rad(6f), R.alpha(FLAT_SIDE, alpha * innerOpacity()));
                 R.roundedOutline(x, y, w, h, rad(6f), 2f, R.alpha(INK, alpha));
                 return;
             case TERMINAL:
@@ -632,7 +647,7 @@ public final class Ui {
                 float off = accentT < 0f ? 0f : 3f - 2f * hover;
                 int fill = R.lerpColor(FLAT_CARD, accent, at * 0.10f);
                 if (accentT < 0f) fill = R.lerpColor(fill, 0xFFFFF6DA, hover);
-                inkBox(x, y, w, h, rad(4f), fill, off, accentT < 0f ? 1f : 1.5f, alpha);
+                inkBox(x, y, w, h, rad(4f), fill, off, accentT < 0f ? 1f : 1.5f, alpha, innerOpacity());
                 if (at > 0.01f && accentT >= 0f) R.rect(x + 1.5f, y + 3, 3, h - 6, R.alpha(accent, alpha * at));
                 return;
             }
@@ -670,7 +685,7 @@ public final class Ui {
     public static void bigCard(float x, float y, float w, float h, float hover, float alpha) {
         switch (style()) {
             case BRUTAL:
-                inkBox(x, y, w, h, rad(6f), R.lerpColor(FLAT_CARD, 0xFFFFF1C9, hover), 4f - 2f * hover, 2f, alpha);
+                inkBox(x, y, w, h, rad(6f), R.lerpColor(FLAT_CARD, 0xFFFFF1C9, hover), 4f - 2f * hover, 2f, alpha, innerOpacity());
                 return;
             case TERMINAL:
                 R.rect(x, y, w, h, R.alpha(termFill(0xE0), alpha));

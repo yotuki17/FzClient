@@ -555,6 +555,9 @@ public class DevTest {
     /** Discord VC against the fake Discord (-Dfzclient.vctest): logs the channel and the people every 2 seconds. */
     private void vc(Minecraft mc, int w) {
         if (w == 20) dev.fzkc.fzhud.hud.DiscordVcHud.instance.enabled = true;
+        // the mute key twice (on, then off) and the deafen key once: the fake Discord logs what it was asked to set
+        if (w == 200 || w == 260) dev.fzkc.fzhud.integration.DiscordVoice.toggle("mute");
+        if (w == 320) dev.fzkc.fzhud.integration.DiscordVoice.toggle("deaf");
         if (w % 40 == 0) {
             StringBuilder sb = new StringBuilder();
             for (dev.fzkc.fzhud.integration.DiscordVoice.Member m : dev.fzkc.fzhud.integration.DiscordVoice.snapshot()) sb.append(m.name).append(' ');

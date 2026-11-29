@@ -24,6 +24,8 @@ public final class Modules {
             "ダッシュ・しゃがみ切替", true);
     public static final BoolSetting sprintToggle = sprint.add(new BoolSetting("sprint", "ダッシュを切り替え式にする", true));
     public static final BoolSetting sneakToggle = sprint.add(new BoolSetting("sneak", "しゃがみ切替を切り替え式にする", true));
+    /** Vanilla 1.8.9 ignores a key held while a menu was open: closing the inventory with Shift held did not sneak. */
+    public static final BoolSetting sneakAfterGui = sprint.add(new BoolSetting("sneakaftergui", "Shift を押したままインベントリを閉じたらしゃがむ", true));
 
     // ---- Fullbright
     public static final Module fullbright = new Module("fullbright", "Fullbright", Category.VISUAL,

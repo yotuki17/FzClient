@@ -94,6 +94,8 @@ public class FzHud {
 
     private final KeyBinding editKey = new KeyBinding("FzClient メニュー", Keyboard.KEY_RSHIFT, "FzClient");
     private final KeyBinding toggleSneakKey = new KeyBinding("Toggle Sneak", Keyboard.KEY_NONE, "FzClient");
+    private final KeyBinding vcMuteKey = new KeyBinding("Discord ミュート切替", Keyboard.KEY_NONE, "FzClient");
+    private final KeyBinding vcDeafKey = new KeyBinding("Discord スピーカーミュート切替", Keyboard.KEY_NONE, "FzClient");
     private final KeyBinding imeKey = new KeyBinding("\u65e5\u672c\u8a9e\u5165\u529b\u6b04\u3092\u958b\u304f", Keyboard.KEY_F7, "FzClient");
     private boolean imePending;
     private double customTime = -1;
@@ -161,6 +163,8 @@ public class FzHud {
         ClientRegistry.registerKeyBinding(editKey);
         ClientRegistry.registerKeyBinding(toggleSneakKey);
         ClientRegistry.registerKeyBinding(imeKey);
+        ClientRegistry.registerKeyBinding(vcMuteKey);
+        ClientRegistry.registerKeyBinding(vcDeafKey);
         ClientRegistry.registerKeyBinding(Extras.zoomKey);
         ClientRegistry.registerKeyBinding(dev.fzkc.fzhud.feature.Snaplook.KEY);
         ClientRegistry.registerKeyBinding(dev.fzkc.fzhud.feature.WinKeyLock.KEY);
@@ -336,6 +340,9 @@ public class FzHud {
             // replay the intro animation on every world change
             for (HudElement e : elements) e.shown.snap(0f);
         }
+        // Discord VC mute / deafen keys
+        while (vcMuteKey.isPressed()) dev.fzkc.fzhud.integration.DiscordVoice.toggle("mute");
+        while (vcDeafKey.isPressed()) dev.fzkc.fzhud.integration.DiscordVoice.toggle("deaf");
         // Japanese input box
         if (Modules.imeEnabled()) {
             if (imePending && mc.currentScreen instanceof GuiChat) {

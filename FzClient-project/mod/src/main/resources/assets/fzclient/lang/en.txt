@@ -436,6 +436,7 @@ Hitbox	Hitbox
 三人称で自分も表示	Show yourself in 3rd person
 目の高さと向きの線	Eye height and look lines
 しゃがみ切替を切り替え式にする	Toggle sneak
+Shift を押したままインベントリを閉じたらしゃがむ	Sneak if Shift is still held when you close the inventory
 hitregを良くする	Improve hitreg
 殴った相手の体力	Health of the player you hit
 表示する秒数	Show for
@@ -1226,3 +1227,12 @@ Windows キーの無効 切り替え	Windows key lock on / off
 Win + ほかのキーのショートカット（Win + Shift + S など）は使えるようにする	Shortcuts with the Windows key (Win + Shift + S and so on) still work
 Windows キーを無効にしました	Windows keys locked
 Windows キーを使えるようにしました	Windows keys unlocked
+Discord ミュート切替	Discord Mute
+Discord スピーカーミュート切替	Discord Deafen
+Discord VC: つながっていません（Discord VC の HUD をオンにしてください）	Discord VC: not connected (turn on the Discord VC HUD)
+Discord VC: この環境ではキーで操作できません	Discord VC: keys can not control Discord here
+スピーカーミュート	Deafen
+Discord VC: キー操作には /fzvc reset でログインし直してください	Discord VC: log in again with /fzvc reset to use the keys
+Discord VC: Discordから返事がありませんでした	Discord VC: Discord did not answer
+Discord VC: 操作できませんでした: 	Discord VC: could not control Discord: 
+Discordの応答	Discord answer
