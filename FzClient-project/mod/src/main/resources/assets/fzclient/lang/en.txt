@@ -1236,3 +1236,6 @@ Discord VC: キー操作には /fzvc reset でログインし直してくださ�
 Discord VC: Discordから返事がありませんでした	Discord VC: Discord did not answer
 Discord VC: 操作できませんでした: 	Discord VC: could not control Discord: 
 Discordの応答	Discord answer
+画面共有中に LIVE を表示（自分だけ）	Show LIVE while screen sharing (yourself only)
+カメラがオンのときにアイコンを表示（自分だけ）	Show an icon while your camera is on (yourself only)
+全体の濃さ	Overall opacity

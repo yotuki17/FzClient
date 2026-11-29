@@ -44,8 +44,8 @@ public class DiscordVcHud extends HudElement {
     public static DiscordVcHud instance;
 
     private final ChoiceSetting avatarSize, nameMode, userMode;
-    private final SliderSetting maxRows;
-    private final BoolSetting showSelf, showHeader, showLive;
+    private final SliderSetting maxRows, opacity, pillAlpha;
+    private final BoolSetting showSelf, showHeader, showLive, showCamera;
 
     private float lastW = 90, lastH = 30;
 
@@ -57,7 +57,10 @@ public class DiscordVcHud extends HudElement {
         maxRows = add(new SliderSetting("maxusers", "表示するユーザー数の上限（0 = オフ）", 0, 25, 1, 8, ""));
         showSelf = add(new BoolSetting("self", "自分も表示", true));
         showHeader = add(new BoolSetting("header", "チャンネル名を表示", true));
-        showLive = add(new BoolSetting("live", "配信中の人に LIVE を表示", true));
+        showLive = add(new BoolSetting("live", "画面共有中に LIVE を表示（自分だけ）", true));
+        showCamera = add(new BoolSetting("camera", "カメラがオンのときにアイコンを表示（自分だけ）", true));
+        opacity = add(new SliderSetting("opacity", "全体の濃さ", 0.1, 1, 0.05, 1, ""));
+        pillAlpha = add(new SliderSetting("pillalpha", "背景の濃さ", 0, 1, 0.05, 0.88, ""));
         instance = this;
     }
 
@@ -76,6 +79,7 @@ public class DiscordVcHud extends HudElement {
             b.mute = true;
             DiscordVoice.Member c = new DiscordVoice.Member("3", "Charlie");
             c.stream = true;
+            c.video = true;
             DiscordVoice.Member d = new DiscordVoice.Member("4", "Dave");
             d.deaf = true;
             all.add(a);
@@ -107,6 +111,9 @@ public class DiscordVcHud extends HudElement {
     public void draw(float alpha, boolean preview) {
         List<DiscordVoice.Member> list = rows(preview);
         if (list.isEmpty()) return;
+        alpha *= (float) opacity.get();
+        final int pill = ((int) (Math.max(0f, Math.min(1f, (float) pillAlpha.get())) * 255f) << 24) | 0x1E1F22;
+        String me = DiscordVoice.selfId();
         String channel = DiscordVoice.channel();
         if (channel == null) channel = preview || TEST ? "ボイスチャンネル" : "voice";
         float s = avatarSize.get() == 0 ? 12f : avatarSize.get() == 1 ? 16f : 20f;
@@ -124,12 +131,16 @@ public class DiscordVcHud extends HudElement {
             x += s + 3f;
             boolean showName = names == 0 || names == 1 && m.speaking;
             boolean muteIcon = m.deaf || m.mute;
-            boolean live = showLive.get() && m.stream;
-            if (showName || muteIcon || live) {
+            boolean self = !me.isEmpty() && m.id.equals(me);
+            boolean live = showLive.get() && (m.stream || self && DiscordVoice.selfScreen());
+            boolean cam = showCamera.get() && (m.video || self && DiscordVoice.selfVideo());
+            if (showName || muteIcon || live || cam) {
+                boolean before = showName || muteIcon;
                 float pw = 5f + (showName ? R.width(m.name) : 0f) + (muteIcon ? icon + (showName ? 3f : 0f) : 0f)
-                        + (live ? R.width("LIVE") * 0.75f + 6f + 3f : 0f) + 5f;
+                        + (cam ? icon + (before ? 3f : 0f) : 0f)
+                        + (live ? R.width("LIVE") * 0.75f + 6f + (before || cam ? 3f : 0f) : 0f) + 5f;
                 float py = y + (s - pillH) / 2f;
-                R.rounded(x, py, pw, pillH, pillH / 2f, R.alpha(0xE01E1F22, alpha));
+                R.rounded(x, py, pw, pillH, pillH / 2f, R.alpha(pill, alpha));
                 float tx = x + 5f;
                 if (showName) {
                     R.text(m.name, tx, py + (pillH - 8f) / 2f + 0.5f, R.alpha(m.speaking ? 0xFFFFFFFF : 0xFFDBDEE1, alpha));
@@ -137,6 +148,10 @@ public class DiscordVcHud extends HudElement {
                 }
                 if (muteIcon) {
                     Icon.draw(m.deaf ? Icon.DEAF : Icon.MUTE, tx, py + 2f, icon, R.alpha(0xFFDBDEE1, alpha));
+                    tx += icon + 3f;
+                }
+                if (cam) {
+                    Icon.draw(Icon.CAMERA, tx, py + 2f, icon, R.alpha(0xFFDBDEE1, alpha));
                     tx += icon + 3f;
                 }
                 if (live) {
@@ -152,14 +167,14 @@ public class DiscordVcHud extends HudElement {
         if (hidden > 0) {
             String more = "+" + hidden;
             float pw = R.width(more) + 10f;
-            R.rounded(0f, y + (s - pillH) / 2f, pw, pillH, pillH / 2f, R.alpha(0xE01E1F22, alpha));
+            R.rounded(0f, y + (s - pillH) / 2f, pw, pillH, pillH / 2f, R.alpha(pill, alpha));
             R.text(more, 5f, y + (s - 8f) / 2f + 0.5f, R.alpha(0xFFDBDEE1, alpha));
             w = Math.max(w, pw);
             y += s + gap;
         }
         if (showHeader.get()) {
             float pw = R.width(channel) + 10f;
-            R.rounded(0f, y, pw, 12f, 6f, R.alpha(0xE01E1F22, alpha));
+            R.rounded(0f, y, pw, 12f, 6f, R.alpha(pill, alpha));
             R.text(channel, 5f, y + 2.5f, R.alpha(0xFFFFFFFF, alpha));
             w = Math.max(w, pw);
             y += 12f;
@@ -291,13 +306,13 @@ public class DiscordVcHud extends HudElement {
     // ------------------------------------------------------------------ icons (drawn once in white, tinted when drawn)
 
     private static final class Icon {
-        static final int MUTE = 0, DEAF = 1;
+        static final int MUTE = 0, DEAF = 1, CAMERA = 2;
         private static ResourceLocation[] tex;
 
         static void draw(int which, float x, float y, float size, int argb) {
             if (tex == null) {
-                tex = new ResourceLocation[2];
-                for (int i = 0; i < 2; i++) {
+                tex = new ResourceLocation[3];
+                for (int i = 0; i < 3; i++) {
                     BufferedImage img = paint(i);
                     DynamicTexture d = new DynamicTexture(64, 64);
                     img.getRGB(0, 0, 64, 64, d.getTextureData(), 0, 64);
@@ -315,6 +330,19 @@ public class DiscordVcHud extends HudElement {
             g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
             g.setColor(Color.WHITE);
             BasicStroke line = new BasicStroke(5.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+            if (which == CAMERA) {
+                // a video camera: the body and the lens cone on its right, no slash
+                g.fill(new RoundRectangle2D.Float(4, 16, 38, 32, 10, 10));
+                java.awt.geom.Path2D.Float cone = new java.awt.geom.Path2D.Float();
+                cone.moveTo(44, 28);
+                cone.lineTo(60, 18);
+                cone.lineTo(60, 46);
+                cone.lineTo(44, 36);
+                cone.closePath();
+                g.fill(cone);
+                g.dispose();
+                return img;
+            }
             if (which == MUTE) {
                 g.fill(new RoundRectangle2D.Float(22, 4, 20, 34, 20, 20));            // the microphone
                 g.setStroke(line);

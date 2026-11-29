@@ -558,6 +558,7 @@ public class DevTest {
         // the mute key twice (on, then off) and the deafen key once: the fake Discord logs what it was asked to set
         if (w == 200 || w == 260) dev.fzkc.fzhud.integration.DiscordVoice.toggle("mute");
         if (w == 320) dev.fzkc.fzhud.integration.DiscordVoice.toggle("deaf");
+        if (w == 100) shot(mc, "vc_hud");   // with -Dfzclient.dvctest: the sample list (camera icon, LIVE)
         if (w % 40 == 0) {
             StringBuilder sb = new StringBuilder();
             for (dev.fzkc.fzhud.integration.DiscordVoice.Member m : dev.fzkc.fzhud.integration.DiscordVoice.snapshot()) sb.append(m.name).append(' ');

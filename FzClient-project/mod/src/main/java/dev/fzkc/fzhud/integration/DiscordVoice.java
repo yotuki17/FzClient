@@ -62,7 +62,7 @@ public final class DiscordVoice {
     public static final class Member {
         public final String id;
         public volatile String name;
-        public volatile boolean mute, deaf, speaking, stream;
+        public volatile boolean mute, deaf, speaking, stream, video;
         /** The avatar picture's hash (null = Discord's default picture). */
         public volatile String avatar;
 
@@ -130,6 +130,16 @@ public final class DiscordVoice {
     public static boolean connected() { return connected; }
 
     public static String selfId() { return selfId; }
+
+    /**
+     * Your own camera / screen share (Go Live). Discord tells these only about yourself (VIDEO_STATE_UPDATE /
+     * SCREENSHARE_STATE_UPDATE); for the others it sends nothing like it.
+     */
+    private static volatile boolean selfVideo, selfScreen;
+
+    public static boolean selfVideo() { return selfVideo; }
+
+    public static boolean selfScreen() { return selfScreen; }
 
     // ---- controls (Minecraft keys) ---------------------------------------------------------------
 
@@ -235,6 +245,8 @@ public final class DiscordVoice {
         }
         channelName = null;
         selfId = "";
+        selfVideo = false;
+        selfScreen = false;
         connected = false;
     }
 
@@ -380,6 +392,11 @@ public final class DiscordVoice {
             notice(dev.fzkc.fzhud.util.Lang.t("つながりました"));
 
             request("SUBSCRIBE", "VOICE_CHANNEL_SELECT", null, 10000);
+            // your own camera and screen share; an older login without these scopes just gets an error back (ignored)
+            selfVideo = false;
+            selfScreen = false;
+            request("SUBSCRIBE", "VIDEO_STATE_UPDATE", null, 10000);
+            request("SUBSCRIBE", "SCREENSHARE_STATE_UPDATE", null, 10000);
             needResync = true;
 
             while (alive()) {
@@ -599,6 +616,12 @@ public final class DiscordVoice {
                     break;
                 case "SPEAKING_STOP":
                     setSpeaking(str(d, "user_id"), false);
+                    break;
+                case "VIDEO_STATE_UPDATE":
+                    selfVideo = bool(d, "active");
+                    break;
+                case "SCREENSHARE_STATE_UPDATE":
+                    selfScreen = bool(d, "active");
                     break;
                 case "VOICE_CHANNEL_SELECT":
                     needResync = true; // joined / left / moved: read the channel again
@@ -904,7 +927,8 @@ public final class DiscordVoice {
         boolean mute = bool(o, "mute") || bool(vs, "mute") || bool(vs, "self_mute");
         boolean deaf = bool(vs, "deaf") || bool(vs, "self_deaf");
         // Discord only sometimes tells whether someone streams (Go Live) here; shown when it does
-        boolean stream = bool(vs, "self_stream") || bool(o, "self_stream") || bool(vs, "self_video");
+        boolean stream = bool(vs, "self_stream") || bool(o, "self_stream");
+        boolean video = bool(vs, "self_video") || bool(o, "self_video");
         String avatar = str(user, "avatar");
         synchronized (LOCK) {
             Member m = members.get(id);
@@ -916,6 +940,7 @@ public final class DiscordVoice {
             m.mute = mute;
             m.deaf = deaf;
             m.stream = stream;
+            m.video = video;
             m.avatar = avatar;
             m.speaking = talking.contains(id);
         }

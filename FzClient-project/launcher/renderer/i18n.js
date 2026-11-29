@@ -139,6 +139,8 @@ const EN = {
   'NEW：Tab List の設定で「名前と統計の間」「統計どうしの間」を 0〜20 で調整できるように': 'NEW: Tab List settings to adjust the gap between name and stats and between stats (0-20)',
   '改善：Overlay を軽量化（タブの統計の計算を 1 秒 20 回 → 4 回・毎回の作り直しをやめてカクつきを減らした）': 'Better: lighter Overlay (tab stats worked out 4 times a second instead of 20, cached instead of rebuilt, fewer stutters)',
   'NEW：リキュー（R キーで同じゲームにもう一度入る）': 'NEW: Requeue (press R to join the same game again)',
+  'NEW：Discord VC HUD に自分のカメラと画面共有（LIVE）を表示': 'The Discord VC HUD shows your own camera and screen share (LIVE)',
+  'NEW：Discord VC HUD の「全体の濃さ」「背景の濃さ」を追加': 'New Discord VC HUD settings: overall opacity and background opacity',
   'NEW：Discord のミュート・スピーカーミュートを Minecraft のキーで切り替え（操作設定でキーを決める）': 'Toggle Discord mute and deafen with Minecraft keys (set the keys in Controls)',
   'NEW：Shift を押したままインベントリを閉じたらそのまましゃがむ': 'Closing the inventory while holding Shift now keeps you sneaking',
   'NEW：「パネルの濃さ」がすべてのスタイルで効くように': 'The panel opacity setting now works in every style',
