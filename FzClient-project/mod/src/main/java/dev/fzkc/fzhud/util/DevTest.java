@@ -72,6 +72,7 @@ public class DevTest {
         else if ("badge".equals(MODE)) badge(mc, w);
         else if ("cmds".equals(MODE)) cmds(mc, w);
         else if ("hudedit".equals(MODE)) hudEdit(mc, w);
+        else if ("sneak".equals(MODE)) sneak(mc, w);
         else if ("winkey".equals(MODE)) { if (w == 40) Modules.winKey.enabled = true; if (w == 1400) { Modules.winKey.enabled = false; LOG.info("winkey done"); mc.shutdown(); } }
     }
 
@@ -550,6 +551,15 @@ public class DevTest {
         if (w == end) mc.displayGuiScreen(new net.minecraft.client.gui.GuiChat("/g"));
         if (w == end + 20) shot(mc, "cmds_g");
         if (w == end + 30) { mc.displayGuiScreen(null); LOG.info("cmds done"); mc.shutdown(); }
+    }
+
+    /** Closing the inventory with the sneak key "held" (-Dfzclient.testsneakheld): the player should keep sneaking. */
+    private void sneak(Minecraft mc, int w) {
+        if (w == 40) Modules.sprint.enabled = false;   // like the user who found it: Toggle Sprint switched off
+        if (w == 60) mc.displayGuiScreen(new net.minecraft.client.gui.inventory.GuiInventory(mc.thePlayer));
+        if (w == 80) mc.thePlayer.closeScreen();
+        if (w >= 70 && w <= 110 && w % 5 == 0) LOG.info("sneak w=" + w + " screen=" + (mc.currentScreen != null) + " key=" + mc.gameSettings.keyBindSneak.isKeyDown() + " sneaking=" + mc.thePlayer.isSneaking());
+        if (w == 130) mc.shutdown();
     }
 
     /** Discord VC against the fake Discord (-Dfzclient.vctest): logs the channel and the people every 2 seconds. */

@@ -18,6 +18,8 @@ public final class Gameplay {
     private static int savedGuiScale = -1;
     /** A menu was open last tick. */
     private static boolean hadScreen;
+    /** Dev check (DevTest "sneak"): act as if the sneak key were held down. */
+    private static final boolean TEST_SNEAK_HELD = System.getProperty("fzclient.testsneakheld") != null;
 
     public static void tick(KeyBinding toggleSneakKey) {
         Minecraft mc = Minecraft.getMinecraft();
@@ -70,7 +72,8 @@ public final class Gameplay {
         boolean inGame = mc.currentScreen == null;
         // a menu (inventory, chest...) just closed while the sneak key is held: vanilla only notices a new press,
         // so the player would stand until Shift is pressed again. Pick up the held key now.
-        if (inGame && hadScreen && on && Modules.sneakAfterGui.get() && physical(gs.keyBindSneak, true)) {
+        // (works with Toggle Sprint switched off too: its setting only lives on that page)
+        if (inGame && hadScreen && Modules.sneakAfterGui.get() && physical(gs.keyBindSneak, true)) {
             ((dev.fzkc.fzhud.util.KeyPress) gs.keyBindSneak).fzhud$setPressed(true);
         }
         hadScreen = !inGame;
@@ -141,6 +144,7 @@ public final class Gameplay {
      * Shift / Alt (a combination like Alt + C only counts with Alt held) - for pressing; letting go looks at the key alone.
      */
     private static boolean physical(KeyBinding kb, boolean withMods) {
+        if (TEST_SNEAK_HELD && kb == Minecraft.getMinecraft().gameSettings.keyBindSneak) return true;
         boolean physical = false;
         for (int s = 0; s < 2; s++) {
             int code = KeyCombos.key(kb, s);
