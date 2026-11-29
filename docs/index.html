@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="FzClient is a PvP client for Minecraft 1.8.9 Forge. Move every HUD, see every player's Hypixel stats in the tab list, make knockback look lighter, record clips with the Alt+X overlay, and stay up to date with the FzClient Launcher.">
+<meta name="description" content="FzClient is a PvP client for Minecraft 1.8.9 Forge. Move every HUD, see every player's Hypixel stats in the tab list, make knockback look lighter, record clips with the Alt+X overlay, show FzClient on your Discord profile, and stay up to date with the FzClient Launcher.">
 <meta property="og:title" content="FzClient">
-<meta property="og:description" content="FzClient is a PvP client for Minecraft 1.8.9 Forge. Move every HUD, see every player's Hypixel stats in the tab list, make knockback look lighter, record clips with the Alt+X overlay, and stay up to date with the FzClient Launcher.">
+<meta property="og:description" content="FzClient is a PvP client for Minecraft 1.8.9 Forge. Move every HUD, see every player's Hypixel stats in the tab list, make knockback look lighter, record clips with the Alt+X overlay, show FzClient on your Discord profile, and stay up to date with the FzClient Launcher.">
 <meta property="og:image" content="img/menu.webp">
 <link rel="icon" href="img/icon.png">
 <title>FzClient</title>
@@ -200,6 +200,29 @@ footer small { flex-basis: 100%; line-height: 1.6; }
   .tm-row > span:nth-child(5), .tm-row > span:nth-child(6) { display: none; }
 }
 
+/* discord: HTML pictures of the profile status and the VC HUD (no screenshots exist yet) */
+.dmock, .vcmock { margin: 0; padding: 18px; border-radius: 14px; border: 1px solid var(--line); box-shadow: 0 24px 60px -30px rgba(0,0,0,.8); }
+.dmock { background: #1e1f22; color: #dbdee1; font: 500 14px/1.4 var(--body); }
+.dm-label { font: 700 12px/1 var(--body); letter-spacing: .04em; text-transform: uppercase; color: #b5bac1; }
+.dm-act { display: flex; gap: 14px; align-items: center; margin-top: 12px; }
+.dm-act img { width: 64px; height: 64px; border-radius: 12px; background: var(--sky); flex: none; }
+.dm-act div { display: flex; flex-direction: column; min-width: 0; }
+.dm-act b { color: #fff; }
+.dm-act span { font-size: 13px; color: #b5bac1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-btn { display: block; margin-top: 14px; padding: 8px; border-radius: 6px; background: #4e5058; color: #fff; text-align: center; font-weight: 700; font-size: 13px; }
+.vcmock { justify-self: start; width: min(100%, 300px); background: linear-gradient(rgba(0,0,0,.35), rgba(0,0,0,.35)), radial-gradient(70% 90% at 30% 20%, #3b5a3a, #1b2433 70%); font: 500 13px/1.2 var(--body); }
+.vc-row { display: flex; align-items: center; gap: 8px; }
+.vc-row + .vc-row { margin-top: 8px; }
+.vc-av { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font: 700 14px/1 var(--body); color: #fff; background: #5865f2; flex: none; }
+.vc-row.talk .vc-av { box-shadow: 0 0 0 2px #23a55a; }
+.vc-name { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border-radius: 999px; background: rgba(30,31,34,.88); color: #dbdee1; white-space: nowrap; }
+.vc-row.talk .vc-name { color: #fff; }
+.vc-name svg { width: 14px; height: 14px; flex: none; color: #dbdee1; }
+.vc-live { font: 700 10px/1 var(--tech); letter-spacing: .06em; padding: 3px 6px; border-radius: 4px; background: #ed4245; color: #fff; }
+.vc-ch { display: inline-block; margin-top: 12px; padding: 3px 10px; border-radius: 999px; background: rgba(30,31,34,.88); font-size: 12px; color: #fff; }
+.dmock figcaption, .vcmock figcaption { margin-top: 10px; font-size: 11px; color: #7d84a8; text-align: right; }
+.discord-cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
+
 /* ---- small screens ---- */
 @media (max-width: 860px) {
   .nav nav { display: none; }
@@ -227,6 +250,7 @@ footer small { flex-basis: 100%; line-height: 1.6; }
     <nav aria-label="On this page">
       <a href="#features">Features</a>
       <a href="#overlay">Overlay</a>
+      <a href="#discord">Discord</a>
       <a href="#launcher">Launcher</a>
       <a href="#fair">Fair play</a>
       <a href="#download">Download</a>
@@ -241,7 +265,7 @@ footer small { flex-basis: 100%; line-height: 1.6; }
       <div>
         <img class="logo" src="img/title.png" alt="FzClient">
         <h1>1.8.9 PvP,<br><em>your way.</em></h1>
-        <p class="lead">FzClient is a PvP client for Minecraft 1.8.9 Forge. Move every HUD, see the Hypixel stats of everyone in your lobby, make knockback look lighter, and save your best moments with the Alt+X overlay. Play through the FzClient Launcher and everything stays up to date by itself.</p>
+        <p class="lead">FzClient is a PvP client for Minecraft 1.8.9 Forge. Move every HUD, see the Hypixel stats of everyone in your lobby, make knockback look lighter, save your best moments with the Alt+X overlay, and show your friends on Discord what you are playing. Play through the FzClient Launcher and everything stays up to date by itself.</p>
         <div class="cta">
           <a class="btn primary" href="https://github.com/yotuki17/FzClient/releases/latest/download/FzClient-Launcher-Setup.exe" target="_blank" rel="noopener">
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3zm0 13 7.5 1.1v-7H3zm8.4 1.2L21 21V12.6h-9.6zm0-15.4v7.2H21V3z"/></svg>
@@ -280,8 +304,8 @@ footer small { flex-basis: 100%; line-height: 1.6; }
         <div>
           <span class="tag">HUD</span>
           <h3>Your info, right where you want it</h3>
-          <p>Place Keystrokes, CPS, reach, FPS, ping and a compass anywhere on screen, and tune the size, colour and background of each one. The target HUD only shows up when your hit actually lands, and it catches bow hits too.</p>
-          <ul><li>Keystrokes</li><li>CPS</li><li>Reach</li><li>Compass</li><li>Target HUD</li><li>Bed Wars stats</li></ul>
+          <p>Place Keystrokes, CPS, reach, FPS, ping and a compass anywhere on screen, and tune the size, colour and background of each one. Press Right Shift to open the HUD editor straight away: drag to move, scroll to resize, right-click to switch one on or off. The target HUD only shows up when your hit actually lands, and it catches bow hits too.</p>
+          <ul><li>Keystrokes</li><li>CPS</li><li>Reach</li><li>Compass</li><li>Target HUD</li><li>Bed Wars stats</li><li>Discord VC (Windows)</li></ul>
         </div>
         <div class="hud-pair">
           <div class="shot"><img src="img/hud.webp" alt="HUD in the top right of the game: WASD keys, ping, FPS, TPS, clock and a Bed Wars scoreboard" width="600" height="600"></div>
@@ -311,7 +335,7 @@ footer small { flex-basis: 100%; line-height: 1.6; }
         <div>
           <span class="tag">UI</span>
           <h3>Make the menu look like yours</h3>
-          <p>A title screen over a sepia panorama, with your favourite servers, cosmetics and newest screenshots one click away. In the settings, choose between Liquid Glass, Classic, Neo-brutal, Terminal and Aurora, put the categories where you like, and change the accent colour.</p>
+          <p>A title screen over a sepia panorama, with your favourite servers, cosmetics and newest screenshots one click away. In the settings, choose between the Liquid Glass, Classic, Neo-brutal, Terminal and Aurora styles, pick one of 9 colour themes, set how see-through the panels are, put the categories where you like, and change the accent colour.</p>
           <ul><li>Liquid Glass</li><li>Classic</li><li>Neo-brutal</li><li>Terminal</li><li>Aurora</li><li>English / 日本語</li></ul>
         </div>
         <div class="shot"><img src="img/settings.webp" alt="The FzClient Client Settings screen with cards for Chroma, GUI Scale, Borderless and more" width="1600" height="913"></div>
@@ -344,7 +368,7 @@ footer small { flex-basis: 100%; line-height: 1.6; }
         <div class="card">
           <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="15" height="14" rx="2"/><path d="m17 10 5-3v10l-5-3"/></svg></div>
           <h3>Record without stopping</h3>
-          <p>Press Alt+X on any server for the FzClient overlay. Record, or save the last moments as a clip right after something great happens. Keys can be combos like Ctrl + R.</p>
+          <p>Press Alt+X on any server for the FzClient overlay. Record, or save the last 10 to 120 seconds as a clip right after something great happens. Recording is Windows only. Keys can be combos like Ctrl + R.</p>
         </div>
         <div class="card">
           <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg></div>
@@ -379,7 +403,7 @@ footer small { flex-basis: 100%; line-height: 1.6; }
         <div class="card">
           <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg></div>
           <h3>Spot other FzClient players</h3>
-          <p>Other FzClient players in your lobby get the bird icon next to their name tag and in the tab list. You choose whether to show yours.</p>
+          <p>Other FzClient players in your lobby get the round FzClient badge next to their name in the Tab List and next to their name tag when you turn on the Tab List and Nametags modules. You choose whether to show yours.</p>
         </div>
         <div class="card">
           <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M21 3l-7 7M8 21H3v-5M3 21l7-7"/></svg></div>
@@ -414,7 +438,37 @@ footer small { flex-basis: 100%; line-height: 1.6; }
         <div class="card">
           <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5"/></svg></div>
           <h3>Requeue in one command</h3>
-          <p>Lost a game on Hypixel? Type <code>/rq</code> to join the same mode again straight away.</p>
+          <p>Lost a game on Hypixel? Type <code>/rq</code> to join the same mode again straight away. Requeue, Party Warp, Auto GG and the other Hypixel tools have their own Hypixel page in the menu.</p>
+        </div>
+        <div class="card">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
+          <h3>Windows key lock</h3>
+          <p>Stop the Start menu from popping up when you hit the Windows key mid-fight. Shortcuts like Win + Shift + S still work, and a key of your own turns the lock on and off. Windows only.</p>
+        </div>
+        <div class="card">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h6M7 13h10M7 17h4"/></svg></div>
+          <h3>A tidier F3 screen</h3>
+          <p>Show F3 in rounded panels, one strip per line or plain text. Tick each line you want to see, change the colours and text size, and get back the CPU line that OptiFine hides.</p>
+        </div>
+        <div class="card">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></div>
+          <h3>Two keys for every action</h3>
+          <p>Give each action a second key, a mouse button or a combo with Ctrl, Shift or Alt, like Alt + X. W still walks while you hold Shift or Ctrl, and inventories follow your second keys too.</p>
+        </div>
+        <div class="card">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 17 6-5-6-5M12 19h8"/></svg></div>
+          <h3>Command suggestions</h3>
+          <p>Type / in chat and a list of commands shows up, like in newer Minecraft: Hypixel commands, FzClient commands, sub-commands and player names. Pick one with the arrow keys and fill it in with Tab.</p>
+        </div>
+        <div class="card">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1" stroke-dasharray="3 3"/></svg></div>
+          <h3>Hitboxes that show with shaders</h3>
+          <p>With OptiFine shaders on, hitboxes, halos, the height limit plane and the TNT timer still show. Tested with BSL and Complementary.</p>
+        </div>
+        <div class="card">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></div>
+          <h3>A faster start</h3>
+          <p>Models and sounds are no longer loaded twice while Forge starts, so the game opens about 5 seconds sooner. You can switch it off under Optimization.</p>
         </div>
       </div>
 
@@ -435,6 +489,69 @@ footer small { flex-basis: 100%; line-height: 1.6; }
     </div>
   </section>
 
+  <section class="block" id="discord">
+    <div class="wrap">
+      <div class="head">
+        <span class="tag">Discord</span>
+        <h2>FzClient on Discord</h2>
+        <p>Show your friends what you are playing, see who is talking in voice without leaving the game, and link your Minecraft account to the FzClient Discord server.</p>
+        <div class="discord-cta"><a class="btn primary" href="https://discord.gg/Py4BYRwbxt" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.6 5.3A17.6 17.6 0 0 0 15.3 4l-.6 1.1a16.3 16.3 0 0 0-5 0L9.2 4a17.5 17.5 0 0 0-4.4 1.3C2 9.4 1.3 13.4 1.6 17.4a17.7 17.7 0 0 0 5.4 2.7l1.1-1.8a11.4 11.4 0 0 1-1.8-.9l.4-.3a12.6 12.6 0 0 0 10.6 0l.4.3a11.4 11.4 0 0 1-1.8.9l1.1 1.8a17.6 17.6 0 0 0 5.4-2.7c.4-4.6-.7-8.6-2.9-12.1zM8.5 15c-1 0-1.9-1-1.9-2.2s.8-2.2 1.9-2.2 1.9 1 1.9 2.2-.8 2.2-1.9 2.2zm7 0c-1 0-1.9-1-1.9-2.2s.8-2.2 1.9-2.2 1.9 1 1.9 2.2-.8 2.2-1.9 2.2z"/></svg>Join the FzClient Discord</a></div>
+      </div>
+
+      <div class="feature">
+        <div>
+          <span class="tag">Rich Presence</span>
+          <h3>Playing FzClient, on your profile</h3>
+          <p>While the Discord app is open, your profile shows FzClient as the game you are playing, with the server you are on, the scoreboard title like BED WARS and how long you have been playing. Other people also get a Website button that opens this page. It uses FzClient's own Discord app, so there is nothing to set up.</p>
+          <p>Hide the server address or the scoreboard title in the settings, or switch the module off to clear the status. If Discord restarts while you play, the status comes back by itself. Works on Windows and Mac with the Discord desktop app.</p>
+          <ul><li>Server address</li><li>Scoreboard title</li><li>Time played</li><li>Website button</li><li>Windows and Mac</li></ul>
+        </div>
+        <figure class="dmock" aria-label="Illustration of a Discord profile showing Playing FzClient on a Hypixel server">
+          <div class="dm-label">Playing a game</div>
+          <div class="dm-act"><img src="img/icon.png" alt="" width="64" height="64"><div><b>FzClient</b><span>Playing on mc.hypixel.net</span><span>BED WARS</span><span>12:34 elapsed</span></div></div>
+          <span class="dm-btn">Website</span>
+          <figcaption>Illustration</figcaption>
+        </figure>
+      </div>
+
+      <div class="feature flip">
+        <div>
+          <span class="tag">Voice HUD</span>
+          <h3>See who is talking</h3>
+          <p>The Discord VC HUD looks like Discord's own overlay. It shows everyone in your voice channel with their avatar, a green ring while they talk, and mute and deafen icons. Your own row shows a camera icon while your camera is on and a LIVE tag while you share your screen. Switch it on in the HUD editor and press Authorize on Discord's page the first time. There is no Client ID or key to enter.</p>
+          <p>Choose the avatar size, show names always or only while talking, list only the people who are talking, and set the opacity. Bind keys in Controls to mute or deafen yourself in Discord without tabbing out. Windows only.</p>
+          <ul><li>Avatar size S / M / L</li><li>Talking only</li><li>Camera and LIVE</li><li>Opacity</li><li>Mute and deafen keys</li></ul>
+        </div>
+        <figure class="vcmock" aria-label="Illustration of the Discord VC HUD: four people in a voice channel, one talking, one muted, one deafened, and you with camera and LIVE">
+          <div class="vc-row talk"><span class="vc-av" style="background:#5865f2">A</span><span class="vc-name">Alice</span></div>
+          <div class="vc-row"><span class="vc-av" style="background:#eb459e">B</span><span class="vc-name">Bob<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="muted"><path d="M9 5a3 3 0 0 1 6 0v6M5 11a7 7 0 0 0 11.5 5.4M12 18v3M3 3l18 18"/></svg></span></div>
+          <div class="vc-row"><span class="vc-av" style="background:#f0b232">C</span><span class="vc-name">Charlie<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="deafened"><path d="M3 14v-2a9 9 0 0 1 15-6.7M21 12v2M3 14h3v6H4a1 1 0 0 1-1-1zM21 14h-3v6h2a1 1 0 0 0 1-1zM3 3l18 18"/></svg></span></div>
+          <div class="vc-row talk"><span class="vc-av" style="background:#23a55a">Y</span><span class="vc-name">You<svg class="vc-cam" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="camera on"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3"/></svg></span><span class="vc-live">LIVE</span></div>
+          <div class="vc-ch">Bed Wars</div>
+          <figcaption>Illustration · names are made up</figcaption>
+        </figure>
+      </div>
+
+      <div class="grid">
+        <div class="card">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg></div>
+          <h3>Link your account with /fzlink</h3>
+          <p>Run /fzclient-link in Discord to get a 6-digit code that only you can see, then type <code>/fzlink 123456</code> in game within 10 minutes. FzClient checks the account is yours through your Microsoft sign-in, links the two accounts and, if you are in the FzClient Discord server, gives you the Member role there.</p>
+        </div>
+        <div class="card">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 13v1M15 13v1"/></svg></div>
+          <h3>The FzClient bot</h3>
+          <p>In Discord, <code>/fzclient ign:name</code> shows a FzClient player's head, when they started using FzClient, whether they are online and their level, unless they have turned off showing that they use FzClient. Server admins can have every new FzClient release posted in a channel, and add a download panel that always points to the latest version.</p>
+        </div>
+        <div class="card">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M6 12h4M8 10v4M15 11h.01M18 13h.01"/></svg></div>
+          <h3>Stays matched in Registered Games</h3>
+          <p>If you add FzClient to Discord's Registered Games by hand, Discord keeps recognising it after launcher restarts and updates, as long as you keep the same launch settings. Your sign-in token no longer appears in the game's command line either.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="block launcher" id="launcher">
     <div class="wrap">
       <div class="feature">
@@ -442,7 +559,7 @@ footer small { flex-basis: 100%; line-height: 1.6; }
           <span class="tag">Launcher</span>
           <h3>One click to play</h3>
           <p>With the FzClient Launcher you never install Forge or mods by hand. Every time you press Play, it checks for a newer FzClient and swaps it in automatically. FzClient only runs when the launcher starts the game, and the launcher clears out its own leftover caches every time it opens.</p>
-          <ul><li>FzClient auto-updates</li><li>Mods from Modrinth and CurseForge</li><li>Auto-update your mods</li><li>Alt+X overlay and recording</li><li>Screenshot and clip gallery</li><li>Microsoft sign-in</li><li>Java 8 (Temurin) set up and kept up to date</li></ul>
+          <ul><li>FzClient auto-updates</li><li>Mods from Modrinth and CurseForge</li><li>Auto-update your mods</li><li>Drag and drop mod jars</li><li>Alt+X overlay and recording</li><li>Screenshot and clip gallery</li><li>Microsoft sign-in</li><li>Skins and capes page</li><li>Java 8 (Temurin) set up and kept up to date</li></ul>
         </div>
         <div class="shot"><img src="img/launcher.webp" alt="The FzClient Launcher home screen with the logo and the Play button" width="1040" height="640"></div>
       </div>
@@ -466,12 +583,12 @@ footer small { flex-basis: 100%; line-height: 1.6; }
           <a class="btn ghost" href="https://github.com/yotuki17/FzClient/releases" target="_blank" rel="noopener">All releases</a>
         </div>
         <ol class="steps">
-          <li><b>Download</b><span>Press the download button. The installer (about 85 MB) saves straight to your Downloads folder.</span></li>
+          <li><b>Download</b><span>Press the download button. The Windows installer (about 85 MB) saves straight to your Downloads folder.</span></li>
           <li><b>Install</b><span>Open the exe and follow the steps. A shortcut appears on your desktop.</span></li>
           <li><b>Sign in and play</b><span>Sign in with your Microsoft account and press Play.</span></li>
         </ol>
         <p class="req">Requires Windows 10 / 11 (64-bit) or a Mac with Apple Silicon (M1 or later, macOS 11+), and a Minecraft: Java Edition account</p>
-        <p class="req"><b>Mac:</b> open the dmg and drag FzClient Launcher into Applications. The app is not notarized by Apple, so the first start is blocked: open System Settings → Privacy &amp; Security and press <b>Open Anyway</b> (macOS 14 or older: Control-click the app → Open). Minecraft 1.8.9 runs through Rosetta 2; if it is missing, run <code>softwareupdate --install-rosetta --agree-to-license</code> in Terminal. Recording and the Windows tweaks are Windows only.</p>
+        <p class="req"><b>Mac:</b> open the dmg and drag FzClient Launcher into Applications. The app is not notarized by Apple, so the first start is blocked: open System Settings → Privacy &amp; Security and press <b>Open Anyway</b> (macOS 14 or older: Control-click the app → Open). Minecraft 1.8.9 runs through Rosetta 2; if it is missing, run <code>softwareupdate --install-rosetta --agree-to-license</code> in Terminal. Recording, the Windows tweaks and the Discord VC HUD are Windows only. On a Mac the launcher cannot update itself: it tells you when a new version is out and opens the download, and FzClient itself still updates by itself.</p>
       </div>
     </div>
   </section>
@@ -483,6 +600,7 @@ footer small { flex-basis: 100%; line-height: 1.6; }
     <div class="links">
       <a href="https://github.com/yotuki17/FzClient" target="_blank" rel="noopener">GitHub</a>
       <a href="https://github.com/yotuki17/FzClient/releases" target="_blank" rel="noopener">Releases</a>
+      <a href="https://discord.gg/Py4BYRwbxt" target="_blank" rel="noopener">Discord</a>
     </div>
     <small>FzClient is an unofficial mod made by an independent developer. Minecraft is a trademark of Mojang Synergies AB. FzClient is not affiliated with Mojang or Microsoft.</small>
   </div>
