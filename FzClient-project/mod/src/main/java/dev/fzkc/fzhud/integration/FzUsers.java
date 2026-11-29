@@ -47,6 +47,11 @@ public final class FzUsers {
     private static Thread thread;
     private static long helloAt;
     private static boolean saidHello;
+    /** What the server last confirmed for /profile (null = not yet this session), and when to try again. */
+    private static Boolean profileSent;
+    private static long profileRetryAt;
+    /** The account the above belong to: switching accounts in the game starts them over. */
+    private static UUID sentFor;
 
     /** True when this player was seen using FzClient (your own player is always true). */
     public static boolean uses(UUID id) {
@@ -92,6 +97,14 @@ public final class FzUsers {
                 Minecraft mc = Minecraft.getMinecraft();
                 UUID me = mc.getSession() != null && mc.getSession().getProfile() != null ? mc.getSession().getProfile().getId() : null;
 
+                if (me != null && !me.equals(sentFor)) {   // another account now (FzClient's account switcher)
+                    sentFor = me;
+                    profileSent = null;
+                    profileRetryAt = 0;
+                    helloAt = 0;
+                    saidHello = false;
+                }
+
                 // "I am using FzClient" (or, after the switch was turned off, "forget me")
                 if (me != null) {
                     if (Modules.fzUsersShowMe.get()) {
@@ -104,6 +117,19 @@ public final class FzUsers {
                         post("/bye", one(me));
                         saidHello = false;
                         helloAt = 0;
+                    }
+                }
+
+                // proven, once per start and whenever the switch changes: "using FzClient since" for the Discord
+                // bot's /fzclient, and whether others may see it (hidden when the switch is off)
+                if (me != null && now >= profileRetryAt) {
+                    boolean show = Modules.fzUsersShowMe.get();
+                    if (profileSent == null || profileSent != show) {
+                        profileRetryAt = now + 10 * 60 * 1000L;
+                        if (sendProfile(show)) {
+                            profileSent = show;
+                            profileRetryAt = 0;
+                        }
                     }
                 }
 
@@ -149,6 +175,26 @@ public final class FzUsers {
     }
 
     /** POST JSON to the FzClient users server; the answer as JSON (null when it is not JSON). */
+    /** POST /profile, proven with a Mojang session join like the cosmetics (offline accounts: nothing to prove). */
+    private static boolean sendProfile(boolean show) {
+        try {
+            Minecraft mc = Minecraft.getMinecraft();
+            com.mojang.authlib.GameProfile profile = mc.getSession().getProfile();
+            String token = mc.getSession().getToken();
+            if (profile == null || profile.getId() == null || token == null || token.length() < 20) return true;
+            String serverId = new java.math.BigInteger(130, new java.security.SecureRandom()).toString(16);
+            mc.getSessionService().joinServer(profile, token, serverId);
+            JsonObject body = new JsonObject();
+            body.addProperty("name", profile.getName());
+            body.addProperty("serverId", serverId);
+            body.addProperty("show", show);
+            JsonObject r = post("/profile", body);
+            return r != null && r.has("ok");
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
     public static JsonObject post(String path, JsonObject body) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(ENDPOINT + path).openConnection();
         c.setConnectTimeout(8000);

@@ -26,6 +26,77 @@ public final class LaunchGuard {
     private static final long TICKET_LIFE_MS = 20 * 60 * 1000L;
     private static Boolean ok;
 
+    /**
+     * A value the launcher hands over ("token", "ticket", "link"). Launcher 1.4.4+ writes them as one JSON line to
+     * the game's standard input (and sets FZCLIENT_STDIN=1), keeping the command line the same every start so
+     * Discord knows the game again; older launchers pass -Dfzclient.link / -Dfzclient.ticket.
+     */
+    public static String launchValue(String name) {
+        String v = System.getProperty("fzclient." + name);
+        if (v != null && !v.isEmpty()) return v;
+        v = handover().get(name);
+        return v == null ? "" : v;
+    }
+
+    /**
+     * Where the line read from stdin is kept for the whole game: this class is loaded twice (once while the mixins
+     * are set up, once more by the game's own class loader) and stdin can be read only once, so the copy is kept
+     * in launchwrapper's blackboard, which both see.
+     */
+    private static final String BLACKBOARD_KEY = "fzclient.handover";
+
+    /** Reads the launcher's line from stdin once (only when FZCLIENT_STDIN says it is there; a few seconds at most). */
+    @SuppressWarnings("unchecked")
+    private static java.util.Map<String, String> handover() {
+        java.util.Map<String, Object> board = null;
+        try {
+            board = net.minecraft.launchwrapper.Launch.blackboard;
+        } catch (Throwable ignored) {
+            // no launchwrapper (a plain test): read once per class then
+        }
+        // one lock for both copies of this class (not System.in: the reading thread needs that one)
+        synchronized (board != null ? board : (Object) LaunchGuard.class) {
+            if (board != null && board.get(BLACKBOARD_KEY) instanceof java.util.Map) {
+                return (java.util.Map<String, String>) board.get(BLACKBOARD_KEY);
+            }
+            if (board == null && handover != null) return handover;
+            java.util.Map<String, String> m = readHandover();
+            if (board != null) board.put(BLACKBOARD_KEY, m);
+            handover = m;
+            return m;
+        }
+    }
+
+    private static java.util.Map<String, String> handover;
+
+    private static java.util.Map<String, String> readHandover() {
+        final java.util.Map<String, String> m = new java.util.HashMap<String, String>();
+        try {
+            if (!"1".equals(System.getenv("FZCLIENT_STDIN"))) return m;
+            final String[] line = new String[1];
+            // made here, not in the thread: this runs while the mixins are set up, with the game's class loader
+            // locked, so the thread must not need to load any class itself (it would wait for the 5 s below)
+            final java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(System.in, StandardCharsets.UTF_8));
+            Thread t = new Thread(() -> {
+                try {
+                    line[0] = in.readLine();
+                } catch (Throwable ignored) {
+                }
+            }, "FzClient-Handover");
+            t.setDaemon(true);
+            t.start();
+            t.join(5000L);
+            if (line[0] == null) return m;
+            com.google.gson.JsonObject o = new com.google.gson.JsonParser().parse(line[0]).getAsJsonObject();
+            for (java.util.Map.Entry<String, com.google.gson.JsonElement> e : o.entrySet()) {
+                if (e.getValue().isJsonPrimitive()) m.put(e.getKey(), e.getValue().getAsString());
+            }
+        } catch (Throwable ignored) {
+            // nothing handed over: the guard then says no, the token stays the placeholder
+        }
+        return m;
+    }
+
     public static synchronized boolean ok() {
         if (ok == null) ok = check();
         return ok;
@@ -73,7 +144,7 @@ public final class LaunchGuard {
     }
 
     private static boolean ticketValid() throws Exception {
-        String want = System.getProperty("fzclient.ticket", "");
+        String want = launchValue("ticket");
         if (!want.matches("[0-9a-f]{32,64}")) return false;
         File f = ticketFile();
         if (f == null || !f.isFile()) return false;
@@ -84,7 +155,7 @@ public final class LaunchGuard {
     }
 
     private static boolean linkAnswers() throws Exception {
-        String link = System.getProperty("fzclient.link", "");
+        String link = launchValue("link");
         int colon = link.indexOf(':');
         if (colon <= 0 || !link.substring(colon + 1).matches("[0-9a-f]{16,64}")) return false;
         int port = Integer.parseInt(link.substring(0, colon));

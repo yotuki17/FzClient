@@ -534,6 +534,24 @@ class Game {
 
     fs.mkdirSync(this.gameDir, { recursive: true });
     const acc = opts.account;
+    // Everything that changes from one start to the next goes to the game through its standard input, not on its
+    // command line: Discord remembers a game you add by hand ("追加済みのゲーム") with its whole command line, so a
+    // new token / ticket / link port every start meant it never knew the game again. It also keeps the Minecraft
+    // token out of Task Manager and Discord's saved list, and (unlike environment variables) nothing the game opens
+    // later inherits it. FzClient reads it once at start-up (LaunchGuard); FZCLIENT_STDIN tells it to.
+    const handover = {};
+    let token = acc.accessToken;
+    if (token && token !== '0') {
+      handover.token = token;
+      token = Game.TOKEN_PLACEHOLDER;
+    }
+    const jvmExtras = [];
+    for (const a of opts.jvmExtras || []) {
+      const m = /^-Dfzclient\.(link|ticket)=(.*)$/.exec(a);
+      if (m) handover[m[1]] = m[2];
+      else jvmExtras.push(a);
+    }
+    const env = { ...process.env, FZCLIENT_STDIN: '1' };
     const vars = {
       auth_player_name: acc.name,
       version_name: FORGE_VERSION,
@@ -541,7 +559,7 @@ class Game {
       assets_root: this.assetsDir,
       assets_index_name: vanilla.assetIndex.id,
       auth_uuid: acc.uuid.replace(/-/g, ''),
-      auth_access_token: acc.accessToken,
+      auth_access_token: token,
       user_properties: '{}',
       user_type: acc.type === 'msa' ? 'msa' : 'legacy',
     };
@@ -564,15 +582,21 @@ class Game {
       ...(MAC ? ['-Xdock:name=Minecraft 1.8.9 (FzClient)'] : []),
       `-Djava.library.path=${this.nativesDir}`,
       '-Dfml.ignoreInvalidMinecraftCertificates=true', '-Dfml.ignorePatchDiscrepancies=true',
-      '-Dminecraft.launcher.brand=FzClient', `-Dminecraft.launcher.version=${opts.launcherVersion || '1.0.0'}`,
-      ...(opts.jvmExtras || []),
+      // no -Dminecraft.launcher.version: the launcher's version on the command line made Discord forget a hand-added
+      // FzClient after every launcher update (nothing in the game reads it)
+      '-Dminecraft.launcher.brand=FzClient',
+      ...jvmExtras,
       ...(opts.jvmArgs ? opts.jvmArgs.split(/\s+/).filter(Boolean) : []),
       '-cp', this.buildClasspath(vanilla, forge).join(path.delimiter),
       forge.mainClass,
     ];
     const args = [...jvm, ...gameArgs];
     this.log('[launch] ' + this.javaExe() + ' ' + args.map(a => a === acc.accessToken ? '***' : a).join(' '));
-    const child = spawn(this.javaExe(), args, { cwd: this.gameDir, detached: false, windowsHide: false });
+    const child = spawn(this.javaExe(), args, { cwd: this.gameDir, env, detached: false, windowsHide: false });
+    try {
+      child.stdin.on('error', () => {});   // the game gone before it read: nothing to hand over then
+      child.stdin.end(JSON.stringify(handover) + '\n');
+    } catch (e) { this.log('[launch] handover: ' + e.message); }
     if (opts.highPriority && child.pid) {
       // "ゲームの優先度を高く" (最適化 page): Windows gives the game the CPU first
       try { require('os').setPriority(child.pid, require('os').constants.priority.PRIORITY_HIGH); } catch (e) { this.log('[launch] priority: ' + e.message); }
@@ -644,6 +668,8 @@ function checkRosetta() {
 /** How long a Java that failed to start the game is set aside, and how soon an exit counts as failing to start. */
 Game.FAILED_FOR = 24 * 3600 * 1000;
 Game.FAST_FAIL = 90000;
+/** Stands in for the Minecraft token on the command line; the real one comes through stdin (mod: LaunchGuard). */
+Game.TOKEN_PLACEHOLDER = 'fzclient-env';
 Game.IN_A_ROW = 15 * 60 * 1000;
 
 module.exports = { Game, MC_VERSION, FORGE_VERSION, MAC };

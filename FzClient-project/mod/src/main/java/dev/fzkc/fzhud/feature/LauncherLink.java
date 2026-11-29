@@ -44,7 +44,7 @@ public final class LauncherLink {
     public static final KeyBinding KEY_RECORD = new KeyBinding("録画 開始 / 停止", 0, "FzClient");
     public static final KeyBinding KEY_SAVE = new KeyBinding("録画 直前を保存", 0, "FzClient");
 
-    private static final String ADDRESS = System.getProperty("fzclient.link", "");
+    private static final String ADDRESS = dev.fzkc.fzhud.boot.LaunchGuard.launchValue("link");
     private static final LinkedBlockingQueue<String> out = new LinkedBlockingQueue<>(256);
     private static volatile boolean connected;
     /** The overlay is open: send the numbers, and don't let the game pause because it lost the focus. */

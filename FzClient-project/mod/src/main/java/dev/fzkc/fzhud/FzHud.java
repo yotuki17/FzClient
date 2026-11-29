@@ -105,6 +105,8 @@ public class FzHud {
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
+        // the launcher's token arrives in the environment (see Accounts); also when the guard below says no
+        dev.fzkc.fzhud.account.Accounts.restoreLaunchToken(Minecraft.getMinecraft().getSession());
         // only with the FzClient Launcher: in any other launcher nothing below runs (the mixins are off too)
         if (!dev.fzkc.fzhud.boot.LaunchGuard.ok()) {
             MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.boot.LockedNotice());
@@ -192,6 +194,7 @@ public class FzHud {
         if (dev.fzkc.fzhud.util.Perf.ON) { Object probe = new dev.fzkc.fzhud.util.PerfProbe(); FMLCommonHandler.instance().bus().register(probe); MinecraftForge.EVENT_BUS.register(probe); }
         FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.feature.Requeue());   // /rq joins the same game again
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.feature.Requeue.Command());
+        net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.integration.DiscordLink.Command());   // /fzlink <code> from the Discord bot
         FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.feature.Snaplook());   // hold a key to look behind you
         FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.feature.WinKeyLock());   // Windows keys off in the game
         MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.feature.HotbarMouse());

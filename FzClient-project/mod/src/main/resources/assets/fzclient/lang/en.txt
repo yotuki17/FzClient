@@ -1239,3 +1239,13 @@ Discordの応答	Discord answer
 画面共有中に LIVE を表示（自分だけ）	Show LIVE while screen sharing (yourself only)
 カメラがオンのときにアイコンを表示（自分だけ）	Show an icon while your camera is on (yourself only)
 全体の濃さ	Overall opacity
+/fzlink <Discord で /fzclient-link を使って出た6桁のコード>	/fzlink <the 6 digit code from /fzclient-link in Discord>
+使い方: Discord で FzClient bot の /fzclient-link を使い、出てきた6桁のコードを /fzlink 123456 のように入力	Usage: use /fzclient-link of the FzClient bot in Discord, then type the 6 digit code like /fzlink 123456
+Discord と連携しています…	Linking with Discord...
+Microsoft アカウントでログインしているときだけ連携できます	Linking only works when you are signed in with a Microsoft account
+Discord と連携しました！FzClient ロールを付けました	Linked with Discord! You got the FzClient role
+Discord と連携しました！FzClient の Discord サーバーに入ってから /fzclient-link をもう一度使うとロールが付きます	Linked with Discord! Join the FzClient Discord server and use /fzclient-link again to get the role
+Discord と連携しました！	Linked with Discord!
+コードが違うか、期限（10分）が切れています。Discord で /fzclient-link をやり直してね	Wrong code, or it ran out (10 minutes). Use /fzclient-link in Discord again
+アカウントの確認に失敗しました。少ししてからもう一度試してね	Could not confirm your account. Try again in a bit
+連携できませんでした。少ししてからもう一度試してね	Could not link. Try again in a bit

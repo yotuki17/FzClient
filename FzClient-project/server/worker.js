@@ -4,6 +4,7 @@
 //   POST /hello  {"uuid":"<32 hex>"}            -> marks that player as using FzClient now
 //   POST /check  {"uuids":["<32 hex>", ...]}    -> {"users":[...]} the ones seen in the last 15 minutes
 //   POST /bye    {"uuid":"<32 hex>"}            -> forgets that player (setting turned off)
+//   POST /discord/interactions, POST /link, cron  -> the FzClient Discord bot (see "FzClient Discord bot" below)
 //   POST /cos/set  {name, serverId, data, cape?} -> stores what that player wears (FzClient cosmetics).
 //        Proven like joining a server: the game did a Mojang session "join" with serverId, checked here with
 //        hasJoined, so only the account's owner can change it. cape = optional PNG (base64) for a custom cape.
@@ -590,9 +591,437 @@ async function discordVc(req, env, url) {
   return new Response(text, { status: r.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 }
 
+// ---- FzClient Discord bot --------------------------------------------------------------------------------------
+//
+//   POST /discord/interactions   Discord's Interactions Endpoint URL (slash commands, signed with Ed25519):
+//        /fzclient ign:<name>     when that player started using FzClient, online now or not, their level
+//        /fzclient-link           a 6 digit code; typed in the game as /fzlink <code> it links the two accounts
+//                                 (and gives the FzClient role in FzClient's own server)
+//        /fzclient-setup [channel] where this server gets the "new FzClient version" posts (no channel = stop)
+//   POST /link {name, serverId, code}  from the game (proven like /cos/set): links that player to the code's
+//        Discord account -> {ok, role: granted | not_member | off | failed}. The account is checked before the
+//        code, every bad code gets the same answer, and 10 bad codes in 10 minutes stop that account for a while.
+//   POST /profile {name, serverId, show}  from the game at each start (proven): show = the player lets others see
+//        that they use FzClient. Sets the "using FzClient since" date the first time; show false hides the player
+//        from /fzclient. (/hello and /bye are not proven, so they only move the 15-minute online flag.)
+//   Cron (scheduled): registers the slash commands when they changed, and posts each new GitHub release to every
+//        channel set with /fzclient-setup (the news lines come from the launcher's news card of that version).
+//
+// Secrets / variables: DISCORD_BOT_TOKEN (secret), DISCORD_PUBLIC_KEY (the app's public key), DISCORD_CLIENT_ID
+// (already there for the VC HUD), DISCORD_GUILD_ID + DISCORD_ROLE_ID (FzClient's server and its role; optional).
+// Stores: profiles (uuid, first = first proven start, hidden, level = shown rank), links (discord id <-> uuid),
+// link_codes, link_tries (bad codes per account), announce (guild -> channel), bot_state (what was announced /
+// registered last, and which servers already got the newest post).
+
+const DISCORD_API = 'https://discord.com/api/v10';
+const REPO_SLUG = 'yotuki17/FzClient';
+const LINK_CODE_MS = 10 * 60 * 1000;
+let botTablesReady = false;
+
+async function botTables(env) {
+  if (botTablesReady) return;
+  await env.DB.batch([
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS profiles (uuid TEXT PRIMARY KEY, first INTEGER, hidden INTEGER NOT NULL DEFAULT 0, level TEXT)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS link_tries (uuid TEXT PRIMARY KEY, n INTEGER NOT NULL, since INTEGER NOT NULL)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS links (discord_id TEXT PRIMARY KEY, uuid TEXT NOT NULL UNIQUE, at INTEGER NOT NULL)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS link_codes (code TEXT PRIMARY KEY, discord_id TEXT NOT NULL, exp INTEGER NOT NULL)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS announce (guild_id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, at INTEGER NOT NULL)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS bot_state (k TEXT PRIMARY KEY, v TEXT NOT NULL)'),
+  ]);
+  botTablesReady = true;
+}
+
+/** The slash commands (registered by the cron whenever this list changes). */
+const COMMANDS = [
+  {
+    name: 'fzclient', type: 1,
+    description: 'Show a player\'s FzClient info',
+    description_localizations: { ja: 'プレイヤーの FzClient 情報を表示' },
+    options: [{
+      name: 'ign', type: 3, required: true, min_length: 1, max_length: 16,
+      description: 'Minecraft name', description_localizations: { ja: 'Minecraft の名前' },
+    }],
+  },
+  {
+    name: 'fzclient-link', type: 1,
+    description: 'Link your Discord account to your Minecraft account',
+    description_localizations: { ja: 'Discord アカウントを Minecraft アカウントと連携' },
+  },
+  {
+    name: 'fzclient-setup', type: 1, dm_permission: false, default_member_permissions: '32',   // Manage Server
+    description: 'Post new FzClient versions to a channel (no channel = stop)',
+    description_localizations: { ja: 'FzClient の新バージョンをお知らせするチャンネル（指定なし = やめる）' },
+    options: [{
+      name: 'channel', type: 7, required: false, channel_types: [0, 5],
+      description: 'Channel for the posts', description_localizations: { ja: 'お知らせを流すチャンネル' },
+    }],
+  },
+];
+
+function hexBytes(h) {
+  const s = String(h || '').trim();
+  if (!/^([0-9a-f]{2})+$/i.test(s)) return null;
+  return new Uint8Array(s.match(/../g).map(x => parseInt(x, 16)));
+}
+
+/** True when Discord signed this request (Interactions Endpoint URL requirement). */
+async function discordSigned(env, req, body) {
+  const sig = hexBytes(req.headers.get('X-Signature-Ed25519'));
+  const ts = req.headers.get('X-Signature-Timestamp') || '';
+  const pub = hexBytes(env.DISCORD_PUBLIC_KEY);
+  if (!sig || !ts || !pub) return false;
+  const data = new TextEncoder().encode(ts + body);
+  for (const alg of [{ name: 'Ed25519' }, { name: 'NODE-ED25519', namedCurve: 'NODE-ED25519' }]) {
+    try {
+      const key = await crypto.subtle.importKey('raw', pub, alg, false, ['verify']);
+      return await crypto.subtle.verify(alg.name === 'Ed25519' ? 'Ed25519' : alg, key, sig, data);
+    } catch { /* this runtime calls it the other way */ }
+  }
+  return false;
+}
+
+function botHeaders(env) {
+  return { Authorization: 'Bot ' + String(env.DISCORD_BOT_TOKEN || '').trim(), 'Content-Type': 'application/json', 'User-Agent': 'DiscordBot (https://github.com/' + REPO_SLUG + ', 1)' };
+}
+
+async function discordApi(env, method, path, body, reason) {
+  const headers = botHeaders(env);
+  if (reason) headers['X-Audit-Log-Reason'] = encodeURIComponent(reason);
+  return fetch(DISCORD_API + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+}
+
+const ja = it => String(it.locale || it.guild_locale || '').startsWith('ja');
+const reply = (content, ephemeral) => json({ type: 4, data: { content, flags: ephemeral ? 64 : 0, allowed_mentions: { parse: [] } } });
+
+/** Minecraft name -> {id, name}, from public lookups (Mojang itself turns Cloudflare away). */
+async function lookupName(ign) {
+  if (!/^[A-Za-z0-9_]{1,16}$/.test(ign)) return null;
+  const tries = [
+    async () => {
+      const r = await fetch('https://playerdb.co/api/player/minecraft/' + ign, { headers: { 'User-Agent': 'FzClient-Bot (github.com/' + REPO_SLUG + ')' } });
+      if (r.status !== 200) return r.status === 400 || r.status === 404 ? false : null;
+      const j = await r.json();
+      const p = j && j.data && j.data.player;
+      return p && clean(p.id) ? { id: clean(p.id), name: p.username } : false;
+    },
+    async () => {
+      const r = await fetch('https://api.minetools.eu/uuid/' + ign);
+      if (r.status !== 200) return null;
+      const j = await r.json();
+      return j && clean(j.id) ? { id: clean(j.id), name: j.name } : false;
+    },
+  ];
+  for (const t of tries) {
+    try {
+      const v = await t();
+      if (v !== null) return v || null;   // false = "no such player" for sure
+    } catch { /* next one */ }
+  }
+  return undefined;   // nobody could answer
+}
+
+/** Gives the FzClient role in FzClient's own server -> granted | not_member | off | failed. */
+async function grantRole(env, discordId) {
+  const g = String(env.DISCORD_GUILD_ID || '').trim(), r = String(env.DISCORD_ROLE_ID || '').trim();
+  if (!g || !r || !env.DISCORD_BOT_TOKEN) return 'off';
+  try {
+    const res = await discordApi(env, 'PUT', `/guilds/${g}/members/${discordId}/roles/${r}`, undefined, 'FzClient account linked');
+    if (res.status === 204) return 'granted';
+    if (res.status === 404) return 'not_member';
+    return 'failed';
+  } catch {
+    return 'failed';
+  }
+}
+
+async function cmdInfo(env, it, ctx) {
+  const opt = (it.data.options || []).find(o => o.name === 'ign');
+  const ign = String(opt && opt.value || '').trim();
+  const J = ja(it);
+  // looking the name up can take a moment: answer "thinking..." now, the result follows
+  ctx.waitUntil((async () => {
+    let content;
+    const embeds = [];
+    try {
+      const p = await lookupName(ign);
+      if (p === undefined) content = J ? 'Minecraft の名前を今は調べられません。少ししてからもう一度試してね。' : 'Could not look the name up right now. Try again in a bit.';
+      else if (!p) content = J ? `\`${ign}\` という Minecraft プレイヤーは見つかりませんでした。` : `No Minecraft player called \`${ign}\`.`;
+      else {
+        await botTables(env);
+        const u = await env.DB.prepare('SELECT seen FROM users WHERE uuid = ?1').bind(p.id).first();
+        const pr = await env.DB.prepare('SELECT first, hidden, level FROM profiles WHERE uuid = ?1').bind(p.id).first();
+        if (!pr || !pr.first || pr.hidden) {
+          content = J ? `**${p.name}** は FzClient を使っていないか、「FzClient を使っていることを表示」をオフにしています。`
+            : `**${p.name}** does not use FzClient, or has "show that I use FzClient" turned off.`;
+        } else {
+          const now = Date.now();
+          const online = u && now - u.seen < ONLINE_MS;
+          const t = ms => Math.floor(ms / 1000);
+          const fields = [];
+          fields.push({ name: J ? '使い始めた日' : 'Using FzClient since', value: pr && pr.first ? `<t:${t(pr.first)}:D>（<t:${t(pr.first)}:R>）` : (J ? '記録なし' : 'not recorded'), inline: true });
+          fields.push({ name: J ? '状態' : 'Status', value: online ? (J ? '🟢 オンライン' : '🟢 Online') : (J ? '⚫ オフライン' : '⚫ Offline') + (u ? (J ? `（最後: <t:${t(u.seen)}:R>）` : ` (last seen <t:${t(u.seen)}:R>)`) : ''), inline: true });
+          fields.push({ name: J ? 'レベル' : 'Level', value: pr && pr.level ? String(pr.level).slice(0, 64) : (J ? 'メンバー' : 'Member'), inline: true });
+          embeds.push({ title: p.name, color: 0x8e5cff, thumbnail: { url: `https://mc-heads.net/avatar/${p.id}/64` }, fields, footer: { text: 'FzClient' } });
+        }
+      }
+    } catch {
+      content = J ? 'エラーが起きました。少ししてからもう一度試してね。' : 'Something went wrong. Try again in a bit.';
+    }
+    await fetch(`${DISCORD_API}/webhooks/${it.application_id}/${it.token}/messages/@original`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: content || '', embeds, allowed_mentions: { parse: [] } }),
+    }).catch(() => {});
+  })());
+  return json({ type: 5 });
+}
+
+async function cmdLink(env, it) {
+  const J = ja(it);
+  const user = (it.member && it.member.user) || it.user;
+  if (!user || !/^\d{5,25}$/.test(user.id)) return reply(J ? 'エラーが起きました。' : 'Something went wrong.', true);
+  await botTables(env);
+  const now = Date.now();
+  const linked = await env.DB.prepare('SELECT uuid FROM links WHERE discord_id = ?1').bind(user.id).first();
+  let extra = '';
+  if (linked && it.guild_id && it.guild_id === String(env.DISCORD_GUILD_ID || '').trim()) {
+    // already linked (e.g. joined the server after linking): the role now
+    const role = await grantRole(env, user.id);
+    if (role === 'granted') extra = J ? '\nもう連携済みなので、FzClient ロールを付けました。' : '\nYou are already linked, so you got the FzClient role.';
+  }
+  await env.DB.prepare('DELETE FROM link_codes WHERE discord_id = ?1 OR exp < ?2').bind(user.id, now).run();
+  let code = '';
+  for (let i = 0; i < 8 && !code; i++) {
+    const n = new Uint32Array(1);
+    crypto.getRandomValues(n);
+    const c = String(100000 + (n[0] % 900000));
+    // INSERT OR IGNORE: a code someone else holds right now is never taken over, another one is drawn
+    const r = await env.DB.prepare('INSERT OR IGNORE INTO link_codes (code, discord_id, exp) VALUES (?1, ?2, ?3)').bind(c, user.id, now + LINK_CODE_MS).run();
+    if (r && r.meta && r.meta.changes === 1) code = c;
+  }
+  if (!code) return reply(J ? 'エラーが起きました。少ししてからもう一度試してね。' : 'Something went wrong. Try again in a bit.', true);
+  return reply((J
+    ? `FzClient を起動して、チャットに \`/fzlink ${code}\` と入力してね（10分有効・他の人に見せないで）。`
+    : `Start FzClient and type \`/fzlink ${code}\` in the chat (valid for 10 minutes, keep it to yourself).`) + extra, true);
+}
+
+async function cmdSetup(env, it) {
+  const J = ja(it);
+  if (!it.guild_id) return reply(J ? 'サーバーの中で使ってね。' : 'Use this in a server.', true);
+  const perms = BigInt((it.member && it.member.permissions) || '0');
+  if ((perms & 0x20n) === 0n && (perms & 0x8n) === 0n) return reply(J ? '「サーバー管理」の権限がある人だけ使えます。' : 'Only members who can manage the server can use this.', true);
+  await botTables(env);
+  const opt = (it.data.options || []).find(o => o.name === 'channel');
+  if (!opt) {
+    await env.DB.prepare('DELETE FROM announce WHERE guild_id = ?1').bind(it.guild_id).run();
+    return reply(J ? 'このサーバーへの新バージョンのお知らせをやめました。' : 'This server will no longer get new version posts.', true);
+  }
+  const ch = String(opt.value);
+  if (!/^\d{5,25}$/.test(ch)) return reply(J ? 'チャンネルが正しくありません。' : 'That channel does not work.', true);
+  // a first post right away: it also shows whether the bot may write there
+  const res = await discordApi(env, 'POST', `/channels/${ch}/messages`, {
+    content: J ? '📢 このチャンネルに FzClient の新バージョンのお知らせを流します。' : '📢 New FzClient versions will be posted in this channel.',
+    allowed_mentions: { parse: [] },
+  }).catch(() => null);
+  if (!res || res.status !== 200) {
+    return reply(J ? `<#${ch}> に書き込めませんでした。bot にそのチャンネルの「チャンネルを見る」「メッセージを送信」「埋め込みリンク」の権限があるか確認してね。`
+      : `Could not post in <#${ch}>. Check that the bot may view the channel, send messages and embed links there.`, true);
+  }
+  await env.DB.prepare('INSERT INTO announce (guild_id, channel_id, at) VALUES (?1, ?2, ?3) ON CONFLICT(guild_id) DO UPDATE SET channel_id = ?2, at = ?3')
+    .bind(it.guild_id, ch, Date.now()).run();
+  return reply(J ? `新バージョンのお知らせを <#${ch}> に流します。` : `New versions will be posted in <#${ch}>.`, true);
+}
+
+async function discordInteractions(req, env, ctx) {
+  if (req.method !== 'POST') return json({ error: 'method' }, 405);
+  const raw = await req.text();
+  if (!(await discordSigned(env, req, raw))) return new Response('bad signature', { status: 401 });
+  let it;
+  try {
+    it = JSON.parse(raw);
+  } catch {
+    return json({ error: 'bad json' }, 400);
+  }
+  if (it.type === 1) return json({ type: 1 });   // Discord's PING when the URL is saved
+  if (it.type !== 2 || !it.data) return json({ error: 'unknown' }, 400);
+  try {
+    if (it.data.name === 'fzclient') return await cmdInfo(env, it, ctx);
+    if (it.data.name === 'fzclient-link') return await cmdLink(env, it);
+    if (it.data.name === 'fzclient-setup') return await cmdSetup(env, it);
+  } catch {
+    return reply(ja(it) ? 'エラーが起きました。少ししてからもう一度試してね。' : 'Something went wrong. Try again in a bit.', true);
+  }
+  return reply('?', true);
+}
+
+/** POST /link from the game: the Minecraft side of /fzclient-link. */
+async function linkFromGame(env, body) {
+  const code = String(body.code || '').trim();
+  if (!/^\d{6}$/.test(code)) return json({ error: 'bad code' }, 400);
+  await botTables(env);
+  const now = Date.now();
+  // the account first: guessing codes then costs a real Mojang login each time
+  const v = await verify(env, body.name, body.serverId);
+  if (!v.id) return json({ error: 'not verified', status: v.status }, 403);
+  // every try counts, in one statement before the code is looked at (requests sent all at once count too)
+  const t = await env.DB.prepare('INSERT INTO link_tries (uuid, n, since) VALUES (?1, 1, ?2) ON CONFLICT(uuid) DO UPDATE SET '
+    + 'n = CASE WHEN ?2 - link_tries.since > ?3 THEN 1 ELSE link_tries.n + 1 END, '
+    + 'since = CASE WHEN ?2 - link_tries.since > ?3 THEN ?2 ELSE link_tries.since END RETURNING n').bind(v.id, now, LINK_CODE_MS).first();
+  if (!t || t.n > 10) return json({ error: 'unknown code' }, 404);
+  const row = await env.DB.prepare('SELECT discord_id FROM link_codes WHERE code = ?1 AND exp > ?2').bind(code, now).first();
+  if (!row) return json({ error: 'unknown code' }, 404);
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM link_tries WHERE uuid = ?1').bind(v.id),
+    env.DB.prepare('DELETE FROM link_codes WHERE code = ?1').bind(code),
+    env.DB.prepare('DELETE FROM links WHERE uuid = ?1 AND discord_id <> ?2').bind(v.id, row.discord_id),
+    env.DB.prepare('INSERT INTO links (discord_id, uuid, at) VALUES (?1, ?2, ?3) ON CONFLICT(discord_id) DO UPDATE SET uuid = ?2, at = ?3')
+      .bind(row.discord_id, v.id, now),
+  ]);
+  return json({ ok: true, role: await grantRole(env, row.discord_id) });
+}
+
+/** POST /profile from the game at each start: "using FzClient since" and whether others may see it (proven). */
+async function profileFromGame(env, body) {
+  const v = await verify(env, body.name, body.serverId);
+  if (!v.id) return json({ error: 'not verified', status: v.status }, 403);
+  await botTables(env);
+  const hidden = body.show === false ? 1 : 0;
+  await env.DB.prepare('INSERT INTO profiles (uuid, first, hidden) VALUES (?1, ?2, ?3) ON CONFLICT(uuid) DO UPDATE SET first = COALESCE(profiles.first, ?2), hidden = ?3')
+    .bind(v.id, Date.now(), hidden).run();
+  return json({ ok: true });
+}
+
+async function stateGet(env, k) {
+  const r = await env.DB.prepare('SELECT v FROM bot_state WHERE k = ?1').bind(k).first();
+  return r ? r.v : null;
+}
+
+async function stateSet(env, k, v) {
+  await env.DB.prepare('INSERT INTO bot_state (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2').bind(k, v).run();
+}
+
+/** Registers the slash commands when the list above changed since the last time. The outcome (Discord's status
+ *  and error text, never a secret) is kept in bot_state 'commands_status' and shown by GET /discord/status. */
+async function registerCommands(env) {
+  const app = String(env.DISCORD_CLIENT_ID || '').trim();
+  if (!app || !env.DISCORD_BOT_TOKEN) { await stateSet(env, 'commands_status', 'missing client id or bot token'); return; }
+  const want = await sha1(new TextEncoder().encode(JSON.stringify(COMMANDS)));
+  if ((await stateGet(env, 'commands')) === want) return;
+  const res = await discordApi(env, 'PUT', `/applications/${app}/commands`, COMMANDS);
+  if (res.status === 200) {
+    await stateSet(env, 'commands', want);
+    await stateSet(env, 'commands_status', 'ok ' + new Date().toISOString());
+  } else {
+    const text = (await res.text().catch(() => '')).slice(0, 300);
+    await stateSet(env, 'commands_status', res.status + ' ' + text);
+  }
+}
+
+/** Requests also register the commands (at most once a minute per isolate), so it does not wait for the cron. */
+let lastRegisterTry = 0;
+function registerSoon(env, ctx) {
+  const now = Date.now();
+  if (now - lastRegisterTry < 60 * 1000) return;
+  lastRegisterTry = now;
+  ctx.waitUntil(botTables(env).then(() => registerCommands(env)).catch(() => {}));
+}
+
+/** GET /discord/status: whether the slash commands are registered (no secrets in it). */
+async function botStatus(env, ctx) {
+  await botTables(env);
+  registerSoon(env, ctx);
+  return json({ commands: await stateGet(env, 'commands_status'), announced: await stateGet(env, 'announced'), cron: await stateGet(env, 'cron_last'), github: await stateGet(env, 'announce_status') });
+}
+
+const unescapeHtml = s => s.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').trim();
+
+/** The news lines of that version from the launcher's news card (FzClient-project/launcher/renderer/index.html). */
+async function releaseNews(tag) {
+  try {
+    const r = await fetch(`https://raw.githubusercontent.com/${REPO_SLUG}/${tag}/FzClient-project/launcher/renderer/index.html`);
+    if (r.status !== 200) return [];
+    const html = await r.text();
+    const ver = tag.replace(/^v/, '').replace(/[.]/g, '\\.');
+    const m = new RegExp('<div class="news-h">FzClient ' + ver + '</div>\\s*<ul>([\\s\\S]*?)</ul>').exec(html);
+    if (!m) return [];
+    return [...m[1].matchAll(/<li>([\s\S]*?)<\/li>/g)].map(x => unescapeHtml(x[1])).filter(Boolean).slice(0, 10);
+  } catch {
+    return [];
+  }
+}
+
+/** Posts a new GitHub release to every channel set with /fzclient-setup (once per release). */
+/** The newest published release. GitHub's API often turns Cloudflare away (shared rate limit), so the
+ *  github.com/.../releases/latest redirect (which also skips drafts and pre-releases) is the fallback. */
+async function latestRelease(env) {
+  const r = await fetch(`https://api.github.com/repos/${REPO_SLUG}/releases/latest`, { headers: { 'User-Agent': 'FzClient-Bot', Accept: 'application/vnd.github+json' } });
+  if (r.status === 200) return r.json();
+  const p = await fetch(`https://github.com/${REPO_SLUG}/releases/latest`, { method: 'HEAD', redirect: 'manual', headers: { 'User-Agent': 'FzClient-Bot' } });
+  const m = /\/releases\/tag\/([^/?#]+)$/.exec(p.headers.get('Location') || '');
+  if (m) return { tag_name: decodeURIComponent(m[1]) };
+  await stateSet(env, 'announce_status', 'github ' + r.status + ' / ' + p.status);
+  return null;
+}
+
+async function announceRelease(env) {
+  if (!env.DISCORD_BOT_TOKEN) return;
+  const rel = await latestRelease(env);
+  if (!rel) return;
+  const tag = String(rel.tag_name || '');
+  if (!/^v\d+(\.\d+){1,3}$/.test(tag) || rel.draft || rel.prerelease) return;
+  const last = await stateGet(env, 'announced');
+  // the keys that belong together are written in one batch: never "announced" without its progress
+  const setAll = pairs => env.DB.batch(pairs.map(([k, v]) => env.DB.prepare('INSERT INTO bot_state (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2').bind(k, v)));
+  if (last === null) {   // the very first run only remembers where things are
+    await setAll([['announced', tag], ['announce_done', 'all']]);
+    return;
+  }
+  if (last === tag && (await stateGet(env, 'announce_done')) === 'all') return;
+  if (last !== tag) await setAll([['announced', tag], ['announce_done', '[]'], ['announce_runs', '0']]);
+  // a server Discord keeps failing for (5xx) is given up on after a dozen runs
+  const runs = Number(await stateGet(env, 'announce_runs')) || 0;
+  await stateSet(env, 'announce_runs', String(runs + 1));
+  if (runs >= 12) { await stateSet(env, 'announce_done', 'all'); return; }
+  // which servers already got it: a run may make only so many requests (Workers: 50), the next run goes on
+  let done;
+  try { done = new Set(JSON.parse((await stateGet(env, 'announce_done')) || '[]')); } catch { done = new Set(); }
+  const news = await releaseNews(tag);
+  const embed = {
+    title: `FzClient ${tag.slice(1)}`,
+    url: rel.html_url || `https://github.com/${REPO_SLUG}/releases/tag/${tag}`,
+    color: 0x8e5cff,
+    description: (news.length ? news.map(l => '• ' + l).join('\n') : '新しいバージョンが出ました / A new version is out.').slice(0, 3500)
+      + '\n\nランチャーを開くと自動で更新されます / The launcher updates itself when opened.\nhttps://yotuki17.github.io/FzClient/',
+    timestamp: new Date(rel.published_at || Date.now()).toISOString(),
+  };
+  const rows = ((await env.DB.prepare('SELECT guild_id, channel_id FROM announce').all()).results || []).filter(r => !done.has(r.guild_id));
+  let sent = 0;
+  for (const row of rows) {
+    if (sent >= 35) break;   // the rest in the next run
+    sent++;
+    try {
+      const res = await discordApi(env, 'POST', `/channels/${row.channel_id}/messages`, { embeds: [embed], allowed_mentions: { parse: [] } });
+      if (res.status === 429) break;   // slowed down by Discord: the rest in the next run
+      if (res.status >= 500) continue;   // Discord had a problem: tried again in the next run
+      if (res.status === 404) await env.DB.prepare('DELETE FROM announce WHERE guild_id = ?1').bind(row.guild_id).run();   // channel gone
+      done.add(row.guild_id);   // posted, or this server can not get it (no permission): not tried again
+    } catch { /* tried again in the next run */ }
+  }
+  const left = rows.filter(r => !done.has(r.guild_id)).length;
+  await stateSet(env, 'announce_done', left === 0 ? 'all' : JSON.stringify([...done]));
+}
+
 export default {
+  async scheduled(event, env, ctx) {
+    await botTables(env);
+    await stateSet(env, 'cron_last', new Date().toISOString());
+    ctx.waitUntil(registerCommands(env).catch(() => {}));
+    ctx.waitUntil(announceRelease(env).catch(() => {}));
+  },
+
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
+    if (url.pathname === '/discord/interactions') { registerSoon(env, ctx); return discordInteractions(req, env, ctx); }
+    if (url.pathname === '/discord/status') return botStatus(env, ctx);
     if (url.pathname.startsWith('/cf/')) return curseforge(req, env, ctx, url);
     if (url.pathname.startsWith('/cos/')) return cosmetics(req, env, url);
     if (url.pathname.startsWith('/hl/')) return heightLimits(req, env, url);
@@ -623,6 +1052,9 @@ export default {
       if (id) await env.DB.prepare('DELETE FROM users WHERE uuid = ?1').bind(id).run();
       return json({ ok: true });
     }
+
+    if (url.pathname === '/link') return linkFromGame(env, body);
+    if (url.pathname === '/profile') return profileFromGame(env, body);
 
     if (url.pathname === '/check') {
       const ids = [...new Set((Array.isArray(body.uuids) ? body.uuids : []).map(clean).filter(Boolean))].slice(0, 300);

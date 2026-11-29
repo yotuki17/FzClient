@@ -36,6 +36,17 @@ public class DevTest {
             if (t == 60) models(mc);
             return;
         }
+        if ("launchenv".equals(MODE)) {
+            // the launcher's values from the environment: only yes/no is logged, never a value
+            if (t == 60) {
+                String want = System.getProperty("fzclient.testtoken", "");
+                LOG.info("launchenv token restored=" + (!want.isEmpty() && want.equals(mc.getSession().getToken()))
+                        + " guard=" + dev.fzkc.fzhud.boot.LaunchGuard.ok()
+                        + " link=" + !dev.fzkc.fzhud.boot.LaunchGuard.launchValue("link").isEmpty());
+                mc.shutdown();
+            }
+            return;
+        }
         if (t == 200 && mc.theWorld == null) {
             java.io.File[] dirs = new java.io.File(mc.mcDataDir, "saves").listFiles();
             if (dirs != null) {
@@ -73,6 +84,12 @@ public class DevTest {
         else if ("cmds".equals(MODE)) cmds(mc, w);
         else if ("hudedit".equals(MODE)) hudEdit(mc, w);
         else if ("sneak".equals(MODE)) sneak(mc, w);
+        else if ("fzlink".equals(MODE)) {
+            // /fzlink: a bad code shows the usage, a good one with an offline account says "Microsoft only"
+            if (w == 40) net.minecraftforge.client.ClientCommandHandler.instance.executeCommand(mc.thePlayer, "/fzlink 12");
+            if (w == 60) net.minecraftforge.client.ClientCommandHandler.instance.executeCommand(mc.thePlayer, "/fzlink 123456");
+            if (w == 140) { LOG.info("fzlink done"); mc.shutdown(); }
+        }
         else if ("winkey".equals(MODE)) { if (w == 40) Modules.winKey.enabled = true; if (w == 1400) { Modules.winKey.enabled = false; LOG.info("winkey done"); mc.shutdown(); } }
     }
 

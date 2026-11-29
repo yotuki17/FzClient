@@ -48,6 +48,26 @@ public final class Accounts {
     /** The session the launcher started the game with. */
     private static Session launch;
 
+    /** What the launcher puts on the command line instead of the token (launcher: Game.TOKEN_PLACEHOLDER). */
+    private static final String TOKEN_PLACEHOLDER = "fzclient-env";
+
+    /**
+     * The launcher hands the Minecraft token over through stdin (LaunchGuard) and puts only a placeholder on the
+     * command line, so the command line is the same every start (Discord knows the game again) and the token is
+     * not on show. Puts the real token into the session: at the end of Minecraft's constructor (MixinMinecraft),
+     * before any mod starts, and again in FzHud.init in case the mixins are off.
+     */
+    public static void restoreLaunchToken(Session s) {
+        try {
+            if (s == null || !TOKEN_PLACEHOLDER.equals(s.getToken())) return;
+            String t = dev.fzkc.fzhud.boot.LaunchGuard.launchValue("token");
+            if (t.isEmpty()) return;
+            ReflectionHelper.setPrivateValue(Session.class, s, t, "token", "field_148258_c");
+        } catch (Throwable ignored) {
+            // the game then plays with the placeholder: servers would refuse the login, nothing worse
+        }
+    }
+
     /** Remembers the launcher's session (call once at start-up, before anything switches). */
     public static void init() {
         if (launch == null) launch = Minecraft.getMinecraft().getSession();

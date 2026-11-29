@@ -31,6 +31,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 /** Borderless fullscreen + fast world swap. */
 @Mixin(Minecraft.class)
 public abstract class MixinMinecraft {
+    /** The launcher's real token instead of the command line's placeholder, before any mod starts (see Accounts). */
+    @Inject(method = "<init>", at = @At("RETURN"))
+    private void fzhud$restoreToken(net.minecraft.client.main.GameConfiguration config, CallbackInfo ci) {
+        dev.fzkc.fzhud.account.Accounts.restoreLaunchToken(((Minecraft) (Object) this).getSession());
+    }
+
 
     @Shadow private boolean fullscreen;
     @Shadow public int displayWidth;
