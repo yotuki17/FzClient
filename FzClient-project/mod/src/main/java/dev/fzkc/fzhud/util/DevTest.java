@@ -47,6 +47,10 @@ public class DevTest {
             }
             return;
         }
+        if ("coslink".equals(MODE)) {
+            cosLink(mc, t);
+            return;
+        }
         if (t == 200 && mc.theWorld == null) {
             java.io.File[] dirs = new java.io.File(mc.mcDataDir, "saves").listFiles();
             if (dirs != null) {
@@ -82,8 +86,12 @@ public class DevTest {
         else if ("vc".equals(MODE)) vc(mc, w);
         else if ("badge".equals(MODE)) badge(mc, w);
         else if ("cmds".equals(MODE)) cmds(mc, w);
+        else if ("chatsize".equals(MODE)) chatSize(mc, w);
         else if ("hudedit".equals(MODE)) hudEdit(mc, w);
         else if ("sneak".equals(MODE)) sneak(mc, w);
+        else if ("bwhud".equals(MODE)) bwHud(mc, w);
+        else if ("hudedit2".equals(MODE)) hudEdit2(mc, w);
+        else if ("fixes".equals(MODE)) fixes(mc, w);
         else if ("fzlink".equals(MODE)) {
             // /fzlink: a bad code shows the usage, a good one with an offline account says "Microsoft only"
             if (w == 40) net.minecraftforge.client.ClientCommandHandler.instance.executeCommand(mc.thePlayer, "/fzlink 12");
@@ -568,6 +576,411 @@ public class DevTest {
         if (w == end) mc.displayGuiScreen(new net.minecraft.client.gui.GuiChat("/g"));
         if (w == end + 20) shot(mc, "cmds_g");
         if (w == end + 30) { mc.displayGuiScreen(null); LOG.info("cmds done"); mc.shutdown(); }
+    }
+
+    /** Chat size from the Chat module: vanilla size, then small and wide, then big; closed and open. */
+    private void chatSize(Minecraft mc, int w) {
+        if (w == 40) for (int i = 0; i < 40; i++) mc.ingameGUI.getChatGUI().printChatMessage(new net.minecraft.util.ChatComponentText("Line " + i + " - a long chat message to see where the chat box wraps its text"));
+        if (w == 60) shot(mc, "chat_vanilla");
+        if (w == 70) { Modules.chatSize.value = true; Modules.chatScale.set(60); Modules.chatWidth.set(480); Modules.chatHeightClosed.set(60); }
+        if (w == 90) shot(mc, "chat_small");
+        if (w == 100) { Modules.chatScale.set(150); Modules.chatWidth.set(200); Modules.chatHeightOpen.set(300); }
+        if (w == 110) mc.displayGuiScreen(new net.minecraft.client.gui.GuiChat());
+        if (w == 130) shot(mc, "chat_big_open");
+        if (w == 140) { mc.displayGuiScreen(null); Modules.chatCustom.value = false; }
+        if (w == 160) shot(mc, "chat_big_vanillalook");
+        if (w == 170) { LOG.info("chatsize done scale=" + mc.ingameGUI.getChatGUI().getChatScale() + " width=" + mc.ingameGUI.getChatGUI().getChatWidth()); Modules.chatSize.value = false; Modules.chatCustom.value = true; mc.shutdown(); }
+    }
+
+    // ---- Bed Wars HUDs: a fake Bed Wars sidebar, generator stands like Hypixel's and the team's chat lines
+
+    private final java.util.List<net.minecraft.entity.item.EntityArmorStand> spawnTexts = new java.util.ArrayList<>();
+    private final int[] spawnSecs = {17, 42};
+
+    private static net.minecraft.entity.item.EntityArmorStand stand(Minecraft mc, int id, double x, double y, double z, String name, ItemStack head) {
+        net.minecraft.entity.item.EntityArmorStand s = new net.minecraft.entity.item.EntityArmorStand(mc.theWorld, x, y, z);
+        s.setInvisible(true);
+        if (name != null) {
+            s.setCustomNameTag(name);
+            s.setAlwaysRenderNameTag(true);
+        }
+        if (head != null) s.setCurrentItemOrArmor(4, head);
+        mc.theWorld.addEntityToWorld(id, s);
+        return s;
+    }
+
+    /** One generator as Hypixel builds it: a block on a stand's head, then "Tier", the name and "Spawns in" above. */
+    private void generator(Minecraft mc, int id, double x, double y, double z, String tier, String name, int kind, ItemStack head) {
+        stand(mc, id, x, y, z, null, head);
+        stand(mc, id - 1, x, y + 2.3, z, tier, null);
+        stand(mc, id - 2, x, y + 2.0, z, name, null);
+        spawnTexts.add(stand(mc, id - 3, x, y + 1.7, z, spawnText(spawnSecs[kind]), null));
+    }
+
+    private static String spawnText(int secs) {
+        return "§eSpawns in §c" + secs + " §e" + (secs == 1 ? "second" : "seconds");
+    }
+
+    /** A chat line as if the server sent it (so every chat handler sees it). */
+    private static void serverChat(Minecraft mc, String text) {
+        mc.getNetHandler().handleChat(new net.minecraft.network.play.server.S02PacketChat(new net.minecraft.util.ChatComponentText(text), (byte) 0));
+    }
+
+    private static void sidebar(Minecraft mc, String... lines) {
+        net.minecraft.scoreboard.Scoreboard sb = mc.theWorld.getScoreboard();
+        net.minecraft.scoreboard.ScoreObjective old = sb.getObjective("fzbwtest");
+        if (old != null) sb.removeObjective(old);
+        net.minecraft.scoreboard.ScoreObjective o = sb.addScoreObjective("fzbwtest", net.minecraft.scoreboard.IScoreObjectiveCriteria.DUMMY);
+        o.setDisplayName("§e§lBED WARS");
+        sb.setObjectiveInDisplaySlot(1, o);
+        for (int i = 0; i < lines.length; i++) sb.getValueFromObjective(lines[i], o).setScorePoints(lines.length - i);
+    }
+
+    private static final String[] BW_LINES_END = {"  ", "§cR §fRed: §a✔ §7YOU", "§9B §fBlue: §a✔", "   ", "§ewww.hypixel.net"};
+
+    private static String[] bwLines(String tierLine) {
+        String[] out = new String[3 + BW_LINES_END.length];
+        out[0] = "§7 11/30/26 §8m12A";
+        out[1] = " ";
+        out[2] = tierLine;
+        System.arraycopy(BW_LINES_END, 0, out, 3, BW_LINES_END.length);
+        return out;
+    }
+
+    private static int langBefore = -1;
+    private int cosCapeBefore = -1;
+    private boolean cosOnBefore;
+    private int cosStyleBefore = -1;
+
+    /**
+     * -Dfzclient.uitest=coslink: the Cosmetics page while this account is not linked to Discord (the test game uses an
+     * offline account, which can never be linked): the notice in Japanese, then English, then the grey "not known yet"
+     * notice and the light style, plus a check of the link state rules (Cosmetics.linkSelfTest). A cape is picked for
+     * the preview and put back (with the language and style) before the game closes.
+     */
+    private void cosLink(Minecraft mc, int t) {
+        if (t == 150) {
+            cosCapeBefore = Modules.cosCape.index;
+            cosOnBefore = Modules.cosmetics.enabled;
+            Modules.cosmetics.enabled = true;
+            Modules.cosCape.index = 2;
+            langBefore = Modules.langChoice.index;
+            Modules.langChoice.index = 0;
+            mc.displayGuiScreen(new dev.fzkc.fzhud.gui.CosmeticsScreen(null));
+        }
+        if (t == 200) {
+            dev.fzkc.fzhud.cosmetic.Cosmetics.setLinked(true);   // an offline account stays "not linked" whatever is said
+            LOG.info("coslink state=" + dev.fzkc.fzhud.cosmetic.Cosmetics.linkState() + " allowed=" + dev.fzkc.fzhud.cosmetic.Cosmetics.allowed()
+                    + " picked=" + dev.fzkc.fzhud.cosmetic.Cosmetics.mine().cape + " worn=" + dev.fzkc.fzhud.cosmetic.Cosmetics.worn().toJson()
+                    + " screen=" + (mc.currentScreen == null ? "none" : mc.currentScreen.getClass().getSimpleName()));
+            LOG.info("coslink selftest=" + dev.fzkc.fzhud.cosmetic.Cosmetics.linkSelfTest() + " (want 0 2 2 1r 1 0 2) after state=" + dev.fzkc.fzhud.cosmetic.Cosmetics.linkState());
+            shot(mc, "coslink_ja");
+        }
+        if (t == 210) Modules.langChoice.index = 1;
+        if (t == 240) shot(mc, "coslink_en");
+        // the page while the link is not known yet (grey), then not linked in the light style
+        if (t == 250) dev.fzkc.fzhud.gui.CosmeticsScreen.devLink(dev.fzkc.fzhud.cosmetic.Cosmetics.LINK_UNKNOWN);
+        if (t == 280) shot(mc, "coslink_unknown_en");
+        if (t == 290) {
+            cosStyleBefore = Modules.uiStyle.index;
+            Modules.uiStyle.index = 2;
+            Modules.langChoice.index = 0;
+            dev.fzkc.fzhud.gui.CosmeticsScreen.devLink(dev.fzkc.fzhud.cosmetic.Cosmetics.LINK_NO);
+        }
+        if (t == 320) shot(mc, "coslink_light_ja");
+        if (t == 330) {
+            dev.fzkc.fzhud.gui.CosmeticsScreen.devLink(-1);
+            if (cosStyleBefore >= 0) Modules.uiStyle.index = cosStyleBefore;
+            restoreLang();
+            Modules.cosCape.index = cosCapeBefore;
+            Modules.cosmetics.enabled = cosOnBefore;
+            mc.displayGuiScreen(null);
+            LOG.info("coslink done");
+            mc.shutdown();
+        }
+    }
+
+    /** -Dfzclient.testlang=ja / en: that language for the check (the old one is put back before the game closes). */
+    private static void testLang() {
+        String l = System.getProperty("fzclient.testlang");
+        if (l == null) return;
+        langBefore = Modules.langChoice.index;
+        Modules.langChoice.index = "en".equals(l) ? 1 : 0;
+    }
+
+    private static void restoreLang() {
+        if (langBefore >= 0) Modules.langChoice.index = langBefore;
+    }
+
+    /** -Dfzclient.uitest=bwhud (add -Dfzclient.testlang=ja or en): Generator Timer and Team Upgrades. */
+    private void bwHud(Minecraft mc, int w) {
+        dev.fzkc.fzhud.hud.HudElement gen = null, team = null;
+        for (dev.fzkc.fzhud.hud.HudElement e : dev.fzkc.fzhud.FzHud.elements) {
+            if (e.id.equals("gentimer")) gen = e;
+            if (e.id.equals("teamupgrades")) team = e;
+        }
+        if (w == 30) {
+            testLang();
+            saveHud();
+            gen.enabled = true;
+            team.enabled = true;
+            gen.scaleSetting.set(1.5);
+            team.scaleSetting.set(1.5);
+            team.relY = 0.25f;
+            mc.thePlayer.rotationPitch = 0;
+            mc.thePlayer.rotationYaw = 0;   // looking +Z
+            mc.gameSettings.thirdPersonView = 0;
+        }
+        if (w == 40) {
+            LOG.info("bwhud before sidebar inGame=" + dev.fzkc.fzhud.feature.BedwarsInfo.inGame());
+            sidebar(mc, bwLines("§fDiamond II i🎂n §a4:59"));
+            double x = mc.thePlayer.posX, y = mc.thePlayer.posY, z = mc.thePlayer.posZ;
+            generator(mc, -90001, x - 2.5, y, z + 6, "§eTier §cI", "§b§lDiamond", 0, new ItemStack(Blocks.diamond_block));
+            generator(mc, -90011, x + 2.5, y, z + 6, "§eTier §cI", "§2§lEmerald", 1, new ItemStack(Blocks.emerald_block));
+        }
+        if (w > 40 && w % 20 == 0 && !spawnTexts.isEmpty()) {
+            for (int k = 0; k < 2; k++) {
+                spawnSecs[k] = spawnSecs[k] <= 1 ? (k == 0 ? 30 : 65) : spawnSecs[k] - 1;
+                spawnTexts.get(k).setCustomNameTag(spawnText(spawnSecs[k]));
+            }
+        }
+        if (w == 60) {
+            LOG.info("bwhud inGame=" + dev.fzkc.fzhud.feature.BedwarsInfo.inGame());
+            serverChat(mc, "§aYou purchased §6Wool");   // the item shop: not a team upgrade
+            serverChat(mc, "§aFzkc purchased §6Sharpened Swords");
+            serverChat(mc, "§aBuddy_2 purchased §6Reinforced Armor I");
+            serverChat(mc, "§aBuddy_2 purchased §6Reinforced Armor II");
+            serverChat(mc, "§aFzkc purchased §6Golden Forge");
+            serverChat(mc, "§aFzkc purchased §6Maniac Miner I");
+            serverChat(mc, "§aFzkc purchased §6Alarm Trap");
+            serverChat(mc, "§aYou purchased §6Alarm Trap");   // the buyer's own line for the same trap: counts once
+            LOG.info("bwhud traps after echo=" + dev.fzkc.fzhud.feature.BedwarsInfo.traps);
+            serverChat(mc, "§aBuddy_2 purchased §6Miner Fatigue Trap");
+            serverChat(mc, "§a[MVP+] Buddy_2 purchased §6It's a trap!");
+            serverChat(mc, "Buddy_2: I purchased Heal Pool lol");   // someone talking: not a purchase
+        }
+        if (w == 100) {
+            dev.fzkc.fzhud.feature.BedwarsInfo.Gen d = dev.fzkc.fzhud.feature.BedwarsInfo.GENS[0], e = dev.fzkc.fzhud.feature.BedwarsInfo.GENS[1];
+            LOG.info("bwhud gens diamond tier=" + d.tier + " left=" + d.secondsLeft() + " next=" + d.nextTier + "@" + d.nextTierSeconds()
+                    + " emerald tier=" + e.tier + " left=" + e.secondsLeft() + " next=" + e.nextTier + "@" + e.nextTierSeconds());
+            LOG.info("bwhud upgrades=" + java.util.Arrays.toString(dev.fzkc.fzhud.feature.BedwarsInfo.upgrades) + " traps=" + dev.fzkc.fzhud.feature.BedwarsInfo.traps);
+            for (net.minecraft.entity.Entity en : mc.theWorld.loadedEntityList) {
+                if (!(en instanceof net.minecraft.entity.item.EntityArmorStand)) continue;
+                boolean inChunk = false;
+                for (Object l : mc.theWorld.getChunkFromChunkCoords(en.chunkCoordX, en.chunkCoordZ).getEntityLists()) inChunk |= ((java.util.Collection<?>) l).contains(en);
+                LOG.info("bwhud stand " + en.getEntityId() + " at " + en.posX + "," + en.posY + "," + en.posZ + " " + en.getCustomNameTag() + " inChunk=" + inChunk + " dead=" + en.isDead);
+            }
+            shot(mc, "bw_hud");
+        }
+        if (w == 110) {
+            // the trap goes off: Hypixel's title (subtitle first), and a chat line - together they count once
+            mc.ingameGUI.displayTitle(null, "§fYour Alarm Trap was set off!", -1, -1, -1);
+            mc.ingameGUI.displayTitle("§c§lTRAP TRIGGERED!", null, -1, -1, -1);
+            serverChat(mc, "§c§lYour Alarm Trap was set off!");
+            // the next diamond tier came: the sidebar moves on to the emeralds, the stands say Tier II
+            sidebar(mc, bwLines("§fEmerald II in §a5:59"));
+            for (net.minecraft.entity.Entity en : mc.theWorld.loadedEntityList) {
+                if (en.getEntityId() == -90002) en.setCustomNameTag("§eTier §cII");
+            }
+        }
+        if (w == 150) {
+            LOG.info("bwhud after trap traps=" + dev.fzkc.fzhud.feature.BedwarsInfo.traps + " diamond tier=" + dev.fzkc.fzhud.feature.BedwarsInfo.GENS[0].tier
+                    + " next=" + dev.fzkc.fzhud.feature.BedwarsInfo.GENS[0].nextTier + " emerald next=" + dev.fzkc.fzhud.feature.BedwarsInfo.GENS[1].nextTier
+                    + "@" + dev.fzkc.fzhud.feature.BedwarsInfo.GENS[1].nextTierSeconds());
+            shot(mc, "bw_hud_after");
+        }
+        if (w == 155) {
+            // two more traps: the queue holds 3, so the oldest one goes
+            serverChat(mc, "§aBuddy_2 purchased §6Counter-Offensive Trap");
+            serverChat(mc, "§aFzkc purchased §6Alarm Trap");
+            LOG.info("bwhud traps after 4th=" + dev.fzkc.fzhud.feature.BedwarsInfo.traps);
+        }
+        if (w == 160) {
+            // a new game: everything starts over
+            serverChat(mc, "§f§l    Protect your bed and destroy the enemy beds.");
+            LOG.info("bwhud after new game upgrades=" + java.util.Arrays.toString(dev.fzkc.fzhud.feature.BedwarsInfo.upgrades) + " traps=" + dev.fzkc.fzhud.feature.BedwarsInfo.traps);
+        }
+        if (w == 170) { LOG.info("bwhud done"); restoreLang(); restoreHud(); mc.shutdown(); }
+    }
+
+    // ---- HUD editor: R twice, arrow keys, snapping to other elements; then /fz help, /fz hud, /fz
+
+    private dev.fzkc.fzhud.gui.EditScreen editor2;
+    /** Every element's on/off, place and size before the check (put back before the game closes). */
+    private final java.util.Map<dev.fzkc.fzhud.hud.HudElement, float[]> hudBefore = new java.util.HashMap<>();
+
+    private static dev.fzkc.fzhud.hud.HudElement hud(String id) {
+        for (dev.fzkc.fzhud.hud.HudElement e : dev.fzkc.fzhud.FzHud.elements) if (e.id.equals(id)) return e;
+        return null;
+    }
+
+    private void saveHud() {
+        for (dev.fzkc.fzhud.hud.HudElement e : dev.fzkc.fzhud.FzHud.elements) {
+            hudBefore.put(e, new float[]{e.enabled ? 1 : 0, e.relX, e.relY, e.anchor, e.scale()});
+        }
+    }
+
+    private void restoreHud() {
+        for (java.util.Map.Entry<dev.fzkc.fzhud.hud.HudElement, float[]> en : hudBefore.entrySet()) {
+            float[] v = en.getValue();
+            dev.fzkc.fzhud.hud.HudElement e = en.getKey();
+            e.enabled = v[0] > 0;
+            e.relX = v[1];
+            e.relY = v[2];
+            e.anchor = (int) v[3];
+            e.scaleSetting.set(v[4]);
+        }
+    }
+
+    private static String pos(dev.fzkc.fzhud.hud.HudElement e, net.minecraft.client.gui.GuiScreen s) {
+        return e.id + "@" + e.screenX(s.width) + "," + e.screenY(s.height) + " size " + e.scaledW() + "x" + e.scaledH();
+    }
+
+    private float[] fpsDefault;
+
+    private void hudEdit2(Minecraft mc, int w) {
+        dev.fzkc.fzhud.hud.HudElement fps = hud("fps"), ping = hud("ping"), gen = hud("gentimer");
+        try {
+            if (w == 30) {
+                testLang();
+                saveHud();
+                // only three elements, so the snaps checked below are the ones meant
+                for (dev.fzkc.fzhud.hud.HudElement e : dev.fzkc.fzhud.FzHud.elements) e.enabled = false;
+                fps.enabled = ping.enabled = gen.enabled = true;
+                fps.scaleSetting.reset();
+                ping.scaleSetting.reset();
+                LOG.info("hudedit2 width （=" + dev.fzkc.fzhud.render.R.width("（") + " 罠=" + dev.fzkc.fzhud.render.R.width("罠")
+                        + " both=" + dev.fzkc.fzhud.render.R.width("罠（3/3）"));
+            }
+            if (w == 40) mc.displayGuiScreen(editor2 = new dev.fzkc.fzhud.gui.EditScreen(null));
+            if (w == 50) {
+                int sw = editor2.width, sh = editor2.height;
+                fps.setScreenPos(sw * 0.30f, sh * 0.35f, sw, sh);
+                ping.setScreenPos(sw * 0.55f, sh * 0.60f, sw, sh);
+                // pick fps with a click, then 3 x right and 1 x Shift + down: +3, +10
+                float x = fps.screenX(sw), y = fps.screenY(sh);
+                editor2.testPress((int) (x + 5), (int) (y + 5));
+                editor2.testRelease((int) (x + 5), (int) (y + 5));
+                editor2.testKey(org.lwjgl.input.Keyboard.KEY_RIGHT);
+                editor2.testKey(org.lwjgl.input.Keyboard.KEY_RIGHT);
+                editor2.testKey(org.lwjgl.input.Keyboard.KEY_RIGHT);
+                dev.fzkc.fzhud.gui.EditScreen.testShift = true;
+                editor2.testKey(org.lwjgl.input.Keyboard.KEY_DOWN);
+                dev.fzkc.fzhud.gui.EditScreen.testShift = false;
+                LOG.info("hudedit2 nudge selected=" + (editor2.testSelected() == null ? null : editor2.testSelected().id)
+                        + " moved by " + (fps.screenX(sw) - x) + "," + (fps.screenY(sh) - y));
+            }
+            if (w == 60) {
+                // drag ping so its left edge is 2 px right of fps's and 30 px under it: it snaps onto fps's edge
+                int sw = editor2.width, sh = editor2.height;
+                // switched off elements can be clicked too (to switch them on): a spot where ping is the one on top
+                float[][] spots = {{0.55f, 0.60f}, {0.45f, 0.75f}, {0.20f, 0.70f}, {0.70f, 0.40f}, {0.35f, 0.85f}};
+                for (float[] spot : spots) {
+                    ping.setScreenPos(sw * spot[0], sh * spot[1], sw, sh);
+                    editor2.testPress((int) (ping.screenX(sw) + 6), (int) (ping.screenY(sh) + 6));
+                    if (editor2.testSelected() == ping) break;
+                    editor2.testRelease(0, 0);
+                }
+                LOG.info("hudedit2 grabbed=" + (editor2.testSelected() == null ? null : editor2.testSelected().id));
+                int toX = (int) (fps.screenX(sw) + 2 + 6), toY = (int) (fps.screenY(sh) + fps.scaledH() + 30 + 6);
+                editor2.testMove(toX - 20, toY - 10);
+                editor2.testMove(toX, toY);
+                LOG.info("hudedit2 drag " + pos(fps, editor2) + " / " + pos(ping, editor2) + " snappedX=" + (ping.screenX(sw) == fps.screenX(sw)));
+            }
+            if (w == 70) shot(mc, "hudedit_snap");
+            if (w == 72) {
+                editor2.testRelease(0, 0);
+                // R once: the hint, nothing reset yet
+                editor2.testKey(org.lwjgl.input.Keyboard.KEY_R);
+                LOG.info("hudedit2 after one R: " + pos(fps, editor2));
+            }
+            if (w == 80) shot(mc, "hudedit_reset_hint");
+            if (w == 82) {
+                // another key cancels; then R, R resets
+                editor2.testKey(org.lwjgl.input.Keyboard.KEY_A);
+                editor2.testKey(org.lwjgl.input.Keyboard.KEY_R);
+                float before = fps.relX;
+                editor2.testKey(org.lwjgl.input.Keyboard.KEY_A);
+                editor2.testKey(org.lwjgl.input.Keyboard.KEY_R);
+                LOG.info("hudedit2 R, A, R: still not reset=" + (fps.relX == before) + " " + pos(fps, editor2));
+                editor2.testKey(org.lwjgl.input.Keyboard.KEY_R);
+                LOG.info("hudedit2 R twice: reset=" + (fps.relX == fps.defX && fps.relY == fps.defY) + " " + pos(fps, editor2));
+            }
+            if (w == 88) shot(mc, "hudedit_reset_done");
+            if (w == 95) mc.displayGuiScreen(null);
+            if (w == 100) {
+                for (int i = 0; i < 12; i++) mc.ingameGUI.getChatGUI().printChatMessage(new net.minecraft.util.ChatComponentText(""));
+                net.minecraftforge.client.ClientCommandHandler.instance.executeCommand(mc.thePlayer, "/fz help");
+            }
+            if (w == 105) mc.displayGuiScreen(new net.minecraft.client.gui.GuiChat());
+            if (w == 120) shot(mc, "fz_help");
+            if (w == 125) {
+                mc.displayGuiScreen(null);
+                net.minecraftforge.client.ClientCommandHandler.instance.executeCommand(mc.thePlayer, "/fz hud");
+            }
+            if (w == 135) LOG.info("hudedit2 /fz hud -> " + (mc.currentScreen == null ? null : mc.currentScreen.getClass().getSimpleName()));
+            if (w == 140) {
+                mc.displayGuiScreen(null);
+                net.minecraftforge.client.ClientCommandHandler.instance.executeCommand(mc.thePlayer, "/fz");
+            }
+            if (w == 150) {
+                LOG.info("hudedit2 /fz -> " + (mc.currentScreen == null ? null : mc.currentScreen.getClass().getSimpleName()));
+                LOG.info("hudedit2 /fz is FzClient's: " + (net.minecraftforge.client.ClientCommandHandler.instance.getCommands().get("fz") instanceof dev.fzkc.fzhud.feature.FzCommand));
+            }
+            if (w == 165) shot(mc, "fz_menu");
+            if (w == 170) {
+                mc.displayGuiScreen(null);
+                restoreHud();
+                restoreLang();
+                LOG.info("hudedit2 done");
+                mc.shutdown();
+            }
+        } catch (java.io.IOException e) {
+            LOG.error("hudedit2", e);
+        }
+    }
+
+    /**
+     * -Dfzclient.uitest=fixes (add -Dfzclient.testlang=en): FzClient's key names in the Controls, the Toggle Sneak
+     * and Fullbright settings, and the Overlay's "tab columns" page.
+     */
+    private void fixes(Minecraft mc, int w) {
+        if (w == 30) {
+            testLang();
+            StringBuilder sb = new StringBuilder();
+            for (KeyBinding kb : mc.gameSettings.keyBindings) {
+                if ("FzClient".equals(kb.getKeyCategory())) sb.append(" [").append(dev.fzkc.fzhud.gui.KeyBindScreen.keyName(kb)).append(']');
+            }
+            LOG.info("fixes key names:" + sb);
+            StringBuilder fb = new StringBuilder();
+            for (dev.fzkc.fzhud.config.Setting s : Modules.fullbright.settings) fb.append(" [").append(s.key).append('=').append(dev.fzkc.fzhud.util.Lang.t(s.label)).append(']');
+            LOG.info("fixes fullbright settings:" + fb);
+        }
+        if (w == 45) {
+            // how far drawing moves the pen compared with the measured width ("（" looked cut off in this game)
+            net.minecraft.client.gui.FontRenderer fr = mc.fontRendererObj;
+            for (String s : new String[]{"A(B", "A（B", "A）B", "A「B", "A罠B"}) {
+                int end = fr.drawString(s, 0, 0, 0x00FFFFFF, false);
+                LOG.info("fixes font '" + s + "' width=" + fr.getStringWidth(s) + " drawnTo=" + end + " unicode=" + fr.getUnicodeFlag());
+            }
+        }
+        if (w == 40) {
+            dev.fzkc.fzhud.gui.KeyBindScreen k = new dev.fzkc.fzhud.gui.KeyBindScreen(null);
+            mc.displayGuiScreen(k);
+            k.devScrollTo("FzClient");
+        }
+        if (w == 60) shot(mc, "fix_controls");
+        if (w == 65) mc.displayGuiScreen(dev.fzkc.fzhud.gui.SettingsScreen.devOpen("togglesprint", null));
+        if (w == 85) shot(mc, "fix_togglesneak");
+        if (w == 90) mc.displayGuiScreen(dev.fzkc.fzhud.gui.SettingsScreen.devOpen("fullbright", null));
+        if (w == 110) shot(mc, "fix_fullbright");
+        if (w == 115) {
+            dev.fzkc.fzhud.gui.SettingsScreen s = dev.fzkc.fzhud.gui.SettingsScreen.devOpen("playerstats", null);
+            mc.displayGuiScreen(s);
+            s.devPage(1);
+        }
+        if (w == 135) shot(mc, "fix_tabcolumns");
+        if (w == 140) { mc.displayGuiScreen(null); restoreLang(); LOG.info("fixes done"); mc.shutdown(); }
     }
 
     /** Closing the inventory with the sneak key "held" (-Dfzclient.testsneakheld): the player should keep sneaking. */

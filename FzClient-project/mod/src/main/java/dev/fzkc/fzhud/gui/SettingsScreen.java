@@ -250,6 +250,11 @@ public class SettingsScreen extends FzScreen {
         return null;
     }
 
+    /** Dev check: shows that page of a module with pages. */
+    public void devPage(int p) {
+        page = p;
+    }
+
     /** Dev check: opens the window of a setting by key (null closes it). */
     public void devPopup(String key) {
         closePopup();

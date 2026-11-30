@@ -4,12 +4,23 @@
 //   POST /hello  {"uuid":"<32 hex>"}            -> marks that player as using FzClient now
 //   POST /check  {"uuids":["<32 hex>", ...]}    -> {"users":[...]} the ones seen in the last 15 minutes
 //   POST /bye    {"uuid":"<32 hex>"}            -> forgets that player (setting turned off)
+//        Neither is proven (only a uuid), so the Discord bot's online status does not trust them alone: see
+//        "presence" in the bot part below.
 //   POST /discord/interactions, POST /link, cron  -> the FzClient Discord bot (see "FzClient Discord bot" below)
 //   POST /cos/set  {name, serverId, data, cape?} -> stores what that player wears (FzClient cosmetics).
 //        Proven like joining a server: the game did a Mojang session "join" with serverId, checked here with
 //        hasJoined, so only the account's owner can change it. cape = optional PNG (base64) for a custom cape.
-//   POST /cos/get  {"uuids":[...]}              -> {"cosmetics":{uuid: data}}
-//   GET  /cos/cape/<sha1>                       -> a custom cape PNG
+//        -> {ok: true, linked: true, capeHash}. Cosmetics are only for players whose Minecraft account is linked
+//        to Discord (the bot's links table: /fzclient-link + /fzlink, or the launcher's Settings > Discord link):
+//        an unlinked player gets 403 {error: 'not linked', linked: false, ok: false} (checked after the identity
+//        check, so it tells nothing about other players). The ok: false is for the released mod 1.5.0, which
+//        only looks at whether "ok" is there: it then counts the request as done instead of retrying every minute.
+//   POST /cos/linked {name, serverId}           -> {linked: true | false} (proven like /cos/set): may this player
+//        use cosmetics? The game asks when the Cosmetics page opens (at most once a minute). /profile answers it too.
+//   POST /cos/get  {"uuids":[...]}              -> {"cosmetics":{uuid: data}} only players linked to Discord right
+//        now: stored cosmetics stay, so unlinking (/fzclient-unlink, admin unlink, the link moving to another
+//        account) hides them at once and linking again brings them back.
+//   GET  /cos/cape/<sha1>                       -> a custom cape PNG (404 while its owner is not linked to Discord)
 //   POST /cos/admin/remove {uuid} + header x-admin-key: ADMIN_KEY secret -> takes a player's custom cape down
 //   POST /preset/put {code}                    -> {id} a 6 character id for a long FzClient preset code
 //   POST /preset/get {id}                      -> {code}
@@ -190,14 +201,21 @@ async function verifyRemote(env, name, serverId) {
   return clean_id ? { id: clean_id, status } : { status };
 }
 
+/** Cosmetics are only for players whose Minecraft account is linked to Discord (the bot's links table). */
+async function isLinked(env, uuid) {
+  return !!(await env.DB.prepare('SELECT 1 AS x FROM links WHERE uuid = ?1').bind(uuid).first());
+}
+
 async function cosmetics(req, env, url) {
   await tables(env);
+  await botTables(env);   // the links table
   const now = Date.now();
 
   if (req.method === 'GET' && url.pathname.startsWith('/cos/cape/')) {
     const hash = url.pathname.slice('/cos/cape/'.length);
     if (!/^[0-9a-f]{40}$/.test(hash)) return json({ error: 'bad hash' }, 400);
-    const row = await env.DB.prepare('SELECT png FROM capes WHERE hash = ?1').bind(hash).first();
+    // only while its owner is linked to Discord (an unlinked player's cape is hidden like the rest)
+    const row = await env.DB.prepare('SELECT p.png AS png FROM capes p JOIN links l ON l.uuid = p.owner WHERE p.hash = ?1').bind(hash).first();
     if (!row) return json({ error: 'not found' }, 404);
     return new Response(new Uint8Array(row.png), { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' } });
   }
@@ -210,7 +228,9 @@ async function cosmetics(req, env, url) {
     const out = {};
     for (let i = 0; i < ids.length; i += 90) {
       const part = ids.slice(i, i + 90);
-      const r = await env.DB.prepare('SELECT uuid, data FROM cosmetics WHERE uuid IN (' + part.map(() => '?').join(',') + ')').bind(...part).all();
+      // only players linked to Discord right now (links.uuid is unique: one row each at most)
+      const r = await env.DB.prepare('SELECT c.uuid AS uuid, c.data AS data FROM cosmetics c JOIN links l ON l.uuid = c.uuid WHERE c.uuid IN ('
+        + part.map(() => '?').join(',') + ')').bind(...part).all();
       for (const row of r.results) { try { out[row.uuid] = JSON.parse(row.data); } catch { /* skip */ } }
     }
     return json({ cosmetics: out });
@@ -220,6 +240,8 @@ async function cosmetics(req, env, url) {
     const v = await verify(env, body.name, body.serverId);
     const id = v.id;
     if (!id) return json({ error: 'not verified', mojang: v.status }, 403);
+    // ok: false keeps the released mod 1.5.0 from retrying every minute (it only checks that "ok" is there)
+    if (!(await isLinked(env, id))) return json({ error: 'not linked', linked: false, ok: false }, 403);
     const old = await env.DB.prepare('SELECT data, updated FROM cosmetics WHERE uuid = ?1').bind(id).first();
     if (old && now - old.updated < 3000) return json({ error: 'too fast' }, 429);
     const data = cleanData(body.data);
@@ -242,7 +264,13 @@ async function cosmetics(req, env, url) {
       .bind(id, JSON.stringify(data), now).run();
     // custom capes nobody uses any more
     await env.DB.prepare('DELETE FROM capes WHERE owner = ?1 AND hash != ?2').bind(id, data.capeHash || '').run();
-    return json({ ok: true, capeHash: data.capeHash || '', mojang: v.status });
+    return json({ ok: true, linked: true, capeHash: data.capeHash || '', mojang: v.status });
+  }
+
+  if (url.pathname === '/cos/linked') {
+    const v = await verify(env, body.name, body.serverId);
+    if (!v.id) return json({ error: 'not verified', mojang: v.status }, 403);
+    return json({ linked: await isLinked(env, v.id) });
   }
 
   if (url.pathname === '/cos/admin/remove') {
@@ -595,15 +623,23 @@ async function discordVc(req, env, url) {
 //
 //   POST /discord/interactions   Discord's Interactions Endpoint URL (slash commands, signed with Ed25519):
 //        /fzclient ign:<name>     when that player started using FzClient, online now or not, their level
-//        /fzclient-link           a 6 digit code; typed in the game as /fzlink <code> it links the two accounts
-//                                 (and gives the FzClient role in FzClient's own server)
+//        /fzclient-link           a 6 digit code; typed in the game as /fzlink <code> (or put in the launcher's
+//                                 Settings > Discord link) it links the two accounts (and gives the FzClient role
+//                                 in FzClient's own server)
+//        /fzclient-unlink         takes your own link back (and the FzClient role)
+//        /fzclient-version        the newest version, its news lines and the download buttons (only you see it)
+//        /fzclient-help           the commands and how to link (only you see it)
 //        /fzclient-setup [channel] where this server gets the "new FzClient version" posts (no channel = stop)
+//        /fzclient-admin-unlink [user] [ign] (Manage Server, FzClient's server only) takes someone's link back
 //   POST /link {name, serverId, code}  from the game (proven like /cos/set): links that player to the code's
 //        Discord account -> {ok, role: granted | not_member | off | failed}. The account is checked before the
 //        code, every bad code gets the same answer, and 10 bad codes in 10 minutes stop that account for a while.
 //   POST /profile {name, serverId, show}  from the game at each start (proven): show = the player lets others see
 //        that they use FzClient. Sets the "using FzClient since" date the first time; show false hides the player
-//        from /fzclient. (/hello and /bye are not proven, so they only move the 15-minute online flag.)
+//        from /fzclient. -> {ok, linked} (linked = linked to Discord, so cosmetics work).
+//        (/hello and /bye are not proven: they move the in-game logo's 15-minute flag, but the online status of
+//        /fzclient only follows a /hello or /bye sent from the same IP address as that player's last proven
+//        /profile, see "presence".)
 //   /fzclient-download <channel> (Manage Server) posts the download panel (Windows / Mac / site buttons).
 //   /fzclient-verify <channel> (Manage Server) puts a panel with a "Verify" button there; pressing it is the
 //        same as /fzclient-link (a code only that person sees; already linked = the role right away).
@@ -618,7 +654,8 @@ async function discordVc(req, env, url) {
 // admin or tester; /fzclient shows the name of the highest of them a linked player has, live from Discord).
 // Stores: profiles (uuid, first = first proven start, hidden, level = shown rank), links (discord id <-> uuid),
 // link_codes, link_tries (bad codes per account), announce (guild -> channel), bot_state (what was announced /
-// registered last, and which servers already got the newest post).
+// registered last, and which servers already got the newest post), presence (uuid, ip = a hash of the uuid and the
+// IP address of the last proven /profile, seen = when /fzclient last saw that player online; NULL = gone).
 
 const DISCORD_API = 'https://discord.com/api/v10';
 const REPO_SLUG = 'yotuki17/FzClient';
@@ -634,8 +671,69 @@ async function botTables(env) {
     env.DB.prepare('CREATE TABLE IF NOT EXISTS link_codes (code TEXT PRIMARY KEY, discord_id TEXT NOT NULL, exp INTEGER NOT NULL)'),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS announce (guild_id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, at INTEGER NOT NULL)'),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS bot_state (k TEXT PRIMARY KEY, v TEXT NOT NULL)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS presence (uuid TEXT PRIMARY KEY, ip TEXT NOT NULL, seen INTEGER)'),
   ]);
   botTablesReady = true;
+}
+
+/** The online status /fzclient shows. /hello and /bye carry only a uuid, so anyone could send them for anyone; the
+ *  proven /profile (sent by the game at every start) remembers a hash of the uuid and the IP address it came from,
+ *  and after that only a /hello or /bye from that same address moves the status. The mod keeps sending exactly what
+ *  it sends now. A player whose address changes mid-session shows "offline" until the next start.
+ *  The hash is keyed with the worker's ADMIN_KEY secret when it is set (a plain hash of an IPv4 address can be
+ *  guessed back by trying them all); changing that secret only makes everyone "offline" until their next start.
+ *  An IPv6 address counts by its /64 network, because computers change the rest of it on their own. */
+function presenceAddr(req) {
+  let ip = String(req.headers.get('cf-connecting-ip') || '').trim().toLowerCase();
+  if (ip.includes(':') && !ip.includes('.')) {
+    const [a, b = ''] = ip.split('::');
+    const head = a ? a.split(':') : [], tail = b ? b.split(':') : [];
+    const full = ip.includes('::') ? [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail] : head;
+    ip = full.slice(0, 4).map(g => (parseInt(g, 16) || 0).toString(16)).join(':') + '::/64';
+  }
+  return ip;
+}
+async function presenceTag(env, req, uuid) {
+  const data = new TextEncoder().encode('fzclient-presence|' + uuid + '|' + presenceAddr(req));
+  const secret = String(env.ADMIN_KEY || '');
+  let d;
+  if (secret) {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    d = new Uint8Array(await crypto.subtle.sign('HMAC', key, data));
+  } else {
+    d = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+  }
+  return [...d.slice(0, 16)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
+/** POST /hello: the in-game logo flag as before (anyone may send it), and the /fzclient status when proven above. */
+async function helloFromGame(env, req, body) {
+  const id = clean(body.uuid);
+  if (!id) return json({ error: 'bad uuid' }, 400);
+  await botTables(env);
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO users (uuid, seen) VALUES (?1, ?2) ON CONFLICT(uuid) DO UPDATE SET seen = ?2').bind(id, now),
+    env.DB.prepare('UPDATE presence SET seen = ?1 WHERE uuid = ?2 AND ip = ?3').bind(now, id, await presenceTag(env, req, id)),
+  ]);
+  return json({ ok: true });
+}
+
+/** POST /bye: a player who proved an address can only be forgotten from that address (else anybody could make
+ *  them look gone). The game also sends a proven /profile with show false when the switch is turned off. */
+async function byeFromGame(env, req, body) {
+  const id = clean(body.uuid);
+  if (!id) return json({ ok: true });
+  await botTables(env);
+  const tag = await presenceTag(env, req, id);
+  const p = await env.DB.prepare('SELECT ip FROM presence WHERE uuid = ?1').bind(id).first();
+  if (!p || p.ip === tag) {
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM users WHERE uuid = ?1').bind(id),
+      env.DB.prepare('UPDATE presence SET seen = NULL WHERE uuid = ?1 AND ip = ?2').bind(id, tag),
+    ]);
+  }
+  return json({ ok: true });
 }
 
 /** The slash commands (registered by the cron whenever this list changes). */
@@ -680,6 +778,30 @@ const COMMANDS = [
       name: 'channel', type: 7, required: true, channel_types: [0, 5],
       description: 'Channel for the button', description_localizations: { ja: 'ボタンを置くチャンネル' },
     }],
+  },
+  {
+    name: 'fzclient-unlink', type: 1,
+    description: 'Unlink your Discord account from your Minecraft account',
+    description_localizations: { ja: 'Discord と Minecraft アカウントの連携を解除' },
+  },
+  {
+    name: 'fzclient-version', type: 1,
+    description: 'The newest FzClient version and its download',
+    description_localizations: { ja: 'FzClient の最新バージョンとダウンロード' },
+  },
+  {
+    name: 'fzclient-help', type: 1,
+    description: 'FzClient bot commands and how to link',
+    description_localizations: { ja: 'FzClient bot のコマンドと連携のしかた' },
+  },
+  {
+    name: 'fzclient-admin-unlink', type: 1, dm_permission: false, default_member_permissions: '32',   // Manage Server
+    description: 'Unlink someone\'s Minecraft account (FzClient server only)',
+    description_localizations: { ja: 'だれかの Minecraft 連携を解除（FzClient のサーバー専用）' },
+    options: [
+      { name: 'user', type: 6, required: false, description: 'Discord member', description_localizations: { ja: 'Discord のメンバー' } },
+      { name: 'ign', type: 3, required: false, min_length: 1, max_length: 16, description: 'Minecraft name', description_localizations: { ja: 'Minecraft の名前' } },
+    ],
   },
 ];
 
@@ -794,6 +916,40 @@ async function grantRole(env, discordId, roleId, reason) {
   }
 }
 
+/** Takes the FzClient role back in FzClient's own server -> removed | not_member | off | failed. */
+async function removeRole(env, discordId, reason) {
+  const g = String(env.DISCORD_GUILD_ID || '').trim(), r = String(env.DISCORD_ROLE_ID || '').trim();
+  if (!g || !r || !env.DISCORD_BOT_TOKEN) return 'off';
+  try {
+    const res = await discordApi(env, 'DELETE', `/guilds/${g}/members/${discordId}/roles/${r}`, undefined, reason || 'FzClient account unlinked');
+    if (res.status === 204) return 'removed';
+    if (res.status === 404) return 'not_member';
+    return 'failed';
+  } catch {
+    return 'failed';
+  }
+}
+
+const ERR = () => bi('エラーが起きました。少ししてからもう一度試してね。', 'Something went wrong. Try again in a bit.');
+const isAdmin = it => {
+  const perms = BigInt((it.member && it.member.permissions) || '0');
+  return (perms & 0x20n) !== 0n || (perms & 0x8n) !== 0n;   // Manage Server or Administrator
+};
+
+/** Answers "thinking..." right away (Discord waits only 3 s) and fills the message in when work() is done:
+ *  work() -> {content?, embeds?, components?}. ephemeral = only that person sees it. */
+function later(it, ctx, ephemeral, work) {
+  ctx.waitUntil((async () => {
+    let out;
+    try { out = (await work()) || {}; } catch { out = { content: ERR() }; }
+    await fetch(`${DISCORD_API}/webhooks/${it.application_id}/${it.token}/messages/@original`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: out.content || '', embeds: out.embeds || [], components: out.components || [], allowed_mentions: { parse: [] } }),
+    }).catch(() => {});
+  })());
+  return json(ephemeral ? { type: 5, data: { flags: 64 } } : { type: 5 });
+}
+
 async function cmdInfo(env, it, ctx) {
   const opt = (it.data.options || []).find(o => o.name === 'ign');
   const ign = String(opt && opt.value || '').trim();
@@ -807,17 +963,20 @@ async function cmdInfo(env, it, ctx) {
       else if (!p) content = bi(`\`${ign}\` という Minecraft プレイヤーは見つかりませんでした。`, `No Minecraft player called \`${ign}\`.`);
       else {
         await botTables(env);
-        const u = await env.DB.prepare('SELECT seen FROM users WHERE uuid = ?1').bind(p.id).first();
+        // presence, not users: only what the player's own proven address said counts (see presenceTag). A player
+        // who has not started the game since presence came (no row yet) still shows the old 15-minute flag.
+        const u = await env.DB.prepare('SELECT seen FROM presence WHERE uuid = ?1').bind(p.id).first()
+          || await env.DB.prepare('SELECT seen FROM users WHERE uuid = ?1').bind(p.id).first();
         const pr = await env.DB.prepare('SELECT first, hidden, level FROM profiles WHERE uuid = ?1').bind(p.id).first();
         if (!pr || !pr.first || pr.hidden) {
           content = bi(`**${p.name}** は FzClient を使っていないか、「FzClient を使っていることを表示」をオフにしています。`, `**${p.name}** does not use FzClient, or has "show that I use FzClient" turned off.`);
         } else {
           const now = Date.now();
-          const online = u && now - u.seen < ONLINE_MS;
+          const online = u && u.seen && now - u.seen < ONLINE_MS;
           const t = ms => Math.floor(ms / 1000);
           const fields = [];
           fields.push({ name: bs('使い始めた日', 'Since'), value: pr && pr.first ? `<t:${t(pr.first)}:D>（<t:${t(pr.first)}:R>）` : bs('記録なし', 'not recorded'), inline: true });
-          fields.push({ name: bs('状態', 'Status'), value: online ? '🟢 ' + bs('オンライン', 'Online') : '⚫ ' + bs('オフライン', 'Offline') + (u ? `\n<t:${t(u.seen)}:R>` : ''), inline: true });
+          fields.push({ name: bs('状態', 'Status'), value: online ? '🟢 ' + bs('オンライン', 'Online') : '⚫ ' + bs('オフライン', 'Offline') + (u && u.seen ? `\n<t:${t(u.seen)}:R>` : ''), inline: true });
           const level = await levelFromRoles(env, p.id) || (pr && pr.level ? String(pr.level).slice(0, 64) : null);
           fields.push({ name: bs('レベル', 'Level'), value: (level ? level + '\n' : '') + bs('メンバー', 'Member'), inline: true });   // everyone is a member too
           embeds.push({ title: p.name, color: 0x8e5cff, thumbnail: { url: `https://mc-heads.net/avatar/${p.id}/64` }, fields, footer: { text: 'FzClient' } });
@@ -854,8 +1013,8 @@ async function cmdLink(env, it) {
   }
   // already linked (the panel button or /fzclient-link): no new code, just the role
   if (linked) {
-    return reply(bi('✅ もう連携済みです。' + exJ + '\n別の Minecraft アカウントにつなぎ直したいときは、サーバーの管理者に言ってね。',
-      'You are already linked.' + exE + '\nTo link another Minecraft account, ask a server admin.'), true);
+    return reply(bi('✅ もう連携済みです。' + exJ + '\n別の Minecraft アカウントにつなぎ直したいときは、`/fzclient-unlink` で解除してからもう一度連携してね。',
+      'You are already linked.' + exE + '\nTo link another Minecraft account, use `/fzclient-unlink` first and then link again.'), true);
   }
   await env.DB.prepare('DELETE FROM link_codes WHERE discord_id = ?1 OR exp < ?2').bind(user.id, now).run();
   let code = '';
@@ -868,8 +1027,75 @@ async function cmdLink(env, it) {
     if (r && r.meta && r.meta.changes === 1) code = c;
   }
   if (!code) return reply(bi('エラーが起きました。少ししてからもう一度試してね。', 'Something went wrong. Try again in a bit.'), true);
-  return reply(bi(`FzClient を起動して、チャットに \`/fzlink ${code}\` と入力してね（10分有効・他の人に見せないで）。` + exJ,
-    `Start FzClient and type \`/fzlink ${code}\` in the chat (valid for 10 minutes, keep it to yourself).` + exE), true);
+  return reply(bi(`FzClient を起動して、チャットに \`/fzlink ${code}\` と入力してね（10分有効・他の人に見せないで）。\nランチャーの「設定 > Discord 連携」にコードを入れても連携できます。` + exJ,
+    `Start FzClient and type \`/fzlink ${code}\` in the chat (valid for 10 minutes, keep it to yourself).\nYou can also put the code in the launcher's Settings > Discord link.` + exE), true);
+}
+
+/** /fzclient-unlink: takes your own link back, and the FzClient role in FzClient's server. */
+async function cmdUnlink(env, it) {
+  const user = (it.member && it.member.user) || it.user;
+  if (!user || !/^\d{5,25}$/.test(user.id)) return reply(bi('エラーが起きました。', 'Something went wrong.'), true);
+  await botTables(env);
+  const linked = await env.DB.prepare('SELECT uuid FROM links WHERE discord_id = ?1').bind(user.id).first();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM links WHERE discord_id = ?1').bind(user.id),
+    env.DB.prepare('DELETE FROM link_codes WHERE discord_id = ?1').bind(user.id),   // an unused code goes too
+  ]);
+  if (!linked) return reply(bi('連携しているアカウントはありません。連携するときは `/fzclient-link` を使ってね。', 'You are not linked. Use `/fzclient-link` to link.'), true);
+  const role = await removeRole(env, user.id, 'FzClient account unlinked (/fzclient-unlink)');
+  let exJ = '', exE = '';
+  if (role === 'failed') {
+    exJ = '\nロールは外せませんでした（bot のロールの順番や権限をサーバーの管理者に確認してもらってね）。';
+    exE = '\nThe role could not be taken off (ask a server admin to check the bot role order and permissions).';
+  }
+  return reply(bi('🔓 連携を解除しました。もう一度つなぐときは `/fzclient-link` を使ってね。' + exJ,
+    'Unlinked. Use `/fzclient-link` to link again.' + exE), true);
+}
+
+/** /fzclient-admin-unlink [user] [ign]: Manage Server, FzClient's own server only. Takes back the link of that
+ *  Discord member and / or of that Minecraft name (both given = both links), with the FzClient role. */
+async function cmdAdminUnlink(env, it, ctx) {
+  // checked here too: default_member_permissions is only a default that server admins can change
+  if (!it.guild_id || it.guild_id !== String(env.DISCORD_GUILD_ID || '').trim()) return reply(bi('このコマンドは FzClient のサーバーでだけ使えます。', 'This command only works in the FzClient server.'), true);
+  if (!isAdmin(it)) return reply(bi('「サーバー管理」の権限がある人だけ使えます。', 'Only members who can manage the server can use this.'), true);
+  const opts = it.data.options || [];
+  const userOpt = opts.find(o => o.name === 'user');
+  const ignOpt = opts.find(o => o.name === 'ign');
+  const uid = userOpt ? String(userOpt.value) : '';
+  const ign = ignOpt ? String(ignOpt.value || '').trim() : '';
+  if (!uid && !ign) return reply(bi('`user` か `ign` のどちらか（両方でも OK）を入れてね。', 'Give a `user`, an `ign`, or both.'), true);
+  if (uid && !/^\d{5,25}$/.test(uid)) return reply(bi('そのメンバーは使えません。', 'That member does not work.'), true);
+  // the name lookup can take a moment
+  return later(it, ctx, true, async () => {
+    await botTables(env);
+    const notes = [];
+    const rows = new Map();   // discord id -> {u: uuid, n: Minecraft name when known}
+    if (uid) {
+      const l = await env.DB.prepare('SELECT uuid FROM links WHERE discord_id = ?1').bind(uid).first();
+      if (l) rows.set(uid, { u: l.uuid, n: '' });
+      else notes.push(bi(`<@${uid}> は連携していません。`, `<@${uid}> is not linked.`));
+    }
+    if (ign) {
+      const p = await lookupName(ign);
+      if (p === undefined) notes.push(bi(`\`${ign}\` を今は調べられません。少ししてからもう一度試してね。`, `Could not look \`${ign}\` up right now. Try again in a bit.`));
+      else if (!p) notes.push(bi(`\`${ign}\` という Minecraft プレイヤーは見つかりませんでした。`, `No Minecraft player called \`${ign}\`.`));
+      else {
+        const l = await env.DB.prepare('SELECT discord_id FROM links WHERE uuid = ?1').bind(p.id).first();
+        if (l) rows.set(String(l.discord_id), { u: p.id, n: p.name });
+        else notes.push(bi(`\`${p.name}\` はどの Discord アカウントとも連携していません。`, `\`${p.name}\` is not linked to any Discord account.`));
+      }
+    }
+    const done = [];
+    for (const [d, { u, n }] of rows) {
+      await env.DB.prepare('DELETE FROM links WHERE discord_id = ?1 AND uuid = ?2').bind(d, u).run();
+      const role = await removeRole(env, d, 'FzClient account unlinked by an admin');
+      const who = `<@${d}> ↔ \`${n || u}\``;
+      done.push(role === 'failed'
+        ? bi(`🔓 ${who} の連携を解除しました（ロールは外せませんでした。bot のロールの順番や権限を確認してね）。`, `Unlinked ${who} (the role could not be taken off; check the bot role order and permissions).`)
+        : bi(`🔓 ${who} の連携を解除しました。`, `Unlinked ${who}.`));
+    }
+    return { content: [...done, ...notes].join('\n').slice(0, 1900) };
+  });
 }
 
 async function cmdSetup(env, it) {
@@ -911,6 +1137,65 @@ async function guestVerify(env, it) {
     'Could not give the role. Ask a server admin to check the bot role order and permissions.'), true);
 }
 
+/** The Windows / Mac / website buttons (always the latest release, so they never go stale). */
+function downloadButtons() {
+  const dl = `https://github.com/${REPO_SLUG}/releases/latest/download/`;
+  return [{ type: 1, components: [
+    { type: 2, style: 5, label: 'Windows', emoji: { name: '🪟' }, url: dl + 'FzClient-Launcher-Setup.exe' },
+    { type: 2, style: 5, label: 'Mac (Apple Silicon)', emoji: { name: '🍎' }, url: dl + 'FzClient-Launcher-mac-arm64.dmg' },
+    { type: 2, style: 5, label: bs('公式サイト', 'Website'), emoji: { name: '🌐' }, url: 'https://yotuki17.github.io/FzClient/' },
+  ] }];
+}
+
+/** /fzclient-version: the newest release with its news lines and the download buttons, only for that person.
+ *  A found answer is kept for 5 minutes (per isolate), so many people asking do not use up GitHub's limit. */
+let versionCache = null;   // {at, embed}
+function cmdVersion(env, it, ctx) {
+  return later(it, ctx, true, async () => {
+    if (versionCache && Date.now() - versionCache.at < 5 * 60 * 1000) return { embeds: [versionCache.embed], components: downloadButtons() };
+    await botTables(env);
+    const rel = await latestRelease(env).catch(() => null);
+    const tag = rel ? String(rel.tag_name || '') : '';
+    if (!/^v\d+(\.\d+){1,3}$/.test(tag)) {
+      return { content: bi('最新バージョンを今は調べられません。少ししてからもう一度試してね。', 'Could not check the newest version right now. Try again in a bit.'), components: downloadButtons() };
+    }
+    const embed = releaseEmbed(rel, tag, await releaseNews(tag));
+    if (!rel.published_at) delete embed.timestamp;   // the fallback lookup does not know the date
+    versionCache = { at: Date.now(), embed };
+    return { embeds: [embed], components: downloadButtons() };
+  });
+}
+
+/** /fzclient-help: the commands and how to link, only for that person. */
+function cmdHelp(env, it) {
+  const ja = '**コマンド**\n'
+    + '`/fzclient ign:<名前>` … そのプレイヤーが FzClient を使い始めた日・オンラインかどうか・レベル\n'
+    + '`/fzclient-link` … Discord と Minecraft アカウントを連携するコードを出す\n'
+    + '`/fzclient-unlink` … 連携を解除する\n'
+    + '`/fzclient-version` … 最新バージョンとダウンロード\n'
+    + '`/fzclient-help` … このヘルプ\n'
+    + 'サーバー管理の権限がある人向け：`/fzclient-setup` `/fzclient-download` `/fzclient-verify` `/fzclient-admin-unlink`\n\n'
+    + '**連携のしかた**\n'
+    + '　1. `/fzclient-link` を使う（認証パネルの「FzClient と連携」ボタンでも OK）。あなたにだけ 6 桁のコードが出ます\n'
+    + '　2. FzClient のチャットに `/fzlink 123456` のように入力するか、ランチャーの「設定 > Discord 連携」にコードを入れる\n'
+    + '　コードは 10 分有効。FzClient のサーバーでは連携するとロールが付きます。';
+  const en = '**Commands**\n'
+    + '`/fzclient ign:<name>` … when that player started using FzClient, online or not, their level\n'
+    + '`/fzclient-link` … a code to link your Discord and Minecraft accounts\n'
+    + '`/fzclient-unlink` … take the link back\n'
+    + '`/fzclient-version` … the newest version and its download\n'
+    + '`/fzclient-help` … this help\n'
+    + 'For members who can manage the server: `/fzclient-setup` `/fzclient-download` `/fzclient-verify` `/fzclient-admin-unlink`\n\n'
+    + '**How to link**\n'
+    + '　1. Use `/fzclient-link` (or the "Link FzClient" button on the verify panel). A 6-digit code is shown only to you\n'
+    + '　2. Type it in the FzClient chat, like `/fzlink 123456`, or put it in the launcher\'s Settings > Discord link\n'
+    + '　The code is valid for 10 minutes. In the FzClient server, linking gives you the role.';
+  return json({ type: 4, data: {
+    embeds: [{ title: 'FzClient bot ヘルプ / Help', description: ja + '\n\n───────────────\n\n' + en, color: 0x8b5cf6 }],
+    flags: 64, allowed_mentions: { parse: [] },
+  } });
+}
+
 /** /fzclient-download: posts the download panel (always the latest release, so it never goes stale). */
 async function cmdDownloadPanel(env, it) {
   if (!it.guild_id) return reply(bi('サーバーの中で使ってね。', 'Use this in a server.'), true);
@@ -919,7 +1204,6 @@ async function cmdDownloadPanel(env, it) {
   const opt = (it.data.options || []).find(o => o.name === 'channel');
   const ch = opt ? String(opt.value) : '';
   if (!/^\d{5,25}$/.test(ch)) return reply(bi('チャンネルが正しくありません。', 'That channel does not work.'), true);
-  const dl = `https://github.com/${REPO_SLUG}/releases/latest/download/`;
   const ja = 'Minecraft 1.8.9 Forge 用の PvP クライアントです。FzClient ランチャーから遊ぶと、Forge や Mod の導入も更新も全部自動です。\n\n'
     + '**🪟 Windows**\n'
     + '　1. 下の「Windows」ボタンでインストーラーをダウンロード（約 85 MB）\n'
@@ -939,11 +1223,7 @@ async function cmdDownloadPanel(env, it) {
   const embed = { title: 'FzClient ダウンロード / Download', url: 'https://yotuki17.github.io/FzClient/', description: ja + '\n\n───────────────\n\n' + en, color: 0x22d3ee };
   const res = await discordApi(env, 'POST', `/channels/${ch}/messages`, {
     embeds: [embed],
-    components: [{ type: 1, components: [
-      { type: 2, style: 5, label: 'Windows', emoji: { name: '🪟' }, url: dl + 'FzClient-Launcher-Setup.exe' },
-      { type: 2, style: 5, label: 'Mac (Apple Silicon)', emoji: { name: '🍎' }, url: dl + 'FzClient-Launcher-mac-arm64.dmg' },
-      { type: 2, style: 5, label: bs('公式サイト', 'Website'), emoji: { name: '🌐' }, url: 'https://yotuki17.github.io/FzClient/' },
-    ] }],
+    components: downloadButtons(),
     allowed_mentions: { parse: [] },
   }).catch(() => null);
   if (!res || res.status !== 200) {
@@ -967,13 +1247,15 @@ async function cmdVerifyPanel(env, it) {
   const ja = (guestRole ? `**✅ 認証する** … だれでも押すだけで <@&${guestRole}> がもらえて、サーバーのチャンネルが見られるようになります。\n\n` : '')
     + `**🔗 FzClient と連携** … Discord と Minecraft アカウントを連携${linkGets ? 'すると' + linkGets + ' がもらえます' : 'します'}。\n`
     + '　1. ボタンを押す（あなたにだけ 6 桁のコードが表示されます。連携済みの人はロールだけ付きます）\n'
-    + '　2. FzClient を起動して、チャットに `/fzlink 123456` のようにコードを入力\n'
-    + '　コードは 10 分有効。Microsoft アカウントでログインしている FzClient 1.5.0 以降が必要です。';
+    + '　2. FzClient を起動して、チャットに `/fzlink 123456` のようにコードを入力（ランチャーの「設定 > Discord 連携」に入れても OK）\n'
+    + '　コードは 10 分有効。Microsoft アカウントでログインしている FzClient 1.5.0 以降が必要です。\n'
+    + '　連携をやめるときは `/fzclient-unlink`。';
   const en = (guestRole ? `**✅ Verify** … anyone gets <@&${guestRole}> with one press and can see the server channels.\n\n` : '')
     + `**🔗 Link FzClient** … link your Discord and Minecraft accounts${linkGets ? ' to get' + linkGets : ''}.\n`
     + '　1. Press the button (a 6-digit code is shown only to you; already linked? you just get the role)\n'
-    + '　2. Start FzClient and type the code in the chat, like `/fzlink 123456`\n'
-    + '　The code is valid for 10 minutes. Needs FzClient 1.5.0 or newer, signed in with a Microsoft account.';
+    + '　2. Start FzClient and type the code in the chat, like `/fzlink 123456` (or put it in the launcher\'s Settings > Discord link)\n'
+    + '　The code is valid for 10 minutes. Needs FzClient 1.5.0 or newer, signed in with a Microsoft account.\n'
+    + '　To take the link back, use `/fzclient-unlink`.';
   const embed = { title: 'FzClient 認証 / Verification', description: ja + '\n\n───────────────\n\n' + en, color: 0x8b5cf6 };
   const buttons = [];
   if (guestRole) buttons.push({ type: 2, style: 3, custom_id: GUEST_BUTTON, label: bs('認証する', 'Verify'), emoji: { name: '✅' } });
@@ -1014,17 +1296,28 @@ async function discordInteractions(req, env, ctx) {
       return reply(bi('エラーが起きました。少ししてからもう一度試してね。', 'Something went wrong. Try again in a bit.'), true);
     }
   }
-  if (it.type !== 2 || !it.data) return json({ error: 'unknown' }, 400);
+  if (it.type === 4) return json({ type: 8, data: { choices: [] } });   // autocomplete: none of the commands uses it
+  if (it.type === 3) {   // a button of an old panel this bot no longer knows
+    return reply(bi('このボタンはもう使えません。`/fzclient-help` でコマンドの一覧が見られます。', 'This button no longer works. See `/fzclient-help` for the commands.'), true);
+  }
+  if (it.type !== 2 || !it.data) {   // anything else Discord may send (modal submit, ...)
+    return reply(bi('この操作にはまだ対応していません。`/fzclient-help` でコマンドの一覧が見られます。', 'This is not supported yet. See `/fzclient-help` for the commands.'), true);
+  }
   try {
     if (it.data.name === 'fzclient-verify') return await cmdVerifyPanel(env, it);
     if (it.data.name === 'fzclient-download') return await cmdDownloadPanel(env, it);
     if (it.data.name === 'fzclient') return await cmdInfo(env, it, ctx);
     if (it.data.name === 'fzclient-link') return await cmdLink(env, it);
+    if (it.data.name === 'fzclient-unlink') return await cmdUnlink(env, it);
+    if (it.data.name === 'fzclient-admin-unlink') return await cmdAdminUnlink(env, it, ctx);
+    if (it.data.name === 'fzclient-version') return cmdVersion(env, it, ctx);
+    if (it.data.name === 'fzclient-help') return cmdHelp(env, it);
     if (it.data.name === 'fzclient-setup') return await cmdSetup(env, it);
   } catch {
-    return reply(bi('エラーが起きました。少ししてからもう一度試してね。', 'Something went wrong. Try again in a bit.'), true);
+    return reply(ERR(), true);
   }
-  return reply('?', true);
+  // a command that was removed (Discord can still show it for a moment) or not handled here yet
+  return reply(bi('このコマンドはもう使えないか、まだ準備中です。`/fzclient-help` でコマンドの一覧が見られます。', 'This command is no longer available or not ready yet. See `/fzclient-help` for the commands.'), true);
 }
 
 /** POST /link from the game: the Minecraft side of /fzclient-link. */
@@ -1043,6 +1336,9 @@ async function linkFromGame(env, body) {
   if (!t || t.n > 10) return json({ error: 'unknown code' }, 404);
   const row = await env.DB.prepare('SELECT discord_id FROM link_codes WHERE code = ?1 AND exp > ?2').bind(code, now).first();
   if (!row) return json({ error: 'unknown code' }, 404);
+  // this Minecraft account moves away from another Discord account: that one loses the role below
+  const old = ((await env.DB.prepare('SELECT discord_id FROM links WHERE uuid = ?1 AND discord_id <> ?2').bind(v.id, row.discord_id).all()).results || [])
+    .map(r => String(r.discord_id));
   await env.DB.batch([
     env.DB.prepare('DELETE FROM link_tries WHERE uuid = ?1').bind(v.id),
     env.DB.prepare('DELETE FROM link_codes WHERE code = ?1').bind(code),
@@ -1050,18 +1346,29 @@ async function linkFromGame(env, body) {
     env.DB.prepare('INSERT INTO links (discord_id, uuid, at) VALUES (?1, ?2, ?3) ON CONFLICT(discord_id) DO UPDATE SET uuid = ?2, at = ?3')
       .bind(row.discord_id, v.id, now),
   ]);
+  for (const d of old) await removeRole(env, d, 'FzClient account linked to another Discord account');
   return json({ ok: true, role: await grantRole(env, row.discord_id) });
 }
 
-/** POST /profile from the game at each start: "using FzClient since" and whether others may see it (proven). */
-async function profileFromGame(env, body) {
+/** POST /profile from the game at each start: "using FzClient since" and whether others may see it (proven).
+ *  It also remembers the address it came from for the /fzclient online status (see presenceTag). */
+async function profileFromGame(env, req, body) {
   const v = await verify(env, body.name, body.serverId);
   if (!v.id) return json({ error: 'not verified', status: v.status }, 403);
   await botTables(env);
   const hidden = body.show === false ? 1 : 0;
-  await env.DB.prepare('INSERT INTO profiles (uuid, first, hidden) VALUES (?1, ?2, ?3) ON CONFLICT(uuid) DO UPDATE SET first = COALESCE(profiles.first, ?2), hidden = ?3')
-    .bind(v.id, Date.now(), hidden).run();
-  return json({ ok: true });
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO profiles (uuid, first, hidden) VALUES (?1, ?2, ?3) ON CONFLICT(uuid) DO UPDATE SET first = COALESCE(profiles.first, ?2), hidden = ?3')
+      .bind(v.id, now, hidden),
+    env.DB.prepare('INSERT INTO presence (uuid, ip, seen) VALUES (?1, ?2, ?3) ON CONFLICT(uuid) DO UPDATE SET ip = ?2, seen = ?3')
+      .bind(v.id, await presenceTag(env, req, v.id), hidden ? null : now),
+    // proven "I am here" / "forget me" for the in-game logo too (a /bye from a new address would not count)
+    hidden ? env.DB.prepare('DELETE FROM users WHERE uuid = ?1').bind(v.id)
+      : env.DB.prepare('INSERT INTO users (uuid, seen) VALUES (?1, ?2) ON CONFLICT(uuid) DO UPDATE SET seen = ?2').bind(v.id, now),
+  ]);
+  // linked: may this player use cosmetics (the game shows the Cosmetics page's notice from it)
+  return json({ ok: true, linked: await isLinked(env, v.id) });
 }
 
 async function stateGet(env, k) {
@@ -1147,6 +1454,19 @@ async function latestRelease(env) {
   return null;
 }
 
+/** The release post (also the answer of /fzclient-version): the Japanese news list first, the English list under it. */
+function releaseEmbed(rel, tag, news) {
+  return {
+    title: `FzClient ${tag.slice(1)}`,
+    url: rel.html_url || `https://github.com/${REPO_SLUG}/releases/tag/${tag}`,
+    color: 0x8e5cff,
+    description: ((news.length ? news.map(l => '• ' + l.ja).join('\n') : '新しいバージョンが出ました。') + '\nランチャーを開くと自動で更新されます。').slice(0, 1700)
+      + '\n\n' + ((news.some(l => l.en) ? news.filter(l => l.en).map(l => '• ' + l.en).join('\n') : 'A new version is out.') + '\nThe launcher updates itself when opened.').slice(0, 1700)
+      + '\n\nhttps://yotuki17.github.io/FzClient/',
+    timestamp: new Date(rel.published_at || Date.now()).toISOString(),
+  };
+}
+
 async function announceRelease(env) {
   if (!env.DISCORD_BOT_TOKEN) return;
   const rel = await latestRelease(env);
@@ -1169,17 +1489,7 @@ async function announceRelease(env) {
   // which servers already got it: a run may make only so many requests (Workers: 50), the next run goes on
   let done;
   try { done = new Set(JSON.parse((await stateGet(env, 'announce_done')) || '[]')); } catch { done = new Set(); }
-  const news = await releaseNews(tag);
-  const embed = {
-    title: `FzClient ${tag.slice(1)}`,
-    url: rel.html_url || `https://github.com/${REPO_SLUG}/releases/tag/${tag}`,
-    color: 0x8e5cff,
-    // Japanese list first, the English list under it
-    description: ((news.length ? news.map(l => '• ' + l.ja).join('\n') : '新しいバージョンが出ました。') + '\nランチャーを開くと自動で更新されます。').slice(0, 1700)
-      + '\n\n' + ((news.some(l => l.en) ? news.filter(l => l.en).map(l => '• ' + l.en).join('\n') : 'A new version is out.') + '\nThe launcher updates itself when opened.').slice(0, 1700)
-      + '\n\nhttps://yotuki17.github.io/FzClient/',
-    timestamp: new Date(rel.published_at || Date.now()).toISOString(),
-  };
+  const embed = releaseEmbed(rel, tag, await releaseNews(tag));
   const rows = ((await env.DB.prepare('SELECT guild_id, channel_id FROM announce').all()).results || []).filter(r => !done.has(r.guild_id));
   let sent = 0;
   for (const row of rows) {
@@ -1226,22 +1536,10 @@ export default {
     if (url.pathname === '/preset/put') return presetPut(env, body);
     if (url.pathname === '/preset/get') return presetGet(env, body);
 
-    if (url.pathname === '/hello') {
-      const id = clean(body.uuid);
-      if (!id) return json({ error: 'bad uuid' }, 400);
-      await env.DB.prepare('INSERT INTO users (uuid, seen) VALUES (?1, ?2) ON CONFLICT(uuid) DO UPDATE SET seen = ?2')
-        .bind(id, now).run();
-      return json({ ok: true });
-    }
-
-    if (url.pathname === '/bye') {
-      const id = clean(body.uuid);
-      if (id) await env.DB.prepare('DELETE FROM users WHERE uuid = ?1').bind(id).run();
-      return json({ ok: true });
-    }
-
+    if (url.pathname === '/hello') return helloFromGame(env, req, body);
+    if (url.pathname === '/bye') return byeFromGame(env, req, body);
     if (url.pathname === '/link') return linkFromGame(env, body);
-    if (url.pathname === '/profile') return profileFromGame(env, body);
+    if (url.pathname === '/profile') return profileFromGame(env, req, body);
 
     if (url.pathname === '/check') {
       const ids = [...new Set((Array.isArray(body.uuids) ? body.uuids : []).map(clean).filter(Boolean))].slice(0, 300);

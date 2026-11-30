@@ -23,7 +23,7 @@ public final class Modules {
     public static final Module sprint = new Module("togglesprint", "Toggle Sprint", Category.PVP,
             "ダッシュ・しゃがみ切替", true);
     public static final BoolSetting sprintToggle = sprint.add(new BoolSetting("sprint", "ダッシュを切り替え式にする", true));
-    public static final BoolSetting sneakToggle = sprint.add(new BoolSetting("sneak", "しゃがみ切替を切り替え式にする", true));
+    public static final BoolSetting sneakToggle = sprint.add(new BoolSetting("sneak", "しゃがみを切り替え式にする・キーは 操作設定 → FzClient の Toggle Sneak で決める", true));
     /** Vanilla 1.8.9 ignores a key held while a menu was open: closing the inventory with Shift held did not sneak. */
     public static final BoolSetting sneakAfterGui = sprint.add(new BoolSetting("sneakaftergui", "Shift を押したままインベントリを閉じたらしゃがむ", true));
 
@@ -34,7 +34,8 @@ public final class Modules {
     public static final ChoiceSetting fullbrightMode = fullbright.add(new ChoiceSetting("mode", "明るくする方法", 0,
             "ガンマ（影MODなし向け）", "暗視の効果（影MODでも効く）"));
     public static final SliderSetting brightness = fullbright.add(new SliderSetting("level", "明るさ（ガンマの時）", 1, 100, 1, 100, "x"));
-    public static final SliderSetting gamma = fullbright.add(new SliderSetting("gamma", "ガンマ", 0, 1000, 10, 100, "%"));
+    // (a second "gamma" slider was never used: removed, so only one brightness slider is left; saved settings that
+    //  still have "gamma" load as before, the unknown key is skipped)
 
     // ---- TNT Timer
     public static final Module tnt = new Module("tnttimer", "TNT Timer", Category.VISUAL,
@@ -588,6 +589,13 @@ public final class Modules {
     public static final SliderSetting chatRadius = chat.add(new SliderSetting("radius", "角の丸み（まとめて1枚の時）", 0, 8, 1, 3, ""));
     public static final SliderSetting chatLineHeight = chat.add(new SliderSetting("lineheight", "行の高さ", 9, 14, 1, 9, ""));
     public static final BoolSetting chatShadow = chat.add(new BoolSetting("shadow", "文字に影を付ける", true));
+
+    public static final HeaderSetting chatHeadSize = chat.add(new HeaderSetting("h_size", "大きさ"));
+    public static final BoolSetting chatSize = chat.add(new BoolSetting("size", "チャットの大きさをここで決める（OFF = 設定 → チャット設定 の値）", false));
+    public static final SliderSetting chatScale = chat.add(new SliderSetting("scale", "文字の大きさ", 30, 150, 5, 100, "%"));
+    public static final SliderSetting chatWidth = chat.add(new SliderSetting("width", "幅", 40, 480, 10, 320, "px"));
+    public static final SliderSetting chatHeightOpen = chat.add(new SliderSetting("heightopen", "高さ（開いている時）", 20, 360, 10, 180, "px"));
+    public static final SliderSetting chatHeightClosed = chat.add(new SliderSetting("heightclosed", "高さ（閉じている時）", 20, 360, 10, 90, "px"));
 
     public static final dev.fzkc.fzhud.config.PageSetting chatPage_short = chat.add(new dev.fzkc.fzhud.config.PageSetting("p_short", "略語"));
     public static final HeaderSetting chatHeadShort = chat.add(new HeaderSetting("h_short", "ショートカット（「略語=送る文」で書く。略語だけ打って Enter で置き換え）"));

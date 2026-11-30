@@ -134,6 +134,14 @@ h1 { font-size: 26px; margin: 4px 0 6px; font-weight: 600; }
 /* nothing going on: the card is just the button and the line under it */
 .progress:not(.on) { height: 0; margin-top: 0; }
 .status:empty { min-height: 0; margin-top: 0; }
+.status .logbtn { margin-left: 8px; height: 22px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel2);
+  font-size: 11.5px; cursor: pointer; vertical-align: middle; transition: border-color .2s; }
+.status .logbtn:hover { border-color: var(--cyan); }
+.status .logbtn.kill:hover { border-color: #e5484d; }
+.status .logbtn.kill.sure { background: #e5484d; border-color: #e5484d; color: #fff; }
+/* a guess at why the game crashed, above the exit line */
+.status .crashhint { margin: 0 0 5px; padding: 5px 9px; border-left: 3px solid #f5a524; border-radius: 6px; background: rgba(245,165,36,.12);
+  color: var(--text); font-size: 12px; line-height: 1.45; }
 
 .themes { display: inline-flex; align-self: flex-start; align-items: center; gap: 9px; padding: 7px 12px; border-radius: 10px; }
 .themes span { font-size: 10.5px; letter-spacing: .2em; color: var(--muted); margin-right: 2px; }
@@ -223,6 +231,7 @@ h1 { font-size: 26px; margin: 4px 0 6px; font-weight: 600; }
   height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--input); color: var(--text); outline: none; }
 .ctl input[type=number] { width: 90px; }
 .ctl input[type=text] { flex: 1; min-width: 200px; }
+.ctl input#dlCode { flex: 0 0 auto; width: 110px; min-width: 0; letter-spacing: 2px; font-variant-numeric: tabular-nums; }
 .ctl input:focus, .inline input:focus, .ctl select:focus { border-color: var(--cyan); }
 input[type=range] { flex: 1; accent-color: var(--cyan); }
 .val { width: 70px; text-align: right; color: var(--cyan); font-weight: 700; }
@@ -242,6 +251,9 @@ input[type=range] { flex: 1; accent-color: var(--cyan); }
 .d-sec { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
 .note { color: var(--muted); font-size: 12px; margin: 6px 0; }
 .code { font-size: 26px; font-weight: 800; letter-spacing: .2em; text-align: center; color: var(--cyan); margin-top: 6px; user-select: text; }
+.code-row { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.code-row .code:empty { display: none; }
+.code-row .mini { height: 28px; padding: 0 12px; font-size: 12px; margin-top: 6px; }
 .inline { display: flex; gap: 8px; }
 .inline input { flex: 1; }
 .acc-face { width: 32px; height: 32px; border-radius: 6px; image-rendering: pixelated; background: #1b2a2f; }
@@ -249,6 +261,7 @@ input[type=range] { flex: 1; accent-color: var(--cyan); }
 .acc-row.sel { border-color: var(--cyan); }
 .acc-row .rm { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 16px; }
 .acc-row .rm:hover { color: #ff6b6b; }
+.acc-row .rm.sure { background: #e5484d; color: #fff; border-radius: 6px; font-size: 11px; padding: 3px 8px; }
 
 /* ---------- toast */
 .toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 20px); z-index: 20; padding: 10px 16px; border-radius: 10px;

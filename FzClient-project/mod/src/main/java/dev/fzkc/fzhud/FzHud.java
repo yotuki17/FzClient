@@ -141,6 +141,8 @@ public class FzHud {
         elements.add(new Coordinates(0.002f, 0.30f));
         if (dev.fzkc.fzhud.util.Os.WIN) elements.add(new SpotifyHud(0.002f, 0.90f));   // music HUD: Spotify's window, or Windows' media controls
         elements.add(new ItemCounter(0.995f, 0.55f));
+        elements.add(new dev.fzkc.fzhud.hud.GeneratorTimer(0.002f, 0.005f));   // Bed Wars: next diamond / emerald
+        elements.add(new dev.fzkc.fzhud.hud.TeamUpgrades(0.002f, 0.13f));   // Bed Wars: team upgrades and traps
         elements.add(new TargetHud(0.54f, 0.55f));
         if (dev.fzkc.fzhud.util.Os.WIN) elements.add(new DiscordVcHud(0.002f, 0.60f));   // Discord's Windows pipe
         StatPanel reach = new StatPanel("reach", "Reach Display", "最後に殴った時の距離", 0.5f, 0.62f, 40f, HudValues::reach, false);
@@ -186,6 +188,9 @@ public class FzHud {
         dev.fzkc.fzhud.chat.BedwarsAlerts bwAlerts = new dev.fzkc.fzhud.chat.BedwarsAlerts();   // void sound / party message, invite sound
         MinecraftForge.EVENT_BUS.register(bwAlerts);
         FMLCommonHandler.instance().bus().register(bwAlerts);
+        dev.fzkc.fzhud.feature.BedwarsInfo bwInfo = new dev.fzkc.fzhud.feature.BedwarsInfo();   // generators, team upgrades, traps
+        MinecraftForge.EVENT_BUS.register(bwInfo);
+        FMLCommonHandler.instance().bus().register(bwInfo);
         dev.fzkc.fzhud.chat.RequestPopup popup = new dev.fzkc.fzhud.chat.RequestPopup();   // party invite / friend request box (Y / N)
         MinecraftForge.EVENT_BUS.register(popup);
         FMLCommonHandler.instance().bus().register(popup);
@@ -194,6 +199,7 @@ public class FzHud {
         if (dev.fzkc.fzhud.util.Perf.ON) { Object probe = new dev.fzkc.fzhud.util.PerfProbe(); FMLCommonHandler.instance().bus().register(probe); MinecraftForge.EVENT_BUS.register(probe); }
         FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.feature.Requeue());   // /rq joins the same game again
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.feature.Requeue.Command());
+        net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.feature.FzCommand());   // /fz, /fz hud, /fz help
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.integration.DiscordLink.Command());   // /fzlink <code> from the Discord bot
         FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.feature.Snaplook());   // hold a key to look behind you
         FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.feature.WinKeyLock());   // Windows keys off in the game

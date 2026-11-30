@@ -188,7 +188,10 @@ public final class FzUsers {
             body.addProperty("name", profile.getName());
             body.addProperty("serverId", serverId);
             body.addProperty("show", show);
+            long asked = System.currentTimeMillis();
             JsonObject r = post("/profile", body);
+            // linked to Discord (cosmetics need it): the answer of a newer server, nothing said = nothing changes
+            if (r != null && r.has("linked")) dev.fzkc.fzhud.cosmetic.Cosmetics.answer(profile.getId(), r.get("linked").getAsBoolean(), asked);
             return r != null && r.has("ok");
         } catch (Throwable e) {
             return false;

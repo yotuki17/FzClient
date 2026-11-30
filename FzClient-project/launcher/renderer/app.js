@@ -11,6 +11,7 @@ if (IS_MAC) {
   if (optTab) optTab.textContent = 'OptiFine';
 }
 let busy = false;
+let gameRunning = false;   // the game's process is there (busy is also true while it is being prepared)
 
 // ---------------------------------------------------------------- helpers
 let toastTimer;
@@ -21,7 +22,26 @@ function toast(text, err) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.className = 'toast' + (err ? ' err' : ''); }, err ? 6000 : 3000);
 }
-const errText = e => t(String((e && e.message) || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
+/** Messages with a part that changes ("{0} のダウンロードが見つかりませんでした"): the pattern and its i18n key. */
+const ERR_FORMS = [
+  [/^(.+) のダウンロードが見つかりませんでした$/, '{0} のダウンロードが見つかりませんでした'],
+];
+const rawErr = e => String((e && e.message) || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+/**
+ * An error from the launcher in the page's language. "…（HTTP 404）" keeps its code after the translated text; a raw
+ * network error ("net::ERR_...", "HTTP 404: https://...") becomes plain words.
+ */
+function errText(e) {
+  const raw = rawErr(e);
+  if (EN[raw] != null) return t(raw);
+  if (/^net::ERR_|^fetch failed|^HTTP \d{3}: https?:|getaddrinfo|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT/.test(raw)) return t('インターネットに接続できませんでした。接続を確認してね');
+  const http = /^(.+?)（(HTTP [^）]*)）$/.exec(raw);
+  if (http) return LANG === 'en' ? `${t(http[1])} (${http[2]})` : raw;
+  for (const [re, key] of ERR_FORMS) { const m = re.exec(raw); if (m) return t(key, ...m.slice(1)); }
+  return t(raw);
+}
+/** The sign-in was cancelled (the account dialog was closed): nothing went wrong. */
+const isCancel = e => rawErr(e) === 'キャンセルしました';
 function el(tag, cls, html) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -216,8 +236,17 @@ async function loadAccounts() {
       `<img class="acc-face" alt=""><div><b>${esc(acc.name)}</b><small>${acc.type === 'msa' ? 'Microsoft' : t('オフライン')}</small></div><button class="rm" title="${t('削除')}">✕</button>`);
     setFace(row.querySelector('.acc-face'), acc.uuid);
     row.onclick = async ev => {
-      if (ev.target.classList.contains('rm')) { await fz.accounts.remove(acc.uuid); toast(t('{0} を削除しました', acc.name)); }
-      else await fz.accounts.select(acc.uuid);
+      const x = ev.target.closest('.rm');
+      if (x) {
+        // the first click only asks (like the mods, skins and screenshots)
+        if (!x.classList.contains('sure')) {
+          x.classList.add('sure');
+          x.textContent = t('本当?');
+          setTimeout(() => { if (x.isConnected) { x.classList.remove('sure'); x.textContent = '✕'; } }, 3000);
+          return;
+        }
+        try { await fz.accounts.remove(acc.uuid); toast(t('{0} を削除しました', acc.name)); } catch (e) { toast(errText(e), true); }
+      } else await fz.accounts.select(acc.uuid);
       loadAccounts();
     };
     list.appendChild(row);
@@ -261,7 +290,8 @@ async function homeSkin(a, again) {
   if (!homeSkinStarted) { homeSkinStarted = true; await new Promise(r => setTimeout(r, 1500)); }
   if (homeSkinFor !== key) return;
   // not while the game is being started: that refreshes the account itself
-  if (busy) { homeSkinFor = null; none(); setTimeout(() => { if (!busy && homeSkinFor === null) homeSkin(current()); }, 15000); return; }
+  const starting = () => busy && !gameRunning;   // a running game is fine (e.g. the page was reloaded while playing)
+  if (starting()) { homeSkinFor = null; none(); setTimeout(() => { if (!starting() && homeSkinFor === null) homeSkin(current()); }, 15000); return; }
   let skin = null;
   try { const cur = await fz.skins.current(); if (cur && cur.skin && cur.skin.image) skin = cur.skin; } catch { /* offline */ }
   if (!skin) {   // the account could not be asked: the skin Mojang shows for it (or the last one kept)
@@ -290,8 +320,28 @@ function newsCards() {
     li.title = text;
   });
 }
-$('acctClose').onclick = () => { $('acctModal').classList.remove('on'); fz.accounts.msaCancel(); };
+/** The Microsoft sign-in's code in the account dialog (or nothing: no sign-in waiting). */
+function showMsaCode(r) {
+  $('msaBtn').disabled = !!r || !(info && info.msa);
+  $('msaNote').textContent = r ? t('ブラウザで {0} が開きます。このコードを入力してログインしてください。', r.url) : '';
+  $('msaCode').textContent = r ? r.code : '';
+  $('msaCopy').hidden = !r;
+}
+$('acctClose').onclick = () => {
+  $('acctModal').classList.remove('on');
+  // closing the dialog cancels a sign-in that waits for its code (quietly: nothing went wrong)
+  if ($('msaCode').textContent || $('msaBtn').disabled) {
+    fz.accounts.msaCancel();
+    if (info && info.msa) showMsaCode(null);
+  }
+};
 $('acctModal').onclick = e => { if (e.target === $('acctModal')) $('acctClose').onclick(); };
+$('msaCopy').onclick = async () => {
+  try {
+    if (!(await fz.copyText($('msaCode').textContent))) throw new Error('no');
+    toast(t('コードをコピーしました'));
+  } catch { toast(t('コピーできませんでした'), true); }
+};
 $('offAdd').onclick = async () => {
   try {
     const a = await fz.accounts.offline($('offName').value.trim());
@@ -304,61 +354,125 @@ $('msaBtn').onclick = async () => {
   try {
     $('msaBtn').disabled = true;
     const r = await fz.accounts.msaStart();
-    $('msaNote').textContent = t('ブラウザで {0} が開きます。このコードを入力してログインしてください。', r.url);
-    $('msaCode').textContent = r.code;
+    // the dialog was closed while the code was being asked for: that sign-in is not wanted any more
+    if (!$('acctModal').classList.contains('on')) { fz.accounts.msaCancel(); showMsaCode(null); return; }
+    showMsaCode(r);
+    // the launcher already put the code on the clipboard: it only has to be pasted on the page that opens
+    if (r.copied) toast(t('コードをコピーしました'));
   } catch (e) {
     $('msaBtn').disabled = false;
-    toast(errText(e), true);
+    if (!isCancel(e)) toast(errText(e), true);
   }
 };
 fz.accounts.onMsaDone(d => {
-  $('msaBtn').disabled = false;
-  $('msaCode').textContent = '';
-  $('msaNote').textContent = '';
+  showMsaCode(null);
   if (d.ok) { toast(t('{0} でログインしました', d.account.name)); loadAccounts(); $('acctModal').classList.remove('on'); }
-  else toast(t(d.error), true);
+  else if (!d.cancelled && !isCancel(d.error)) toast(errText(d.error), true);
 });
 
 // ---------------------------------------------------------------- play
 const fmtMb = b => (b / 1048576).toFixed(1) + ' MB';
-$('play').onclick = async () => {
-  if (busy) return;
-  if (!current()) { $('acctModal').classList.add('on'); return; }
+// The Play card has four states: idle, preparing (downloads...), playing and "ended badly". The launcher keeps them
+// too (game:status), so a reloaded page (language change, Ctrl+R) comes back the way it was.
+let launchingHere = false;   // this page waits for fz.game.launch() (a reloaded one does not)
+function showLaunching() {
   busy = true;
+  gameRunning = false;
   $('play').disabled = true;
   $('playLabel').textContent = t('準備中…');
   $('progress').classList.add('on');
+}
+function showPlaying() {
+  busy = true;
+  gameRunning = true;
+  $('play').disabled = true;
+  $('playLabel').textContent = t('プレイ中');
+  $('progress').classList.add('on');
+  $('bar').style.width = '100%';
+  $('status').textContent = t('Minecraft を起動しました');
+  statusKillButton();
+}
+function showIdle() {
+  busy = false;
+  gameRunning = false;
+  $('play').disabled = false;
+  $('playLabel').textContent = t('プレイ');
+  $('progress').classList.remove('on');
+}
+/** quiet: a reloaded page showing it again (the toast was already seen) */
+function showFailed(e, quiet) {
+  showIdle();
+  $('status').textContent = t('起動できませんでした');
+  statusLogButton('game');
+  if (!quiet) toast(errText(e), true);
+}
+/** How the last game ended: nothing when it was closed normally (or stopped here), else the code, a guess at the cause and the log. */
+function showExit(s) {
+  showIdle();
+  const st = $('status');
+  st.textContent = '';
+  if (s.stopped || !(s.code || s.crash)) return;
+  if (s.hint) st.appendChild(el('div', 'crashhint', esc(t(s.hint))));
+  st.appendChild(document.createTextNode(s.code ? t('Minecraft が終了しました（コード {0}）', s.code) : t('Minecraft がクラッシュしました')));
+  // the log is one click away (the crash report when there is one)
+  statusLogButton(s.crash ? 'crash' : 'game');
+}
+$('play').onclick = async () => {
+  if (busy) return;
+  if (!current()) { $('acctModal').classList.add('on'); return; }
+  showLaunching();
   $('status').textContent = '';
+  launchingHere = true;
   try {
     await fz.game.launch();
-    $('playLabel').textContent = t('プレイ中');
-    $('status').textContent = t('Minecraft を起動しました');
-    $('bar').style.width = '100%';
+    showPlaying();
   } catch (e) {
-    busy = false;
-    $('play').disabled = false;
-    $('playLabel').textContent = t('プレイ');
-    $('progress').classList.remove('on');
-    $('status').textContent = '';
-    toast(errText(e), true);
+    showFailed(e);
+  } finally {
+    launchingHere = false;
   }
 };
-fz.game.onProgress(p => {
+/** "ログを見る" after the status line on the home screen: opens the log window (main.js: openLogWindow). */
+function statusLogButton(source) {
+  const b = el('button', 'logbtn', esc(t('ログを見る')));
+  b.onclick = () => fz.logs.view(source);
+  $('status').appendChild(b);
+}
+/** "強制終了" while the game runs: ends a frozen game without the Task Manager (the second click does it). */
+function statusKillButton() {
+  const b = el('button', 'logbtn kill', esc(t('強制終了')));
+  b.title = t('固まったゲームを終わらせます（保存していないものは消えます）');
+  let timer = null;
+  const disarm = () => { clearTimeout(timer); b.classList.remove('sure'); b.textContent = t('強制終了'); };
+  b.onclick = async () => {
+    if (!b.classList.contains('sure')) {
+      b.classList.add('sure');
+      b.textContent = t('もう一度押すと終了');
+      timer = setTimeout(() => { if (!b.disabled) disarm(); }, 3000);
+      return;
+    }
+    clearTimeout(timer);
+    b.disabled = true;
+    // the game ends (game:state then redraws the status line); if it could not be ended, the button starts over
+    let ok = false;
+    try { ok = await fz.game.kill(); } catch (e) { toast(errText(e), true); }
+    if (!ok && b.isConnected) { b.disabled = false; disarm(); }
+  };
+  $('status').appendChild(b);
+}
+function showProgress(p) {
   const frac = p.bytesTotal ? p.bytesDone / p.bytesTotal : (p.total ? p.done / p.total : 0);
   $('bar').style.width = Math.round(frac * 100) + '%';
   $('playLabel').textContent = p.stage === '起動中' ? t('起動中…') : t('ダウンロード中…');
   $('status').textContent = p.bytesTotal
     ? `${t(p.stage)}  ${fmtMb(p.bytesDone)} / ${fmtMb(p.bytesTotal)}`
     : `${t(p.stage)}  ${p.done} / ${p.total}`;
-});
+}
+fz.game.onProgress(showProgress);
 fz.game.onState(s => {
-  if (!s.running) {
-    busy = false;
-    $('play').disabled = false;
-    $('playLabel').textContent = t('プレイ');
-    $('progress').classList.remove('on');
-    $('status').textContent = s.code ? t('Minecraft が終了しました（コード {0}）', s.code) : '';
-  }
+  if (s.running) showPlaying();
+  else if (s.failed != null) { if (!launchingHere) showFailed(s.failed); }   // the page that pressed Play shows it itself
+  else showExit(s);
 });
 
 // ---------------------------------------------------------------- mods
@@ -603,7 +717,25 @@ async function runUpdate(files) {
 }
 $('modUpdateAll').onclick = () => runUpdate(null);
 $('modCheck').onclick = async () => { toast(t('更新を確認中…')); await loadMods(true); if ($('modUpdateAll').disabled) toast(t('すべて最新です')); };
-$('modAdd').onclick = async () => { const n = await fz.mods.add(); if (n) { toast(t('{0} 個の MOD を追加しました', n)); loadMods(); } };
+/** One toast for jars added by drop or "ファイルから追加" (a second toast would replace the first at once). */
+function modAddResult(r) {
+  if (r.added) {
+    document.querySelector('#page-mods .tab[data-tab="have"]').click();
+    loadMods();
+  }
+  const names = l => l.slice(0, 3).map(s => s.name).join(', ') + (l.length > 3 ? ' …' : '');
+  const notJar = r.skipped.filter(s => s.why === 'notjar'), there = r.skipped.filter(s => s.why === 'there');
+  const failed = r.skipped.filter(s => !['notjar', 'there', 'skip'].includes(s.why));   // 'skip': the user said no
+  const msg = [];
+  if (r.added) msg.push(t('{0} 個の MOD を追加しました', r.added));
+  if (notJar.length) msg.push(t('MOD の jar ではないので入れませんでした: {0}', names(notJar)));
+  if (there.length) msg.push(t('もう MOD フォルダにあります: {0}', names(there)));
+  if (failed.length) msg.push(failed[0].name + ': ' + errText(failed[0].why));
+  if (msg.length) toast(msg.join(' / '), notJar.length + there.length + failed.length > 0);
+}
+$('modAdd').onclick = async () => {
+  try { modAddResult(await fz.mods.add()); } catch (e) { toast(errText(e), true); }
+};
 $('modFolder').onclick = () => fz.open.folder('mods');
 
 // drop .jar files anywhere on the MOD page
@@ -617,23 +749,7 @@ $('modFolder').onclick = () => fz.open.folder('mods');
     page.classList.remove('drop');
     const list = [...e.dataTransfer.files];
     if (!list.length) return;
-    try {
-      const r = await fz.mods.addDropped(list);
-      if (r.added) {
-        document.querySelector('#page-mods .tab[data-tab="have"]').click();
-        loadMods();
-      }
-      // one toast (a second one would replace the first at once)
-      const names = l => l.slice(0, 3).map(s => s.name).join(', ') + (l.length > 3 ? ' …' : '');
-      const notJar = r.skipped.filter(s => s.why === 'notjar'), there = r.skipped.filter(s => s.why === 'there');
-      const failed = r.skipped.filter(s => s.why !== 'notjar' && s.why !== 'there');
-      const msg = [];
-      if (r.added) msg.push(t('{0} 個の MOD を追加しました', r.added));
-      if (notJar.length) msg.push(t('MOD の jar ではないので入れませんでした: {0}', names(notJar)));
-      if (there.length) msg.push(t('もう MOD フォルダにあります: {0}', names(there)));
-      if (failed.length) msg.push(failed[0].name + ': ' + errText(failed[0].why));
-      if (msg.length) toast(msg.join(' / '), r.skipped.length > 0);
-    } catch (err) { toast(errText(err), true); }
+    try { modAddResult(await fz.mods.addDropped(list)); } catch (err) { toast(errText(err), true); }
   });
 })();
 $('modAuto').onchange = () => save({ autoUpdateMods: $('modAuto').checked });
@@ -818,11 +934,12 @@ $('shotReload').onclick = loadShots;
 // ---------------------------------------------------------------- settings
 async function loadSettings() {
   const s = await fz.settings.get();
-  const maxMem = Math.max(2048, Math.min(16384, Math.floor(info.totalMemMb * 0.75 / 256) * 256));
+  // the same limit the launcher uses for the game's -Xmx (main.js: memLimitMb / gameMemMb)
+  const maxMem = info.maxMemMb || Math.max(2048, Math.min(16384, Math.floor(info.totalMemMb * 0.75 / 256) * 256));
   $('mem').max = maxMem;
   $('mem').value = Math.min(s.memoryMb, maxMem);
-  $('memVal').textContent = (s.memoryMb / 1024).toFixed(2).replace(/\.?0+$/, '') + ' GB';
-  $('w').value = s.width; $('h').value = s.height; $('fs').checked = s.fullscreen;
+  memLabel();
+  $('w').value = winSize(s.width, 640, 7680, 1280); $('h').value = winSize(s.height, 360, 4320, 720); $('fs').checked = s.fullscreen;
   $('after').value = s.afterLaunch;
   $('jvm').value = s.jvmArgs;
   $('lang').value = s.lang || 'auto';
@@ -830,10 +947,14 @@ async function loadSettings() {
   showRecSettings(s);
 }
 const save = patch => fz.settings.set(patch);
-$('mem').oninput = () => { $('memVal').textContent = ($('mem').value / 1024).toFixed(2).replace(/\.?0+$/, '') + ' GB'; };
-$('mem').onchange = () => save({ memoryMb: +$('mem').value });
-$('w').onchange = () => save({ width: Math.max(640, +$('w').value || 1280) });
-$('h').onchange = () => save({ height: Math.max(360, +$('h').value || 720) });
+/** The slider's own value (already within 1 GB … 3/4 of the PC's memory): what the game really gets. */
+function memLabel() { $('memVal').textContent = (+$('mem').value / 1024).toFixed(2).replace(/\.?0+$/, '') + ' GB'; }
+/** A window size within what the fields allow (an empty or odd value: the default). */
+const winSize = (v, lo, hi, def) => { const n = Math.round(+v); return n > 0 ? Math.max(lo, Math.min(hi, n)) : def; };
+$('mem').oninput = memLabel;
+$('mem').onchange = () => { memLabel(); save({ memoryMb: +$('mem').value }); };
+$('w').onchange = () => { const v = winSize($('w').value, 640, 7680, 1280); $('w').value = v; save({ width: v }); };
+$('h').onchange = () => { const v = winSize($('h').value, 360, 4320, 720); $('h').value = v; save({ height: v }); };
 $('fs').onchange = () => save({ fullscreen: $('fs').checked });
 $('after').onchange = () => save({ afterLaunch: $('after').value });
 $('jvm').onchange = () => save({ jvmArgs: $('jvm').value.trim() });
@@ -842,6 +963,35 @@ $('dirReset').onclick = async () => { await save({ gameDir: '' }); info = await 
 $('dirOpen').onclick = () => fz.open.folder('game');
 $('lang').onchange = async () => { await save({ lang: $('lang').value }); location.reload(); };
 $('logsOpen').onclick = () => fz.open.folder('logs');
+$('logsView').onclick = () => fz.logs.view('game');
+
+// ---------------------------------------------------------------- Discord link (the bot's /fzclient-link code)
+$('dlJoin').onclick = () => fz.open.url('https://discord.gg/Py4BYRwbxt');
+$('dlCode').oninput = () => { $('dlCode').value = $('dlCode').value.replace(/\D/g, '').slice(0, 6); };
+$('dlCode').onkeydown = e => { if (e.key === 'Enter') $('dlLink').click(); };
+$('dlLink').onclick = async () => {
+  const code = $('dlCode').value.trim();
+  if (!/^\d{6}$/.test(code)) { toast(t('Discord で /fzclient-link を使って出た6桁のコードを入れてね'), true); return; }
+  $('dlLink').disabled = true;
+  try {
+    const r = await fz.discord.link(code);
+    if (r && r.ok) {
+      $('dlCode').value = '';
+      if (r.role === 'granted') toast(t('{0} を Discord と連携しました！Member ロールを付けました', r.name));
+      else if (r.role === 'not_member') toast(t('{0} を Discord と連携しました！サーバーに入ってから /fzclient-link をもう一度使うとロールが付きます', r.name));
+      else toast(t('{0} を Discord と連携しました！', r.name));
+    } else {
+      const err = (r && r.error) || '';
+      if (err === 'unknown code' || err === 'bad code') toast(t('コードが違うか、期限（10分）が切れています。Discord で /fzclient-link をやり直してね'), true);
+      else if (err === 'not verified' || err === 'join failed') toast(t('アカウントの確認に失敗しました。少ししてからもう一度試してね'), true);
+      else toast(t('連携できませんでした。少ししてからもう一度試してね'), true);
+    }
+  } catch (e) {
+    toast(errText(e), true);
+  } finally {
+    $('dlLink').disabled = false;
+  }
+};
 
 // ---------------------------------------------------------------- recording (prepared here, used in the game)
 let recBusy = false;
@@ -913,12 +1063,25 @@ $('recRemove').onclick = async () => {
     $('msaBtn').disabled = true;
     $('msaNote').textContent = t('Microsoft ログインは準備中です（Mojang の許可待ち）。今はオフラインで試せます。');
   }
+  // the page was reloaded (language change, Ctrl+R): the game / sign-in going on comes back as it was
+  try {
+    const g = await fz.game.status();
+    if (g.running) showPlaying();
+    else if (g.launching) { showLaunching(); if (g.progress) showProgress(g.progress); }
+    else if (g.failed) showFailed(g.failed, true);
+    else if (g.lastExit) showExit(g.lastExit);
+  } catch { /* fine */ }
+  // a sign-in waiting for its code: the dialog was open (closing it cancels the sign-in), so it opens again
+  try {
+    const p = await fz.accounts.msaPending();
+    if (p && info.msa) { showMsaCode(p); $('acctModal').classList.add('on'); }
+  } catch { /* fine */ }
   await loadAccounts();
   await loadSettings();
-  // first start without OptiFine: offer it once
+  // no OptiFine: offer it (again a few days after "あとで"; × and "もう聞かない" end it)
   try {
     const of = await fz.optifine.status();
-    if (!of.installed && !st.ofAsked) $('ofModal').classList.add('on');
+    if (!of.installed && !st.ofAsked && !(Number(st.ofAskAfter) > Date.now())) $('ofModal').classList.add('on');
   } catch { /* fine */ }
 })();
 
@@ -985,10 +1148,13 @@ $('ofRevert').onclick = async () => {
   try { await fz.optifine.revert(); toast(t('OptiFine の設定を元に戻しました')); } catch (e) { toast(errText(e), true); }
   loadOptiFine();
 };
-const ofAsked = () => { $('ofModal').classList.remove('on'); fz.settings.set({ ofAsked: true }); };
-$('ofLater').onclick = ofAsked;
-$('ofNever').onclick = ofAsked;
-$('ofModalInstall').onclick = () => { ofAsked(); if (!ofWaiting) startOptiFine(); };
+// the first-start dialog: "あとで" asks again in 3 days, × / "もう聞かない" / installing never again
+const OF_LATER_DAYS = 3;
+const ofDone = patch => { $('ofModal').classList.remove('on'); fz.settings.set(patch); };
+$('ofClose').onclick = () => ofDone({ ofAsked: true });
+$('ofNever').onclick = () => ofDone({ ofAsked: true });
+$('ofLater').onclick = () => ofDone({ ofAskAfter: Date.now() + OF_LATER_DAYS * 86400000 });
+$('ofModalInstall').onclick = () => { ofDone({ ofAsked: true }); if (!ofWaiting) startOptiFine(); };
 
 // ---------------------------------------------------------------- automatic updates
 (function updates() {
@@ -1087,6 +1253,7 @@ async function skinShow() {
   const msa = skinCur && !skinCur.error;
   const isNow = sel && sel.kind === 'now';
   $('skinApply').disabled = !msa || !sel || isNow || skinBusy;
+  $('skinReset').disabled = !msa || skinBusy;
   $('skinApply').textContent = isNow ? t('いま使っているスキンです') : t('このスキンにする');
   $('skinSave').hidden = !isNow || !sel.image;
   $('skinNote').textContent = skinCur && skinCur.error ? skinCur.error
@@ -1225,6 +1392,50 @@ $('skinApply').onclick = async () => {
     toast(errText(e), true);
     skinShow();
   }
+};
+
+/** "デフォルトに戻す": the account goes back to a standard skin (Steve / Alex...). The second click does it. */
+let skinResetTimer = null;
+$('skinReset').onclick = async () => {
+  const b = $('skinReset');
+  if (skinBusy) return;
+  if (!b.classList.contains('sure')) {
+    b.classList.add('sure', 'danger');
+    b.textContent = t('もう一度押すと戻します');
+    // back to normal after 3 s, whatever happens meanwhile (another skin being applied must not leave it armed)
+    clearTimeout(skinResetTimer);
+    skinResetTimer = setTimeout(() => {
+      if (b.classList.contains('sure')) { b.classList.remove('sure', 'danger'); b.textContent = t('デフォルトに戻す'); }
+    }, 3000);
+    return;
+  }
+  clearTimeout(skinResetTimer);
+  b.classList.remove('sure', 'danger');
+  b.textContent = t('変更中…');
+  skinBusy = true;
+  skinShow();
+  try {
+    skinCur = await fz.skins.reset();
+    toast(t('スキンをデフォルトに戻しました（ゲームには次に入ったときから反映されます）'));
+    const me = current();
+    homeSkin(me, true);
+    // the faces at once from the standard skin the account has now
+    if (me && skinCur && skinCur.skin && skinCur.skin.image) {
+      const url = await cutFace(skinCur.skin.image);
+      if (url) {
+        faces.set(me.uuid, url);
+        for (const im of [$('acctFace'), $('homeFace'), ...document.querySelectorAll('.acc-face')]) if (im.dataset.uuid === me.uuid) im.src = url;
+      }
+    }
+    skinBusy = false;
+    skinSel = null;
+    await loadSkins();
+  } catch (e) {
+    skinBusy = false;
+    toast(errText(e), true);
+    skinShow();
+  }
+  b.textContent = t('デフォルトに戻す');
 };
 
 $('skinSave').onclick = async () => {

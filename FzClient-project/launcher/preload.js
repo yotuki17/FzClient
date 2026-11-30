@@ -19,6 +19,12 @@ contextBridge.exposeInMainWorld('fz', {
     url: url => ipcRenderer.invoke('open:url', url),
   },
   pickFolder: () => ipcRenderer.invoke('pick:folder'),
+  /** Short text to the clipboard (the sign-in code). */
+  copyText: text => ipcRenderer.invoke('clip:write', text),
+  /** The log window: 'game' (the game's output), 'latest' (latest.log) or 'crash' (the newest crash report). */
+  logs: {
+    view: source => ipcRenderer.invoke('logwin:open', source),
+  },
   mods: {
     toggle: file => ipcRenderer.invoke('mods:toggle', file),
     add: () => ipcRenderer.invoke('mods:add'),
@@ -86,7 +92,11 @@ contextBridge.exposeInMainWorld('fz', {
     offline: name => ipcRenderer.invoke('accounts:offline', name),
     msaStart: () => ipcRenderer.invoke('accounts:msaStart'),
     msaCancel: () => ipcRenderer.invoke('accounts:msaCancel'),
+    msaPending: () => ipcRenderer.invoke('accounts:msaPending'),
     onMsaDone: cb => ipcRenderer.on('accounts:msaDone', (e, d) => cb(d)),
+  },
+  discord: {
+    link: code => ipcRenderer.invoke('discord:link', code),
   },
   update: {
     status: () => ipcRenderer.invoke('update:status'),
@@ -97,6 +107,8 @@ contextBridge.exposeInMainWorld('fz', {
   game: {
     launch: () => ipcRenderer.invoke('game:launch'),
     kill: () => ipcRenderer.invoke('game:kill'),
+    /** { running, launching, progress, lastExit }: for a page that was reloaded. */
+    status: () => ipcRenderer.invoke('game:status'),
     onProgress: cb => ipcRenderer.on('game:progress', (e, d) => cb(d)),
     onState: cb => ipcRenderer.on('game:state', (e, d) => cb(d)),
   },

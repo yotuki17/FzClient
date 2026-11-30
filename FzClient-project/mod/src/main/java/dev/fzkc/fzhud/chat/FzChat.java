@@ -66,6 +66,7 @@ public class FzChat extends GuiNewChat {
             chat.sentList().addAll(old.getSentMessages());
             chat.all().addAll((List<ChatLine>) F_CHAT.get(old));
             chat.drawn().addAll((List<ChatLine>) F_DRAWN.get(old));
+            chat.keyWrap = MathHelper.floor_float(old.getChatWidth() / old.getChatScale());   // how the copied lines are wrapped
             Field f = field(GuiIngame.class, "persistantChatGUI", "field_73840_e");
             f.set(mc.ingameGUI, chat);
         } catch (Throwable t) {
@@ -145,6 +146,31 @@ public class FzChat extends GuiNewChat {
 
     private static int pad() { return heads() ? 10 : 0; }
 
+    /** Chat size from the Chat module instead of the vanilla Chat Settings. */
+    private static boolean sized() { return Modules.chat.enabled && Modules.chatSize.get(); }
+
+    /** On-screen height of the open chat box, for things drawn just above it. */
+    public static float openHeight() {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.ingameGUI != null && mc.ingameGUI.getChatGUI() instanceof FzChat && sized()) {
+            return Modules.chatHeightOpen.get() * Modules.chatScale.get() / 100f;
+        }
+        return calculateChatboxHeight(mc.gameSettings.chatHeightFocused) * mc.gameSettings.chatScale;
+    }
+
+    /** Wrap width (chat pixels) the drawn lines were made with. */
+    private int keyWrap = -1;
+
+    /** Re-wraps the messages when the wrap width changed (chat heads, chat size). */
+    private void checkWrap() {
+        int w = MathHelper.floor_float(getChatWidth() / getChatScale());
+        if (keyWrap != -1 && w != keyWrap) {
+            keyWrap = w;
+            refreshChat();
+        }
+        keyWrap = w;
+    }
+
     // ------------------------------------------------------------------ which message each line belongs to
 
     private static final class Msg {
@@ -176,7 +202,7 @@ public class FzChat extends GuiNewChat {
     private List<ChatLine> visible = new ArrayList<ChatLine>();
     private Object keyTop, keyAllTop;
     private int keySize = -1, keyAllSize = -1, keyTab = -1;
-    private boolean keyHeads, mapped;
+    private boolean mapped;
 
     private static final Pattern SENDER = Pattern.compile(
             "^(?:(?:Party|P|Guild|G|Officer|O|Co-op|CO) > |From |To )?(?:\\[[^\\]]{1,24}\\] )*([A-Za-z0-9_]{2,16})(?: \\[[^\\]]{1,10}\\])?: ");
@@ -204,11 +230,6 @@ public class FzChat extends GuiNewChat {
 
     /** Rebuilds the line -> message map and the visible list when the chat or the tab changed. */
     private void sync() {
-        boolean h = heads();
-        if (h != keyHeads) {
-            keyHeads = h;
-            refreshChat();   // the wrap width changes with the heads
-        }
         List<ChatLine> drawn = drawn(), all = all();
         Object top = drawn.isEmpty() ? null : drawn.get(0), allTop = all.isEmpty() ? null : all.get(0);
         boolean changed = top != keyTop || drawn.size() != keySize || allTop != keyAllTop || all.size() != keyAllSize;
@@ -298,8 +319,19 @@ public class FzChat extends GuiNewChat {
     // ------------------------------------------------------------------ vanilla overrides
 
     @Override
+    public float getChatScale() {
+        return sized() ? Modules.chatScale.get() / 100f : super.getChatScale();
+    }
+
+    @Override
+    public int getChatHeight() {
+        if (!sized()) return super.getChatHeight();
+        return Math.round(getChatOpen() ? Modules.chatHeightOpen.get() : Modules.chatHeightClosed.get());
+    }
+
+    @Override
     public int getChatWidth() {
-        int w = super.getChatWidth();
+        int w = sized() ? Math.round(Modules.chatWidth.get()) : super.getChatWidth();
         return heads() ? w - Math.round(10 * getChatScale()) : w;   // room for the head in front of each line
     }
 
@@ -310,6 +342,7 @@ public class FzChat extends GuiNewChat {
 
     @Override
     public void drawChat(int updateCounter) {
+        checkWrap();
         if (!custom()) {
             super.drawChat(updateCounter);
             return;

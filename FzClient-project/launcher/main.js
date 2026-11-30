@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, globalShortcut, Notification, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, globalShortcut, Notification, Menu, clipboard } = require('electron');
 /** A Mac: the game, the window and the menus work a little differently; recording and the PC optimisation are Windows only. */
 const MAC = process.platform === 'darwin';
 const path = require('path');
@@ -39,13 +39,18 @@ const recorder = require('./src/core/recorder');
 const { Link } = require('./src/core/link');
 const { Capture } = require('./src/core/capture');
 const cleanup = require('./src/core/cleanup');
+const discordLink = require('./src/core/discordlink');
+const logview = require('./src/core/logview');
 
 shots.registerScheme();   // fzshot: pictures for the screenshot page (must happen before "ready")
 const modsDir = () => path.join(dirs().gameDir, 'mods');
 
 let win;
 let running = null;      // the Minecraft process while it runs
-let loginCancelled = false;
+let loginId = 0;         // the Microsoft sign-in in progress (see accounts:msaStart)
+let msaPending = null;   // its code while it waits: { code, url }
+let launching = false;   // between pressing Play and the game's process being there
+let launchStage = null;  // the last progress sent while launching (a reloaded page shows it again)
 
 function ticketFile() { return path.join(app.getPath('userData'), 'launch.ticket'); }
 
@@ -250,11 +255,29 @@ ipcMain.handle('settings:set', (e, patch) => {
     pushOverlay();
     updateBadge();
   }
+  // the log window follows the launcher's theme and language
+  if (patch && 'launcherTheme' in patch) sendLog('logwin:theme', String(patch.launcherTheme || 'dark'));
+  if (patch && 'lang' in patch && logWin && !logWin.isDestroyed()) logWin.webContents.reload();
   return r;
 });
+/** The most memory the settings slider offers: 3/4 of the PC's memory in 256 MB steps (2–16 GB). */
+function memLimitMb() {
+  const total = Math.floor(require('os').totalmem() / 1048576);
+  return Math.max(2048, Math.min(16384, Math.floor(total * 0.75 / 256) * 256));
+}
+/** The memory the game gets: the saved value as the slider shows it (1 GB up to the limit, in 256 MB steps). */
+function gameMemMb(saved) {
+  const v = Math.round(((Number(saved) || 3072) - 1024) / 256) * 256 + 1024;
+  return Math.max(1024, Math.min(memLimitMb(), v));
+}
+/** The game window's width / height within what the settings fields allow (an odd saved value: the default). */
+function winDim(v, lo, hi, def) {
+  const n = Math.round(Number(v));
+  return n > 0 ? Math.max(lo, Math.min(hi, n)) : def;
+}
 ipcMain.handle('info', () => ({
   version: app.getVersion(), locale: app.getLocale(), mc: MC_VERSION, dirs: dirs(), msa: auth.msaAvailable(), platform: process.platform,
-  totalMemMb: Math.floor(require('os').totalmem() / 1048576),
+  totalMemMb: Math.floor(require('os').totalmem() / 1048576), maxMemMb: memLimitMb(),
 }));
 ipcMain.handle('open:folder', (e, which) => {
   const d = dirs();
@@ -282,31 +305,75 @@ ipcMain.handle('update:install', () => {
 });
 
 // ---------------------------------------------------------------- mods (enable / disable by renaming)
+// Every change to mods/ waits until Minecraft is closed: the game has the jars open (Windows will not rename or
+// delete them), and a mod that changes under a running game only takes effect on the next start anyway.
+const MODS_LOCKED = 'Minecraft を閉じてから変更してください';
+/** Also not while the game is being prepared: the automatic MOD update and the game itself read mods/ then. */
+function checkModsFree() {
+  if (running) throw new Error(MODS_LOCKED);
+  if (launching) throw new Error('Minecraft の起動が終わるまで待ってください');
+}
 ipcMain.handle('mods:toggle', (e, file) => {
+  checkModsFree();
   const dir = path.join(dirs().gameDir, 'mods');
   if (!plainFile(file)) throw new Error('bad file');
   const from = path.join(dir, file);
   const to = /\.disabled$/i.test(file) ? from.replace(/\.disabled$/i, '') : from + '.disabled';
   fs.renameSync(from, to);
 });
+/** "ファイルから追加": the picked jars go through the same checks as dropped ones (addModFiles). */
 ipcMain.handle('mods:add', async () => {
+  checkModsFree();
   const { dialog } = require('electron');
   const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], filters: [{ name: 'MOD (.jar)', extensions: ['jar'] }] });
-  if (r.canceled) return 0;
-  const dir = path.join(dirs().gameDir, 'mods');
-  fs.mkdirSync(dir, { recursive: true });
-  for (const f of r.filePaths) fs.copyFileSync(f, path.join(dir, path.basename(f)));
-  return r.filePaths.length;
+  if (r.canceled) return { added: 0, skipped: [] };
+  return addModFiles(r.filePaths);
 });
 
+const sameFile = (a, b) => {
+  try {
+    const sa = fs.statSync(a), sb = fs.statSync(b);
+    if (sa.size !== sb.size) return false;
+    const hash = f => require('crypto').createHash('sha1').update(fs.readFileSync(f)).digest('hex');
+    return hash(a) === hash(b);
+  } catch { return false; }
+};
+
+/** "name (2).jar", "name (3).jar"...: the first name that is free in mods/ (also as .disabled). */
+function freeModName(dir, name) {
+  const base = name.replace(/\.jar$/i, '');
+  for (let i = 2; i < 100; i++) {
+    const n = `${base} (${i}).jar`;
+    if (!fs.existsSync(path.join(dir, n)) && !fs.existsSync(path.join(dir, n + '.disabled'))) return n;
+  }
+  return `${base} (${Date.now()}).jar`;
+}
+
 /**
- * .jar files dropped on the MOD page. Only real jar files (a zip) are copied; OptiFine goes the OptiFine way
- * (an older OptiFine is moved out, two of them crash the game). Resolves with { added, skipped: [{ name, why }] }:
- * why is 'notjar', 'there' (already in mods/) or the error text.
+ * A jar with the same name is in mods/ already (perhaps turned OFF) and is a different file: replace it, add the new
+ * one under another name, or skip it. Resolves with 'replace', 'rename' or 'skip'.
  */
-ipcMain.handle('mods:addPaths', async (e, paths) => {
-  if (!Array.isArray(paths)) throw new Error('bad list');
-  if (running) throw new Error('Minecraft を閉じてから変更してください');
+async function askModConflict(name) {
+  const { dialog } = require('electron');
+  const en = uiLang() === 'en';
+  const r = await dialog.showMessageBox(win, {
+    type: 'question', noLink: true, defaultId: 0, cancelId: 2, title: 'FzClient Launcher',
+    message: en ? `${name} is already in the mods folder` : `${name} はもう MOD フォルダにあります`,
+    detail: en ? 'Replace it with the new file? The old one goes to the Recycle Bin.'
+      : '新しいファイルで置き換えますか？古いほうはごみ箱に移します。',
+    buttons: en ? ['Replace', 'Add with another name', 'Skip'] : ['置き換える', '別の名前で追加', 'やめる'],
+  });
+  return ['replace', 'rename', 'skip'][r.response] || 'skip';
+}
+
+/**
+ * .jar files for mods/ (dropped on the MOD page or picked with "ファイルから追加"). Only real jar files (a zip) are
+ * copied; OptiFine goes the OptiFine way (an older OptiFine is moved out, two of them crash the game); a file with
+ * the same name as one in mods/ is never overwritten without asking. Resolves with { added, skipped: [{ name, why }] }:
+ * why is 'notjar', 'there' (already in mods/), 'skip' (the user said no) or the error text.
+ */
+async function addModFiles(paths) {
+  checkModsFree();
   const dir = modsDir();
   fs.mkdirSync(dir, { recursive: true });
   let added = 0;
@@ -324,15 +391,31 @@ ipcMain.handle('mods:addPaths', async (e, paths) => {
       try { fs.readSync(fd, head, 0, 2, 0); } finally { fs.closeSync(fd); }
       if (head.toString('latin1') !== 'PK') { skipped.push({ name, why: 'notjar' }); continue; }
       if (path.resolve(path.dirname(p)).toLowerCase() === path.resolve(dir).toLowerCase()) { skipped.push({ name, why: 'there' }); continue; }   // already in mods/
-      if (/optifine/i.test(name)) await optifine.addJar(p, dir);
-      else fs.copyFileSync(p, path.join(dir, name));
+      // the same name in mods/ (ON or OFF): the very same file is just "already there"
+      const have = [name, name + '.disabled'].map(n => path.join(dir, n)).filter(f => fs.existsSync(f));
+      if (have.some(f => sameFile(p, f))) { skipped.push({ name, why: 'there' }); continue; }
+      if (/optifine/i.test(name)) { await optifine.addJar(p, dir); added++; continue; }   // replaces the OptiFine there
+      let to = name;
+      if (have.length) {
+        const how = await askModConflict(name);
+        if (how === 'skip') { skipped.push({ name, why: 'skip' }); continue; }
+        if (how === 'rename') to = freeModName(dir, name);
+        else for (const f of have) await shell.trashItem(f);   // Recycle Bin: can be restored
+      }
+      fs.copyFileSync(p, path.join(dir, to));
       added++;
     } catch (err) {
-      log('[mods] drop ' + name + ': ' + err.message);
+      log('[mods] add ' + name + ': ' + err.message);
       skipped.push({ name, why: err.message });
     }
   }
   return { added, skipped };
+}
+
+/** .jar files dropped on the MOD page (see addModFiles). */
+ipcMain.handle('mods:addPaths', async (e, paths) => {
+  if (!Array.isArray(paths)) throw new Error('bad list');
+  return addModFiles(paths);
 });
 
 // ---------------------------------------------------------------- Modrinth
@@ -390,6 +473,7 @@ ipcMain.handle('mods:pin', async (e, file, on) => {
 ipcMain.handle('mods:search', (e, query, offset, src) => source(src).search(String(query || '').slice(0, 100), offset));
 ipcMain.handle('mods:installedProjects', (e, src) => source(src).installedProjects(modsDir()));
 ipcMain.handle('mods:install', (e, projectId, src) => {
+  checkModsFree();
   const ok = src === 'curseforge' ? /^\d{1,10}$/ : /^[A-Za-z0-9]{6,12}$/;
   if (!ok.test(String(projectId))) throw new Error('bad project');
   return source(src).install(String(projectId), modsDir());
@@ -409,10 +493,12 @@ async function updateMods(files) {
 }
 ipcMain.handle('mods:update', (e, files) => {
   if (running) throw new Error('Minecraft を閉じてから更新してください');
+  if (launching) throw new Error('Minecraft の起動が終わるまで待ってください');
   const list = Array.isArray(files) ? files.filter(plainFile) : null;
   return updateMods(list);
 });
 ipcMain.handle('mods:remove', async (e, file) => {
+  checkModsFree();
   if (!plainFile(file) || /^fzclient/i.test(file)) throw new Error('bad file');
   await shell.trashItem(path.join(modsDir(), file));   // Recycle Bin: can be restored
 });
@@ -430,6 +516,7 @@ ipcMain.handle('optifine:install', () => {
 });
 ipcMain.handle('optifine:cancel', () => optifine.cancelInstall());
 ipcMain.handle('optifine:addFile', async () => {
+  checkModsFree();
   const { dialog } = require('electron');
   const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'OptiFine (.jar)', extensions: ['jar'] }] });
   if (r.canceled) return null;
@@ -716,18 +803,39 @@ ipcMain.handle('accounts:offline', (e, name) => {
   return publicAccount(acc);
 });
 ipcMain.handle('accounts:msaStart', async () => {
-  loginCancelled = false;
+  // every sign-in has its own number: closing the dialog cancels it, and an older one that is still waiting for its
+  // next poll can never come back to life when the next sign-in starts
+  const id = ++loginId;
+  msaPending = null;
   const dc = await auth.startDeviceCode();
+  if (id !== loginId) throw new Error('キャンセルしました');   // the dialog was closed meanwhile
+  // the code goes to the clipboard right away: the page that opens only has to have it pasted
+  let copied = false;
+  try { clipboard.writeText(String(dc.user_code)); copied = true; } catch { /* no clipboard */ }
+  msaPending = { code: dc.user_code, url: dc.verification_uri };
   shell.openExternal(dc.verification_uri);
   // finish in the background and tell the page when done
-  auth.pollDeviceCode(dc, () => loginCancelled).then(acc => {
+  auth.pollDeviceCode(dc, () => id !== loginId).then(acc => {
+    if (id === loginId) msaPending = null;
     accounts.upsert(acc);
     settings.set({ selected: acc.uuid });
     send('accounts:msaDone', { ok: true, account: publicAccount(acc) });
-  }).catch(err => send('accounts:msaDone', { ok: false, error: err.message }));
-  return { code: dc.user_code, url: dc.verification_uri };
+  }).catch(err => {
+    if (id !== loginId) return;   // cancelled (the dialog was closed) or replaced by a newer sign-in: nothing to say
+    msaPending = null;
+    send('accounts:msaDone', { ok: false, error: err.message });
+  });
+  return { code: dc.user_code, url: dc.verification_uri, copied };
 });
-ipcMain.handle('accounts:msaCancel', () => { loginCancelled = true; });
+ipcMain.handle('accounts:msaCancel', () => { loginId++; msaPending = null; });
+/** A sign-in that waits for its code (the page was reloaded meanwhile): { code, url } or null. */
+ipcMain.handle('accounts:msaPending', () => msaPending);
+/** The "コピー" button next to the sign-in code. Only the launcher's own page, only short text. */
+ipcMain.handle('clip:write', (e, text) => {
+  if (!win || e.sender !== win.webContents || typeof text !== 'string' || text.length > 200) return false;
+  clipboard.writeText(text);
+  return true;
+});
 
 // ---------------------------------------------------------------- skins
 /** The selected Microsoft account with a fresh Minecraft token (skins can only be changed for those). */
@@ -774,6 +882,12 @@ ipcMain.handle('skins:reset', async () => {
 ipcMain.handle('skins:of', (e, uuid) => skins.skinOf(uuid));
 ipcMain.handle('skins:cape', async (e, id) => skins.cape((await msaAccount()).accessToken, id || null));
 
+// ---------------------------------------------------------------- Discord link (same as /fzlink in the game)
+ipcMain.handle('discord:link', async (e, code) => {
+  const acc = await msaAccount();
+  return { ...(await discordLink.link(acc, code)), name: acc.name };
+});
+
 // ---------------------------------------------------------------- PC optimisation
 function optJava() {
   optimize.setJavaPath(new Game(dirs(), log).javaExe());
@@ -803,15 +917,208 @@ ipcMain.handle('opt:measure', (e, seconds) => {
   return optimize.measure(Math.max(5, Math.min(60, seconds | 0 || 20)));
 });
 
+// ---------------------------------------------------------------- log window ("ログを見る")
+// A window of its own (renderer/logs) with the game's output as it comes, the last run's output, latest.log and the
+// newest crash report. Lines are masked in logview.js before they get here, and sent in batches every 150 ms.
+const gameOut = new logview.GameOutput();
+let logWin = null, logReady = false, logWant = 'game', logTimer = null;
+let logShown = 'game';   // the source the window shows now (kept when it reloads for another language)
+let lastExit = null;   // { code, crash, stopped, hint } of the game that ended last (this launcher session)
+let lastFail = null;   // why the last press of Play failed before the game started (cleared by the next one)
+const LOG_SOURCES = ['game', 'latest', 'crash'];
+/** each theme's background (style.css --bg), so the window does not flash dark in the white theme */
+const THEME_BG = { dark: '#0b1416', white: '#eef2f6', casual: '#1e1830', neon: '#04070a', sakura: '#2a1620', ocean: '#071823', midnight: '#0b0918' };
+const gameOutputFile = () => path.join(app.getPath('userData'), 'game-output.log');
+
+function sendLog(channel, data) {
+  if (logWin && !logWin.isDestroyed() && logReady) logWin.webContents.send(channel, data);
+}
+
+function flushLog() {
+  const batch = gameOut.take();
+  if (batch) sendLog('logwin:lines', batch);
+}
+
+function openLogWindow(source) {
+  const want = LOG_SOURCES.includes(source) ? source : 'game';
+  if (logWin && !logWin.isDestroyed()) {
+    if (logWin.isMinimized()) logWin.restore();
+    logWin.show();
+    logWin.focus();
+    if (logReady) sendLog('logwin:show', want); else logWant = want;
+    return;
+  }
+  const theme = settings.get().launcherTheme || 'dark';
+  logWant = want;
+  logReady = false;
+  logWin = new BrowserWindow({
+    width: 960, height: 660, minWidth: 620, minHeight: 380,
+    // the same title bar as the launcher: the Mac's own buttons top left, Windows' drawn in the page
+    ...(MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 13 } } : { frame: false }),
+    backgroundColor: THEME_BG[theme] || THEME_BG.dark, show: false, title: uiLang() === 'en' ? 'FzClient Logs' : 'FzClient ログ',
+    icon: path.join(__dirname, 'renderer', 'assets', 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'src', 'logs', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  logWin.setMenuBarVisibility(false);
+  logWin.loadFile(path.join(__dirname, 'renderer', 'logs', 'logs.html'));
+  logWin.once('ready-to-show', () => { if (logWin && !logWin.isDestroyed()) logWin.show(); });
+  // a reload (language changed): it comes back on the same tab
+  logWin.webContents.on('did-start-loading', () => { if (logReady) logWant = logShown; logReady = false; });
+  logWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  logWin.webContents.on('will-navigate', e => e.preventDefault());
+  logWin.on('closed', () => {
+    logWin = null;
+    logReady = false;
+    gameOut.collect = false;
+    gameOut.take();
+    if (logTimer) { clearInterval(logTimer); logTimer = null; }
+  });
+  gameOut.collect = true;
+  if (!logTimer) logTimer = setInterval(flushLog, 150);
+}
+
+const fromLog = e => !!(logWin && !logWin.isDestroyed() && e.sender === logWin.webContents);
+
+ipcMain.handle('logwin:open', (e, source) => openLogWindow(String(source || '')));
+ipcMain.on('logwin:win', (e, action) => {
+  if (!fromLog(e)) return;
+  if (action === 'min') logWin.minimize();
+  else if (action === 'max') { if (logWin.isMaximized()) logWin.unmaximize(); else logWin.maximize(); }
+  else if (action === 'close') logWin.close();
+});
+ipcMain.handle('logwin:init', e => {
+  if (!fromLog(e)) throw new Error('not the log window');
+  logReady = true;
+  const want = logWant;
+  logWant = 'game';
+  return { lang: uiLang(), theme: settings.get().launcherTheme || 'dark', want, running: !!running, lastExit };
+});
+/** One source as { source, lines, run, total, running, file, mtime, cut, missing } (only masked text). */
+ipcMain.handle('logwin:load', async (e, source) => {
+  if (!fromLog(e)) throw new Error('not the log window');
+  if (LOG_SOURCES.includes(source)) logShown = source;
+  const gameDir = dirs().gameDir;
+  const fromFile = async (file, name) => {
+    try {
+      const r = await logview.readTail(file, gameOut.secrets);   // the last start's exact secrets too
+      return { source, lines: r.lines, cut: r.cut, mtime: r.mtime, file: name, run: -1, total: r.lines.length, running: !!running };
+    } catch {
+      return { source, lines: [], missing: true, file: name, run: -1, total: 0, running: !!running };
+    }
+  };
+  if (source === 'latest') return fromFile(path.join(gameDir, 'logs', 'latest.log'), 'latest.log');
+  if (source === 'crash') {
+    const c = logview.newestCrash(gameDir);
+    return c ? fromFile(c.file, c.name) : { source, lines: [], missing: true, file: '', run: -1, total: 0, running: !!running };
+  }
+  // the game's output: this session's (live while it runs), else the last run's file
+  if (gameOut.run > 0) return { source: 'game', file: '', ...gameOut.snapshot() };
+  const r = await fromFile(gameOutputFile(), 'game-output.log');
+  return { ...r, source: 'game', run: 0, last: true };
+});
+ipcMain.handle('logwin:copy', (e, text) => {
+  if (!fromLog(e) || typeof text !== 'string') return false;
+  clipboard.writeText(text.slice(0, 64 * 1024 * 1024));
+  return true;
+});
+ipcMain.handle('logwin:folder', (e, source) => {
+  if (!fromLog(e)) return;
+  const gameDir = dirs().gameDir;
+  const reveal = (file, dir) => {
+    if (file && fs.existsSync(file)) shell.showItemInFolder(file);
+    else shell.openPath(fs.existsSync(dir) ? dir : gameDir);
+  };
+  if (source === 'latest') reveal(path.join(gameDir, 'logs', 'latest.log'), path.join(gameDir, 'logs'));
+  else if (source === 'crash') { const c = logview.newestCrash(gameDir); reveal(c && c.file, path.join(gameDir, 'crash-reports')); }
+  else reveal(gameOutputFile(), app.getPath('userData'));
+});
+
 // ---------------------------------------------------------------- play
+/**
+ * A download or the connection failing while the game is prepared ("HTTP 404: https://...", "net::ERR_..."): the
+ * home screen says so in plain words. The exact error stays in launcher.log and the log window.
+ */
+function friendlyLaunchError(e, stage) {
+  const msg = String((e && e.message) || e || '');
+  if (!/^HTTP \d{3}\b|net::ERR_|checksum mismatch|download failed|fetch failed|getaddrinfo|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|socket hang up/i.test(msg)) return e;
+  return new Error(stage === 'ログイン中' ? 'ログインできませんでした。インターネット接続を確認してね'
+    : 'ダウンロードに失敗しました。インターネット接続を確認してね');
+}
+
+/** game:progress, kept for a page that is reloaded while the game is being prepared. */
+function sendProgress(p) {
+  launchStage = p;
+  send('game:progress', p);
+}
+
 ipcMain.handle('game:launch', async () => {
+  if (launching) throw new Error('もう起動しています');
+  const run = gameOut.run;
+  launching = true;
+  launchStage = null;
+  lastFail = null;
   try {
     return await launchGame();
   } catch (e) {
     log('[error] ' + (e && e.stack || e));
-    throw e;
+    const shown = friendlyLaunchError(e, launchStage && launchStage.stage);
+    // it failed before the game was started (no account, sign-in, update check...): the home screen's "ログを見る"
+    // then shows why instead of the run before (not when a game is already running: its output stays)
+    if (!running && gameOut.run === run) {
+      gameOut.start([]);
+      gameOut.line('[launcher] could not start: ' + ((e && e.message) || e));
+      gameOut.end();
+      lastExit = null;
+      flushLog();
+      sendLog('logwin:state', { running: false });
+    }
+    // a page reloaded while this was going on is not waiting for this call: it hears it here
+    if (!running) {
+      lastFail = shown.message || String(shown);   // and one reloaded later still shows "起動できませんでした"
+      send('game:state', { running: false, failed: lastFail });
+    }
+    throw shown;
+  } finally {
+    launching = false;
+    launchStage = null;
   }
 });
+
+/** Running / being prepared / how the last game ended, for a page that was reloaded (language change, Ctrl+R). */
+ipcMain.handle('game:status', () => ({
+  running: !!running, launching: launching && !running, progress: launching && !running ? launchStage : null, lastExit,
+  failed: !running && !launching ? lastFail : null,
+}));
+
+/**
+ * A guess at why the game crashed, from its crash report (or its last output), only when it is quite clear.
+ * Returns the Japanese hint (the page translates it) or ''.
+ */
+function crashHint(text) {
+  if (!text) return '';
+  // what went wrong is at the top; the list of every mod and setting under it would match far too much
+  const head = text.split(/-- System Details --|A detailed walkthrough of the error/)[0];
+  // not the Java options (-XX:+HeapDumpOnOutOfMemoryError in the command line or an hs_err file is no sign of anything)
+  const body = text.replace(/-XX:\S+/g, '');
+  if (/OutOfMemoryError|GC overhead limit exceeded|insufficient memory for the Java Runtime|Out of Memory Error/i.test(body)) return 'メモリ不足かも。設定でメモリを増やすか、ほかのアプリを閉じてみてね';
+  if (/DuplicateModsFoundException|Duplicate Mods? Found/i.test(head)) return '同じ MOD が 2 つ入っているかも';
+  if (/MissingModsException/.test(head)) return '必要な MOD が足りないかも';
+  if (/UnsupportedClassVersionError|compiled by a more recent version/i.test(head)) return '1.8.9 用ではない MOD が入っているかも';
+  if (/\bat (?:net\.optifine\.|optifine\.|Config\.|Reflector(?:Method|Field|Class)?\.|CustomColors\.|shadersmod\.)/.test(head)) return 'OptiFine と合わない MOD があるかも';
+  if (/EXCEPTION_ACCESS_VIOLATION/.test(body) && /\b(?:atio6axx|atioglxx|nvoglv(?:32|64)|ig\d+icd(?:32|64)|igxelpicd(?:32|64))\b/i.test(body)) return 'グラフィックドライバーを更新すると直るかも';
+  return '';
+}
+
+function readStart(file, max) {
+  try {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const buf = Buffer.alloc(max);
+      const n = fs.readSync(fd, buf, 0, max, 0);
+      return buf.subarray(0, n).toString('utf8');
+    } finally { fs.closeSync(fd); }
+  } catch { return ''; }
+}
 
 async function launchGame() {
   if (running) throw new Error('もう起動しています');
@@ -819,14 +1126,14 @@ async function launchGame() {
   let acc = accounts.list().find(a => a.uuid === s.selected) || accounts.list()[0];
   if (!acc) throw new Error('先にアカウントを追加してください');
   if (acc.type === 'msa' && (!acc.expiresAt || acc.expiresAt < Date.now() + 60000)) {
-    send('game:progress', { stage: 'ログイン中', done: 0, total: 1 });
+    sendProgress({ stage: 'ログイン中', done: 0, total: 1 });
     acc = await auth.refresh(acc);
     accounts.upsert(acc);
   }
-  send('game:progress', { stage: 'FzClient の更新を確認中', done: 0, total: 1 });
+  sendProgress({ stage: 'FzClient の更新を確認中', done: 0, total: 1 });
   const mod = await updater.checkMod(bundledJar(), log, send);
   if (s.autoUpdateMods) {
-    send('game:progress', { stage: 'MOD を更新中', done: 0, total: 1 });
+    sendProgress({ stage: 'MOD を更新中', done: 0, total: 1 });
     try {
       const n = await updateMods(null);
       if (n) send('mods:autoUpdated', n);
@@ -834,7 +1141,9 @@ async function launchGame() {
       log('[mods] auto update skipped: ' + e.message);   // offline etc.: play with what is there
     }
   }
-  const game = new Game(dirs(), log);
+  // the launch command and the Java lines go to the log window too (masked there, see logview.js)
+  const game = new Game(dirs(), line => { log(line); if (/^\[(launch|java)\]/.test(line)) gameOut.line('[launcher] ' + line); });
+  const gameDir = dirs().gameDir;
   let lastSent = 0;
   const tools = MAC ? null : await recorder.forLaunch(log);   // ffmpeg + helper for recording, when they are prepared (Windows)
   // the link to FzClient in the game (overlay keys, numbers, switches)
@@ -844,10 +1153,16 @@ async function launchGame() {
   // the launch ticket: FzClient only runs when this launcher started the game (mod: boot/LaunchGuard.java)
   const ticket = writeTicket();
   const output = gameLog();
+  // the log window: a new run, with this start's secrets hidden wherever they show up
+  gameOut.start([ticket, linkProp ? linkProp.split(':').pop() : '', acc.accessToken]);
+  lastExit = null;
+  // when the game last printed on its error output: a crash without a report says why there, just before it ends
+  // (an error long before, then the game ended from the Task Manager, is no reason to open the log window)
+  let lastErrAt = 0;
   let child;
   try {
     child = await game.launch({
-      account: acc, memoryMb: s.memoryMb, width: s.width, height: s.height, fullscreen: s.fullscreen,
+      account: acc, memoryMb: gameMemMb(s.memoryMb), width: winDim(s.width, 640, 7680, 1280), height: winDim(s.height, 360, 4320, 720), fullscreen: s.fullscreen,
       jvmArgs: s.jvmArgs, bundledJar: mod.jar, launcherVersion: app.getVersion(),
       optimizeJvm: !!s.optimizeJvm, jvmExtras: [...(s.optimizeJvm ? optimize.jvmExtras() : []), ...(linkProp ? [linkProp] : []), ...(ticket ? ['-Dfzclient.ticket=' + ticket] : [])],
       highPriority: s.gamePriority === 'high',
@@ -856,11 +1171,15 @@ async function launchGame() {
         const now = Date.now();
         if (now - lastSent < 80 && done < total) return; // don't flood the page
         lastSent = now;
-        send('game:progress', { stage, done, total, bytesDone, bytesTotal });
+        sendProgress({ stage, done, total, bytesDone, bytesTotal });
       },
-      onLog: text => output.write(text),
+      onLog: (text, stream) => { output.write(text); gameOut.write(text, stream); if (stream === 'err' && text.trim()) lastErrAt = Date.now(); },
     });
   } catch (e) {
+    gameOut.line('[launcher] ' + ((e && e.message) || e));
+    gameOut.end();
+    flushLog();
+    sendLog('logwin:state', { running: false });   // the window saw a new run start: it is not running after all
     output.end();
     removeTicket();
     link.close();
@@ -869,13 +1188,50 @@ async function launchGame() {
   running = child;
   startPlay(child, link, tools);
   send('game:state', { running: true });
-  child.on('exit', code => {
+  sendLog('logwin:state', { running: true });
+  child.on('exit', (code, signal) => {
+    const stopped = !!child.fzStopped;   // "強制終了" / stop: not a crash
+    if (code == null && signal) code = signal;   // ended by a signal (a Mac: SIGSEGV, SIGABRT...): shown like a code
     running = null;
     removeTicket();
     endPlay();
     output.end();
     log('[exit] ' + code);
-    send('game:state', { running: false, code });
+    // a crash report written during this run: the home screen and the log window offer it
+    const c = logview.newestCrash(gameDir);
+    const crash = c && c.mtime >= gameOut.started - 2000 ? c.name : null;
+    // a guess at the cause for the home screen (from the report, else the game's last lines), only when it went wrong
+    const failed = !stopped && (!!crash || !!code);
+    // the game's own lines only (the launcher's [launch] line has the Java options in it)
+    const outHint = () => crashHint(gameOut.lines.slice(-300).filter(l => !l.startsWith('[launcher]')).join('\n'));
+    const hint = failed ? (crash ? crashHint(readStart(c.file, 1024 * 1024)) : outHint()) : '';
+    lastExit = { code, crash, stopped, hint, run: gameOut.run };
+    // the game's last lines can still be on their way: the log ends once its output closes (or a moment later)
+    let ended = false;
+    const run = gameOut.run;
+    const endLog = () => {
+      if (ended || gameOut.run !== run) return;   // already done, or the next game has started
+      ended = true;
+      gameOut.end();
+      gameOut.line('[launcher] the game ended (code ' + code + ')' + (crash ? ', crash report: ' + crash : ''));
+      flushLog();
+      sendLog('logwin:state', { running: false, code, crash });
+      // no report: the last lines (now all here) can still tell why; the home screen gets the hint then
+      if (failed && !crash && !hint && !running && !launching && lastExit && lastExit.run === run) {
+        const late = outHint();
+        if (late) {
+          lastExit.hint = late;
+          send('game:state', { running: false, code, crash: false, stopped, hint: late });
+        }
+      }
+      // it crashed: the log window opens by itself, once, on the crash report (else the game's output when it
+      // printed errors right before it ended with an error code). Not after "強制終了".
+      const errNear = lastErrAt > 0 && Date.now() - lastErrAt < 15000;
+      if (!stopped && !shuttingDown && (crash || (code && errNear))) openLogWindow(crash ? 'crash' : 'game');
+    };
+    child.once('close', endLog);
+    setTimeout(endLog, 1500);
+    send('game:state', { running: false, code, crash: !!crash, stopped, hint });
     if (win && !win.isDestroyed()) { win.show(); win.restore(); }
   });
   // hide the launcher once the game window is up (not when the game already quit, or the launcher would stay hidden)
@@ -886,4 +1242,10 @@ async function launchGame() {
   }, 4000);
   return true;
 }
-ipcMain.handle('game:kill', () => { if (running) { running.fzStopped = true; running.kill(); } });
+ipcMain.handle('game:kill', () => {
+  if (!running) return false;
+  running.fzStopped = true;
+  if (MAC) running.kill('SIGKILL');   // frozen: SIGTERM may never be handled
+  else running.kill();                // Windows: ends the process at once
+  return true;
+});

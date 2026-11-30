@@ -9,7 +9,6 @@ FzClient メニュー	FzClient Menu
 Minecraftのメモリ使用量	Minecraft memory usage
 ダッシュ・しゃがみを押しっぱなしにしなくてよくなる	No need to hold sprint / sneak
 ダッシュを切り替え式にする	Toggle sprint
-しゃがみを切り替え式にする（操作設定で「Toggle Sneak」のキーを決めると使える）	Toggle sneak (set the "Toggle Sneak" key in Controls first)
 暗い場所でも明るく見える	See clearly in the dark
 明るさ	Brightness
 着火したTNTの上に残り時間を表示	Shows the fuse time above lit TNT
@@ -194,7 +193,7 @@ Chat の「翻訳」がOFFです（右シフト → チャット → Chat）	Tra
 スクショをクリップボードにコピーしました 	Screenshot copied to clipboard 
 チャットをコピーしました	Chat message copied
 ドラッグ: 移動  右クリック: ON/OFF  ホイール: 大きさ  ホイールクリック: 設定	Drag: move  Right click: on/off  Scroll: size  Middle click: settings
-R: 位置をリセット   Esc: 戻る	R: reset position   Esc: back
+R を2回: 位置と大きさをリセット   矢印キー: 1px 動かす・Shift で 10px   Esc: 戻る	R twice: reset position and size   Arrow keys: move 1px (Shift: 10px)   Esc: back
 シングルプレイ	Singleplayer
 マルチプレイ	Multiplayer
 設定	Options
@@ -435,7 +434,7 @@ Hitbox	Hitbox
 表示する距離	Range
 三人称で自分も表示	Show yourself in 3rd person
 目の高さと向きの線	Eye height and look lines
-しゃがみ切替を切り替え式にする	Toggle sneak
+しゃがみを切り替え式にする・キーは 操作設定 → FzClient の Toggle Sneak で決める	Toggle sneak (set its key in Controls > FzClient > Toggle Sneak)
 Shift を押したままインベントリを閉じたらしゃがむ	Sneak if Shift is still held when you close the inventory
 hitregを良くする	Improve hitreg
 殴った相手の体力	Health of the player you hit
@@ -470,7 +469,6 @@ Webhook URL（人に見せない）	Webhook URL (keep it private)
 Hypixelの主なコマンドも候補に入れる	Include common Hypixel commands
 候補の最大数	Max suggestions
 履歴	History
-パーティチャットをDiscordへ	Send party chat to Discord
 自分の発言も送る	Send my own messages too
 VCの参加者を表示	Show who is in your voice chat
 Client Secret（人に見せない）	Client Secret (keep it private)
@@ -491,7 +489,6 @@ Windowsのマウス加速を通さず、マウスの生の動きで視点を動�
 ゲーム画面をぼかす	Blur the game screen
 ぼかしの強さ	Blur strength
 ガラスの明るさ	Brightness of glass
-ガンマ	Gamma
 壁越しにも表示	Show through walls
 手持ちに合わせる	Match the held item
 読み込み前	Before loading
@@ -1243,9 +1240,55 @@ Discordの応答	Discord answer
 使い方: Discord で FzClient bot の /fzclient-link を使い、出てきた6桁のコードを /fzlink 123456 のように入力	Usage: use /fzclient-link of the FzClient bot in Discord, then type the 6 digit code like /fzlink 123456
 Discord と連携しています…	Linking with Discord...
 Microsoft アカウントでログインしているときだけ連携できます	Linking only works when you are signed in with a Microsoft account
-Discord と連携しました！FzClient ロールを付けました	Linked with Discord! You got the FzClient role
+Discord と連携しました！Member ロールを付けました	Linked with Discord! You got the Member role
 Discord と連携しました！FzClient の Discord サーバーに入ってから /fzclient-link をもう一度使うとロールが付きます	Linked with Discord! Join the FzClient Discord server and use /fzclient-link again to get the role
 Discord と連携しました！	Linked with Discord!
 コードが違うか、期限（10分）が切れています。Discord で /fzclient-link をやり直してね	Wrong code, or it ran out (10 minutes). Use /fzclient-link in Discord again
 アカウントの確認に失敗しました。少ししてからもう一度試してね	Could not confirm your account. Try again in a bit
 連携できませんでした。少ししてからもう一度試してね	Could not link. Try again in a bit
+チャットの大きさをここで決める（OFF = 設定 → チャット設定 の値）	Set the chat size here (OFF = the values in Options > Chat Settings)
+高さ（開いている時）	Height (open)
+高さ（閉じている時）	Height (closed)
+Bed Wars：ダイヤ・エメラルドが次に出るまでの秒数とレベル	Bed Wars: seconds to the next diamond and emerald, and their tier
+ダイヤ	Diamonds
+ダイヤを表示	Show diamonds
+エメラルドを表示	Show emeralds
+今のレベル I・II・III を表示	Show the current tier (I, II, III)
+スコアボードから次のレベルまでの時間を表示	Show the time to the next tier (from the scoreboard)
+出る3秒前から光らせる	Flash right before a spawn (last 3 seconds)
+秒数の色	Seconds color
+Bed Wars：チャットから読んだチームのアップグレードと罠の順番	Bed Wars: your team's upgrades and trap queue (from the chat)
+チームのアップグレードを表示	Show team upgrades
+罠の順番を表示	Show the trap queue
+何も買っていない時は隠す	Hide while nothing is bought
+チームのアップグレード	Team upgrades
+まだなし	None yet
+罠 {0}/3	Traps ({0}/3)
+なし・基地が無防備	None (your base is open)
+もう一度 R を押すと、すべての位置と大きさをリセットします・ほかのキーでやめる	Press R again to reset every position and size (any other key cancels)
+位置と大きさをリセットしました	Positions and sizes were reset
+FzClient のメニューを開く	Open the FzClient menu
+HUD の位置と大きさを変える画面を開く	Open the HUD editor (position and size)
+このリストを出す	Show this list
+[名前] [bw|duels|tnttag|bowspleef|mm] [total|daily|weekly|monthly]	[name] [bw|duels|tnttag|bowspleef|mm] [total|daily|weekly|monthly]
+統計を見る。/fzstats・/fzs でも同じ	See player stats (/fzstats and /fzs work too)
+オーバーレイの統計・タグ・ping を読み込み直す	Reload the overlay (stats, tags, ping)
+同じゲームにもう一度入る・Hypixel	Join the same game again (Hypixel)
+[en|ja|ko|zh|...] メッセージ	[en|ja|ko|zh|...] message
+メッセージを翻訳して送る	Translate a message and send it
+<6桁のコード>	<6 digit code>
+Discord の FzClient bot と連携する	Link with the FzClient bot on Discord
+Party Relay を試す・Discord の Webhook	Test Party Relay (Discord webhook)
+最近使ったコマンド・chat なら送ったメッセージ	Recent commands (with chat: messages you sent)
+チャットのログのフォルダを開く	Open the chat log folder
+<nick> <パーティメンバー | reset>	<nick> <party member | reset>
+ニックの本名を自分で決める・消す	Set or clear who a nick really is
+<ブラウザのURL> | reset	<URL from the browser> | reset
+Discord VC の認証・Windows	Discord VC sign-in (Windows)
+FzClient のコマンド・クリックでチャット欄に入れる	FzClient commands (click one to put it in the chat box)
+日本語入力欄を開く	Open the Japanese input box
+コスメは Discord と連携した人だけ使えます。Discord で /fzclient-link → ゲームで /fzlink <コード> (またはランチャーの「設定 > Discord 連携」)	Cosmetics are only for players linked to Discord. In Discord: /fzclient-link → in the game: /fzlink <code> (or the launcher's Settings > Discord link)
+Discord 連携が必要です	Discord link needed
+Discord 連携を確認できていません	Could not check the Discord link yet
+今はプレビューだけです。自分にもほかの人にも表示されません	Only a preview for now: neither you nor others see them
+マント・オーラ・ヘイロー・ペット。Discord と連携すると使えます	Capes, auras, halos and pets. They work once you link Discord

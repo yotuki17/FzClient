@@ -521,7 +521,7 @@ class Game {
 
   /**
    * opts: { account: {name, uuid, accessToken, type}, memoryMb, width, height, fullscreen, jvmArgs, bundledJar,
-   *         onProgress(stage, done, total, bytesDone, bytesTotal), onLog(line) }
+   *         onProgress(stage, done, total, bytesDone, bytesTotal), onLog(text, stream) }
    * Resolves with the child process once Minecraft has started.
    */
   async launch(opts) {
@@ -645,9 +645,13 @@ class Game {
         }
       });
     }
+    // onLog(text, 'out' / 'err'); a decoder per stream, so a character split between two chunks stays whole
     const onLog = opts.onLog || (() => {});
-    child.stdout.on('data', d => { keep(d); onLog(d.toString()); });
-    child.stderr.on('data', d => { keep(d); onLog(d.toString()); });
+    const { StringDecoder } = require('string_decoder');
+    for (const k of ['out', 'err']) {
+      const dec = new StringDecoder('utf8');
+      child['std' + k].on('data', d => { keep(d); const s = dec.write(d); if (s) onLog(s, k); });
+    }
     return child;
   }
 }

@@ -70,8 +70,11 @@ public final class DiscordLink {
             body.addProperty("code", code);
             JsonObject r = FzUsers.post("/link", body);
             if (r != null && r.has("ok")) {
+                // cosmetics need the link: on at once, without a restart (the publish that follows checks it again).
+                // Linked for sure now, so an older answer still on its way ("not linked") is dropped.
+                dev.fzkc.fzhud.cosmetic.Cosmetics.answer(profile.getId(), true, System.currentTimeMillis());
                 String role = r.has("role") ? r.get("role").getAsString() : "";
-                if ("granted".equals(role)) say(EnumChatFormatting.GREEN, Lang.t("Discord と連携しました！FzClient ロールを付けました"));
+                if ("granted".equals(role)) say(EnumChatFormatting.GREEN, Lang.t("Discord と連携しました！Member ロールを付けました"));
                 else if ("not_member".equals(role)) say(EnumChatFormatting.GREEN, Lang.t("Discord と連携しました！FzClient の Discord サーバーに入ってから /fzclient-link をもう一度使うとロールが付きます"));
                 else say(EnumChatFormatting.GREEN, Lang.t("Discord と連携しました！"));
                 return;

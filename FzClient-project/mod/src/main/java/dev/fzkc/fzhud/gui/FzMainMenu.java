@@ -181,7 +181,8 @@ public class FzMainMenu extends FzScreen {
         float h = anim("skin").update(overSkin(mx, my) ? 1 : 0);
 
         // aura moves at game speed (20 steps a second)
-        dev.fzkc.fzhud.cosmetic.Equip mine = dev.fzkc.fzhud.cosmetic.Cosmetics.mine();
+        // what you really wear: nothing while not linked to Discord (cosmetics need the link)
+        dev.fzkc.fzhud.cosmetic.Equip mine = dev.fzkc.fzhud.cosmetic.Cosmetics.worn();
         long now = System.currentTimeMillis();
         if (skinStep == 0 || now - skinStep > 1000L) skinStep = now;
         while (now - skinStep >= 50L) {

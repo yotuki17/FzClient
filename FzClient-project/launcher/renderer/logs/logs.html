@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'">
+<title>FzClient ログ</title>
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="logs.css">
+</head>
+<body class="boot">
+<header class="lw-bar">
+  <div class="lw-brand"><img src="../assets/bird.png" alt=""><span>FzClient</span><small id="lwTitle">ログ</small></div>
+  <span class="lw-live" id="live"><i></i><span id="liveText">ゲーム実行中</span></span>
+  <div class="win">
+    <button class="wc" id="wMin" title="最小化"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+    <button class="wc" id="wMax" title="最大化"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1"/></svg></button>
+    <button class="wc close" id="wClose" title="閉じる"><svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>
+  </div>
+</header>
+
+<div class="lw-tools">
+  <div class="seg" id="src">
+    <button data-src="game" class="on">ゲームの出力</button>
+    <button data-src="latest">latest.log</button>
+    <button data-src="crash">クラッシュレポート</button>
+  </div>
+  <div class="lw-acts">
+    <button class="btn sm" id="copy" title="表示している行をすべてコピーします">すべてコピー</button>
+    <button class="btn sm" id="folder" title="このログがあるフォルダを開きます">フォルダを開く</button>
+    <button class="btn sm" id="clear" title="表示だけを消します（ファイルは消えません）">表示をクリア</button>
+  </div>
+</div>
+<div class="lw-tools second">
+  <div class="seg" id="lvl">
+    <button data-lvl="all" class="on">すべて</button>
+    <button data-lvl="warn" title="警告とエラーを表示します">警告<b id="nWarn"></b></button>
+    <button data-lvl="error" title="エラーだけを表示します">エラー<b id="nErr"></b></button>
+  </div>
+  <div class="lw-search">
+    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
+    <input type="text" id="q" placeholder="検索（Ctrl+F）" spellcheck="false" autocomplete="off">
+    <span class="hits" id="hits"></span>
+    <button class="ib" id="prev" title="前の一致（Shift+Enter）"><svg viewBox="0 0 12 12"><path d="M3 7.5 6 4.5l3 3"/></svg></button>
+    <button class="ib" id="next" title="次の一致（Enter）"><svg viewBox="0 0 12 12"><path d="M3 4.5 6 7.5l3-3"/></svg></button>
+  </div>
+</div>
+
+<div class="lw-note" id="note"><span id="noteText"></span><button class="btn sm primary" id="noteBtn">開く</button></div>
+
+<div class="lw-main">
+  <div class="lw-view" id="view">
+    <div class="lw-size" id="size"><div class="lw-rows" id="rows"></div></div>
+  </div>
+  <div class="lw-empty" id="empty"></div>
+  <button class="lw-jump" id="jump"><svg viewBox="0 0 12 12"><path d="M6 2v7.5M2.8 6.5 6 9.7l3.2-3.2"/></svg><span id="jumpText">最新へ</span></button>
+</div>
+
+<footer class="lw-foot"><span id="info"></span><span class="lw-follow" id="follow"></span></footer>
+<div class="toast" id="toast"></div>
+<script src="../i18n.js"></script>
+<script src="logs.js"></script>
+</body>
+</html>

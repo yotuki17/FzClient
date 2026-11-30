@@ -65,9 +65,23 @@ public class CosmeticsScreen extends FzScreen {
         tab = i;
     }
 
+    /** Developer check: draw the page as if the link state were this (-1 = the real one). */
+    private static int devLink = -1;
+
+    public static void devLink(int state) {
+        devLink = state;
+    }
+
     public CosmeticsScreen(GuiScreen parent) {
         this.parent = parent;
+        Cosmetics.requestCheck();   // linked to Discord now? (at most once a minute)
     }
+
+    /**
+     * Shown while this account is not linked to Discord (or that is not known). Half-width brackets on purpose:
+     * the game font draws nothing after a full-width "（" in the rest of that line.
+     */
+    private static final String NOTICE = "コスメは Discord と連携した人だけ使えます。Discord で /fzclient-link → ゲームで /fzlink <コード> (またはランチャーの「設定 > Discord 連携」)";
 
     private float W() { return Ui.menuW(vw, 580); }
     private float H() { return Ui.menuH(vh, 330); }
@@ -143,10 +157,14 @@ public class CosmeticsScreen extends FzScreen {
                     size, yaw, age);
         }
         R.textCentered(Lang.t("ドラッグで回転"), footX, ly + lh - 14, R.alpha(Ui.MUTED, o));
+        // not linked to Discord: what to do, over the top of the preview (which then only shows what you picked)
+        int link = devLink >= 0 ? devLink : Cosmetics.linkState();
+        if (link != Cosmetics.LINK_YES) linkNotice(link, lx + 8, ly + 8, lw - 16, o);
 
         // header
         R.textScaled("Cosmetics", cx0(), py() + 14, 1.6f, R.alpha(Ui.text, o));
-        R.text(Lang.t("マント・オーラ・ヘイロー・ペット。ほかの FzClient ユーザーにも見えます"), cx0(), py() + 34, R.alpha(Ui.MUTED, o));
+        R.text(Lang.t(link == Cosmetics.LINK_NO ? "マント・オーラ・ヘイロー・ペット。Discord と連携すると使えます"
+                : "マント・オーラ・ヘイロー・ペット。ほかの FzClient ユーザーにも見えます"), cx0(), py() + 34, R.alpha(Ui.MUTED, o));
         float[] cb = closeBtn();
         Ui.button(cb[0], cb[1], cb[2], cb[3], Lang.t("閉じる"), anim("close").update(Ui.within(mx, my, cb[0], cb[1], cb[2], cb[3]) ? 1 : 0), o);
         R.rect(cx0(), py() + 50, cw(), 1, R.alpha(Ui.LINE, o));
@@ -231,6 +249,66 @@ public class CosmeticsScreen extends FzScreen {
         toggleRow("others", "ほかの FzClient ユーザーのコスメを表示", Modules.cosOthers.get(), showY(), mx, my, o);
 
         Decoration.corner(vw, vh, o);
+    }
+
+    /**
+     * The Discord link notice: not linked = cosmetics are only a preview (drawn neither on you nor for others),
+     * not known yet (offline, server unreachable) = the same advice in grey while the last known state stays.
+     */
+    private static void linkNotice(int state, float x, float y, float w, float o) {
+        boolean no = state == Cosmetics.LINK_NO;
+        boolean light = Ui.light();
+        int warn = no ? (light ? 0xFFB06000 : 0xFFFFB454) : Ui.MUTED;
+        float tw = w - 12;
+        List<String> title = wrap(Lang.t(no ? "Discord 連携が必要です" : "Discord 連携を確認できていません"), tw);
+        List<String> body = wrap(Lang.t(NOTICE), tw);
+        List<String> foot = no ? wrap(Lang.t("今はプレビューだけです。自分にもほかの人にも表示されません"), tw) : new ArrayList<String>();
+        float h = 7 + title.size() * 10 + 4 + body.size() * 10 + (foot.isEmpty() ? 0 : 4 + foot.size() * 10) + 5;
+        R.rounded(x, y, w, h, Ui.rad(6f), R.alpha(light ? 0xF2FFFFFF : 0xE0101418, o));
+        R.roundedOutline(x, y, w, h, Ui.rad(6f), 1f, R.alpha(warn, o));
+        float ty = y + 7;
+        for (String l : title) { R.text(l, x + 6, ty, R.alpha(warn, o)); ty += 10; }
+        ty += 4;
+        for (String l : body) { R.text(l, x + 6, ty, R.alpha(Ui.text, o)); ty += 10; }
+        if (!foot.isEmpty()) ty += 4;
+        for (String l : foot) { R.text(l, x + 6, ty, R.alpha(Ui.MUTED, o)); ty += 10; }
+    }
+
+    /**
+     * Splits text into lines that fit: Japanese by character, but never inside an English word or command
+     * (/fzclient-link stays whole), and closing marks (。、」）) and small kana (ャ, ッ, ー...) never start a line.
+     */
+    private static List<String> wrap(String text, float max) {
+        List<String> out = new ArrayList<String>();
+        int start = 0;
+        while (start < text.length()) {
+            int end = start + 1;
+            while (end < text.length() && R.measure(text.substring(start, end + 1)) <= max) end++;
+            if (end < text.length()) {
+                int cut = end;
+                while (cut > start && word(text.charAt(cut - 1)) && word(text.charAt(cut))) cut--;
+                if (cut > start) end = cut;   // else one word longer than the line: cut inside it
+                // a mark that must not start a line: break before the character in front of it instead (the
+                // line stays inside the box), or keep it on this line when nothing earlier can go
+                int back = end;
+                while (back > start + 1 && NO_START.indexOf(text.charAt(back)) >= 0) back--;
+                while (back > start && word(text.charAt(back - 1)) && word(text.charAt(back))) back--;
+                if (back > start) end = back;
+                else while (end < text.length() && NO_START.indexOf(text.charAt(end)) >= 0) end++;
+            }
+            String line = text.substring(start, end).trim();
+            if (!line.isEmpty()) out.add(line);
+            start = end;
+            while (start < text.length() && text.charAt(start) == ' ') start++;
+        }
+        return out;
+    }
+
+    /** Closing marks and small kana: never at the start of a line. */
+    private static final String NO_START = "。、」）)ぁぃぅぇぉっゃゅょァィゥェォッャュョー";
+
+    private static boolean word(char c) {
+        return c > ' ' && c < 128;
     }
 
     /** A tile's name, made smaller when it is wider than the tile (so neighbours never overlap). */

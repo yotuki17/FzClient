@@ -82,14 +82,14 @@
     </div>
     <div class="news glass">
       <b class="news-l">お知らせ</b>
-      <div class="news-h">FzClient 1.5.0</div>
+      <div class="news-h">FzClient 1.6.0</div>
       <ul>
-        <li>NEW：FzClient の Discord bot（新バージョンのお知らせ・/fzclient でプレイヤー情報）</li>
-        <li>NEW：/fzlink で Discord と連携すると FzClient ロールがもらえる</li>
-        <li>NEW：いつから FzClient を使っているかを記録（/fzclient で表示）</li>
-        <li>修正：Discord の「追加済みのゲーム」に入れた FzClient がランチャー再起動で外れる問題</li>
-        <li>修正：Toggle Sprint がオフだと Shift を押したままインベントリを閉じてもしゃがまなかった問題</li>
-        <li>NEW：Discord VC HUD に自分のカメラと画面共有（LIVE）を表示</li>
+        <li>NEW：Bed Wars のジェネレータータイマーと、アップグレード・罠の HUD</li>
+        <li>NEW：チャットの大きさ（文字・幅・高さ）を変えられる</li>
+        <li>NEW：ランチャーから Discord 連携、ログを別ウィンドウで表示</li>
+        <li>NEW：HUD エディタで他の HUD にくっつく・矢印キーで微調整、/fz</li>
+        <li>変更：コスメは Discord と連携した人だけ使えるように</li>
+        <li>修正：ランチャーと Mod の細かい不具合をたくさん修正</li>
       </ul>
     </div>
   </section>
@@ -148,6 +148,7 @@
           <div class="row-actions">
             <button class="btn primary" id="skinApply">このスキンにする</button>
             <button class="btn" id="skinSave" hidden>ライブラリに保存</button>
+            <button class="btn" id="skinReset" title="アカウントのスキンを標準のスキン（Steve / Alex など）にします">デフォルトに戻す</button>
           </div>
         </div>
       </div>
@@ -273,8 +274,12 @@
       <div class="ctl"><label class="chk"><input type="checkbox" id="recSound"> 鳴らす</label></div>
     </div>
     <div class="set">
-      <label>ログ</label>
-      <div class="ctl"><button class="btn" id="logsOpen">ログフォルダを開く</button></div>
+      <label>Discord 連携<small>Discord の /fzclient-link で出た6桁のコードを入れると、選んでいるアカウントと連携して Member ロールが付きます</small></label>
+      <div class="ctl"><input type="text" id="dlCode" inputmode="numeric" maxlength="6" placeholder="123456" autocomplete="off"><button class="btn primary" id="dlLink">連携する</button><button class="btn" id="dlJoin">サーバーに参加</button></div>
+    </div>
+    <div class="set">
+      <label>ログ<small>ゲームの出力を別のウィンドウで見られます（トークンなどは *** で隠します）</small></label>
+      <div class="ctl"><button class="btn primary" id="logsView">ログを見る</button><button class="btn" id="logsOpen">ログフォルダを開く</button></div>
     </div>
     <div class="foot" id="ver"></div>
   </section>
@@ -288,7 +293,7 @@
     <div class="d-sec">
       <button class="btn primary wide" id="msaBtn">Microsoft でログイン</button>
       <div class="note" id="msaNote"></div>
-      <div class="code" id="msaCode"></div>
+      <div class="code-row"><div class="code" id="msaCode"></div><button class="btn mini" id="msaCopy" hidden>コピー</button></div>
     </div>
     <div class="d-sec">
       <div class="note">オフライン（シングルプレイ用・サーバーには入れません）</div>
@@ -299,12 +304,13 @@
 
 <div class="modal" id="ofModal">
   <div class="dialog">
-    <div class="d-h">OptiFine を入れますか？<button class="x" id="ofLater">×</button></div>
+    <div class="d-h">OptiFine を入れますか？<button class="x" id="ofClose">×</button></div>
     <p class="note">OptiFine を入れると FPS が大きく上がります（ズームは FzClient のものが使われます）。</p>
     <p class="note">公式サイト（optifine.net）が開くので、広告ページの右上の「Download」を押してください。ダウンロードが終わると、ランチャーが自動で入れます。</p>
     <div class="d-sec md-actions">
       <button class="btn primary" id="ofModalInstall">OptiFine を入れる</button>
-      <button class="btn" id="ofNever">あとで</button>
+      <button class="btn" id="ofLater">あとで</button>
+      <button class="btn" id="ofNever">もう聞かない</button>
     </div>
   </div>
 </div>

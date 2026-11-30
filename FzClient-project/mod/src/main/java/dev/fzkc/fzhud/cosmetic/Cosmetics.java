@@ -62,9 +62,141 @@ public final class Cosmetics {
 
     public Cosmetics() {}
 
+    // ------------------------------------------------------------------ Discord link
+
+    /**
+     * Cosmetics are only for players whose Minecraft account is linked to Discord (the FzClient bot's
+     * /fzclient-link + /fzlink, or the launcher's Settings > Discord link): the server refuses to store them
+     * otherwise and only gives out those of linked players. Unlinked, your own are not drawn either, so what you
+     * see is what the others see.
+     */
+    public static final int LINK_UNKNOWN = 0, LINK_YES = 1, LINK_NO = 2;
+    /** The last answer the server gave (unknown until the first one; errors keep the last one)... */
+    private static volatile int link = LINK_UNKNOWN;
+    /** ...for this account (switching accounts in the game starts over at unknown)... */
+    private static volatile UUID linkFor;
+    /** ...and when it was set: an answer to a request sent before that is out of date and dropped. */
+    private static volatile long linkAt;
+    /** Asked for by the Cosmetics page: the loop asks the server once. */
+    private static volatile boolean checkWanted;
+    private static volatile long checkAskedAt;
+    /** Just linked: publish what you wear again at once. */
+    private static volatile boolean republish;
+
+    /** Whether this account is linked to Discord, as far as the game knows. */
+    public static int linkState() {
+        if (TEST != null) return LINK_YES;           // the cosmetics check draws them in an offline test world
+        Account a = account();
+        return linkStateFor(a.id, a.offline);
+    }
+
+    /** linkState() for this account: offline = nothing to prove, so it can never be linked. */
+    static int linkStateFor(UUID id, boolean offline) {
+        if (offline || id == null) return LINK_NO;
+        return id.equals(linkFor) ? link : LINK_UNKNOWN;
+    }
+
+    /** Your own cosmetics are drawn (linked, or not known yet / server unreachable: the last known state stays). */
+    public static boolean allowed() {
+        return linkState() != LINK_NO;
+    }
+
+    /** The server's answer for the account signed in now (a /fzlink that worked, or the dev check). */
+    public static void setLinked(boolean yes) {
+        answer(account().id, yes, System.currentTimeMillis());
+    }
+
+    /**
+     * An answer from the server (/cos/set, /cos/linked, /profile, /link) for account who, to a request sent at
+     * askedAt. Dropped when it is for another account than the one signed in now, or older than the last answer
+     * (a /cos/linked still on its way must not undo a /fzlink that just worked).
+     */
+    public static void answer(UUID who, boolean yes, long askedAt) {
+        answerFor(account(), who, yes, askedAt);
+    }
+
+    private static synchronized void answerFor(Account a, UUID who, boolean yes, long askedAt) {
+        if (who == null || a.offline || !who.equals(a.id)) return;
+        int was = who.equals(linkFor) ? link : LINK_UNKNOWN;
+        if (who.equals(linkFor) && askedAt < linkAt) return;
+        linkFor = who;
+        link = yes ? LINK_YES : LINK_NO;
+        linkAt = askedAt;
+        if (yes && was == LINK_NO) republish = true;   // nothing was published while unlinked
+    }
+
+    /**
+     * Developer check of the rules above with made-up accounts (no session, no network): each step's state, then
+     * everything is put back. "0 2 2 1r 1 0 2" is right.
+     */
+    public static synchronized String linkSelfTest() {
+        int link0 = link; UUID for0 = linkFor; long at0 = linkAt; boolean rep0 = republish;
+        try {
+            UUID a = new UUID(1, 1), b = new UUID(2, 2);
+            Account onA = new Account(new Object(), a, false), offline = new Account(new Object(), a, true);
+            linkFor = null; link = LINK_UNKNOWN; linkAt = 0; republish = false;
+            StringBuilder s = new StringBuilder();
+            s.append(linkStateFor(a, false));                                    // nothing known yet: 0
+            answerFor(onA, a, false, 100); s.append(' ').append(linkStateFor(a, false));   // not linked: 2
+            answerFor(onA, a, true, 50); s.append(' ').append(linkStateFor(a, false));     // older answer dropped: 2
+            answerFor(onA, a, true, 200); s.append(' ').append(linkStateFor(a, false)).append(republish ? "r" : "");   // linked, publish again: 1r
+            answerFor(onA, b, false, 300); s.append(' ').append(linkStateFor(a, false));   // answer for another account dropped: 1
+            s.append(' ').append(linkStateFor(b, false));                        // switched to another account: 0
+            answerFor(offline, a, true, 400); s.append(' ').append(linkStateFor(a, true)); // offline: always 2
+            return s.toString();
+        } finally {
+            link = link0; linkFor = for0; linkAt = at0; republish = rep0;
+        }
+    }
+
+    /** The Cosmetics page opened: ask the server again (at most once a minute, never for an offline account). */
+    public static void requestCheck() {
+        long now = System.currentTimeMillis();
+        if (account().offline || now - checkAskedAt < 60000L) return;
+        checkAskedAt = now;
+        checkWanted = true;
+    }
+
+    /** The account signed in now (worked out once per session object: this is asked every frame). */
+    private static final class Account {
+        final Object session;
+        final UUID id;
+        final boolean offline;
+
+        Account(Object session, UUID id, boolean offline) {
+            this.session = session;
+            this.id = id;
+            this.offline = offline;
+        }
+    }
+
+    private static volatile Account account = new Account(null, null, true);
+
+    private static Account account() {
+        try {
+            Minecraft mc = Minecraft.getMinecraft();
+            net.minecraft.util.Session s = mc == null ? null : mc.getSession();
+            Account a = account;
+            if (s == a.session) return a;
+            com.mojang.authlib.GameProfile p = s == null ? null : s.getProfile();
+            String token = s == null ? null : s.getToken();
+            UUID id = p == null ? null : p.getId();
+            a = new Account(s, id, id == null || token == null || token.length() < 20);
+            account = a;
+            return a;
+        } catch (Throwable t) {
+            return new Account(null, null, true);
+        }
+    }
+
     // ------------------------------------------------------------------ who wears what
 
-    /** What you have picked on the Cosmetics page. */
+    /** What you are wearing for real: what you picked, or nothing while not linked to Discord. */
+    public static Equip worn() {
+        return allowed() ? mine() : new Equip();
+    }
+
+    /** What you have picked on the Cosmetics page (also shown in its preview while not linked). */
     public static Equip mine() {
         Equip e = new Equip();
         if (!Modules.cosmetics.enabled) return e;
@@ -102,7 +234,7 @@ public final class Cosmetics {
     public static Equip of(EntityPlayer p) {
         if (p == null || invisible(p)) return null;
         if (isMe(p)) {
-            Equip e = mine();
+            Equip e = worn();
             return e.empty() ? null : e;
         }
         if (!Modules.cosmetics.enabled || !Modules.cosOthers.get() || !FzUsers.uses(p.getUniqueID())) return null;
@@ -215,19 +347,56 @@ public final class Cosmetics {
                 long now = System.currentTimeMillis();
                 Minecraft mc = Minecraft.getMinecraft();
 
-                // ---- publish what you wear (2 s after the last change, so slider drags send once)
+                // ---- another account signed in (the game's account switcher): its own state, published anew
+                Account acc = account();
+                if (acc.session != loopSession) {
+                    loopSession = acc.session;
+                    sent = null;
+                    failUntil = 0;
+                }
+
+                // ---- linked to Discord? (asked when the Cosmetics page opens, at most once a minute)
+                if (checkWanted) {
+                    checkWanted = false;
+                    net.minecraft.util.Session s = mc.getSession();
+                    long asked = System.currentTimeMillis();
+                    try {
+                        JsonObject r = proven(s, "/cos/linked", new JsonObject());
+                        if (r != null && r.has("linked")) answer(idOf(s), r.get("linked").getAsBoolean(), asked);
+                    } catch (Throwable ex) {
+                        // no internet / server down: the last known state stays
+                    }
+                }
+                if (republish) {   // just linked (/fzlink or a check): publish at once
+                    republish = false;
+                    sent = null;
+                    failUntil = 0;
+                }
+
+                // ---- publish what you wear (2 s after the last change, so slider drags send once). The first one
+                // at start also tells whether this account is linked; while it is not, nothing is sent (the server
+                // would refuse it) until a check or /fzlink says it is.
                 Equip e = mine();
                 String want = e.toJson().toString();
                 if (!want.equals(changedTo)) {
                     changedTo = want;
                     changedAt = now;
                 }
-                if (!want.equals(sent) && now - changedAt > 2000L && now > failUntil) {
+                if (linkState() != LINK_NO && !want.equals(sent) && now - changedAt > 2000L && now > failUntil) {
+                    net.minecraft.util.Session s = mc.getSession();
+                    long asked = System.currentTimeMillis();
                     try {
-                        JsonObject r = publish(mc, e);
-                        if (r != null && r.has("ok")) {
+                        JsonObject r = publish(s, e);
+                        boolean ok = r != null && r.has("ok") && r.get("ok").getAsBoolean();
+                        // stored = cosmetics work (a server from before the link rule says nothing about it)
+                        if (r != null && r.has("linked")) answer(idOf(s), r.get("linked").getAsBoolean(), asked);
+                        else if (ok) answer(idOf(s), true, asked);
+                        if (ok) {
                             sent = want;
                             note("Cosmetics: published what you wear");
+                        } else if (r != null && r.has("error") && "not linked".equals(r.get("error").getAsString())) {
+                            answer(idOf(s), false, asked);
+                            note("Cosmetics: this account is not linked to Discord");
                         } else {
                             failUntil = now + 60000L;
                             note("Cosmetics: could not publish: " + (r == null ? "no answer (offline account?)" : r));
@@ -270,18 +439,36 @@ public final class Cosmetics {
     }
 
     /** Proves who you are (Mojang session join, like joining a server) and stores what you wear. */
-    private static JsonObject publish(Minecraft mc, Equip e) throws Exception {
-        com.mojang.authlib.GameProfile profile = mc.getSession().getProfile();
-        String token = mc.getSession().getToken();
+    private static JsonObject publish(net.minecraft.util.Session s, Equip e) throws Exception {
+        JsonObject body = new JsonObject();
+        body.add("data", e.toJson());
+        return proven(s, "/cos/set", body);
+    }
+
+    /** POSTs body with name + serverId after a Mojang session join as account s (null for an offline account). */
+    private static JsonObject proven(net.minecraft.util.Session s, String path, JsonObject body) throws Exception {
+        if (s == null) return null;
+        com.mojang.authlib.GameProfile profile = s.getProfile();
+        String token = s.getToken();
         if (profile == null || profile.getId() == null || token == null || token.length() < 20) return null;   // offline account
         String serverId = new BigInteger(130, new SecureRandom()).toString(16);
-        mc.getSessionService().joinServer(profile, token, serverId);
-        JsonObject body = new JsonObject();
+        Minecraft.getMinecraft().getSessionService().joinServer(profile, token, serverId);
         body.addProperty("name", profile.getName());
         body.addProperty("serverId", serverId);
-        body.add("data", e.toJson());
-        return FzUsers.post("/cos/set", body);
+        return FzUsers.post(path, body);
     }
+
+    /** The account of a session (null when it has none). */
+    private static UUID idOf(net.minecraft.util.Session s) {
+        try {
+            return s == null || s.getProfile() == null ? null : s.getProfile().getId();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** The session the publish loop last worked for. */
+    private static Object loopSession;
 
 
     private static String lastNote;

@@ -260,7 +260,7 @@ public final class AsyncScreenshot {
             Minecraft mc = Minecraft.getMinecraft();
             ScaledResolution sr = event.resolution;
             // just above the chat box (the chat is about 30px above the bottom edge and as tall as it is when open)
-            float chatH = (mc.gameSettings.chatHeightFocused * 160f + 20f) * mc.gameSettings.chatScale;
+            float chatH = dev.fzkc.fzhud.chat.FzChat.openHeight();
             int x = 4;
             int y = (int) (sr.getScaledHeight() - 30 - chatH - 4 - imgH + (1f - in) * 6f);
             if (y < 4) y = 4;

@@ -30,6 +30,23 @@ public class KeyBindScreen extends GuiScreen {
             GameSettings.Options.SENSITIVITY, GameSettings.Options.TOUCHSCREEN};
     private static final int KEY_W = 75, RESET_W = 46, GAP = 4;
 
+    /** Dev check: scrolls the list so a category's title is at the top. */
+    public void devScrollTo(String category) {
+        String title = I18n.format(category);
+        for (int i = 0; i < list.rows.size(); i++) {
+            if (list.rows.get(i) instanceof Category && ((Category) list.rows.get(i)).name.equals(title)) {
+                list.scrollBy(i * 20 - list.getAmountScrolled());
+                return;
+            }
+        }
+    }
+
+    /** The game's name for a key; FzClient's own keys are written in Japanese, so they go through the client language. */
+    public static String keyName(KeyBinding kb) {
+        String name = I18n.format(kb.getKeyDescription());
+        return "FzClient".equals(kb.getKeyCategory()) ? Lang.t(name) : name;
+    }
+
     private final GuiScreen parent;
     private KeyList list;
     private GuiButton resetAll;
@@ -180,7 +197,7 @@ public class KeyBindScreen extends GuiScreen {
                     rows.add(new Category(I18n.format(category)));
                 }
                 rows.add(new Key(kb));
-                labelW = Math.max(labelW, mc.fontRendererObj.getStringWidth(I18n.format(kb.getKeyDescription())));
+                labelW = Math.max(labelW, mc.fontRendererObj.getStringWidth(keyName(kb)));
             }
             int buttons = KEY_W * 2 + RESET_W + GAP * 2;
             listW = Math.max(300, Math.min(KeyBindScreen.this.width - 30, labelW + 16 + buttons));
@@ -241,7 +258,7 @@ public class KeyBindScreen extends GuiScreen {
 
         Key(KeyBinding kb) {
             this.kb = kb;
-            this.name = I18n.format(kb.getKeyDescription());
+            this.name = keyName(kb);
         }
 
         @Override
