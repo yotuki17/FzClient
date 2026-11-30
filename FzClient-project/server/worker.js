@@ -629,7 +629,11 @@ async function discordVc(req, env, url) {
 //        /fzclient-unlink         takes your own link back (and the FzClient role)
 //        /fzclient-version        the newest version, its news lines and the download buttons (only you see it)
 //        /fzclient-help           the commands and how to link (only you see it)
-//        /fzclient-setup [channel] where this server gets the "new FzClient version" posts (no channel = stop)
+//        (the five above also work as a user-installed app: added to someone's own account, they work in DMs,
+//        group DMs and any server, even where the bot is not a member; replies come through the interaction
+//        itself, and the bot token is only used on FzClient's own server)
+//        /fzclient-setup [channel] where this server gets the "new FzClient version" posts (no channel = stop;
+//                                 only in servers that added the bot)
 //        /fzclient-admin-unlink [user] [ign] (Manage Server, FzClient's server only) takes someone's link back
 //   POST /link {name, serverId, code}  from the game (proven like /cos/set): links that player to the code's
 //        Discord account -> {ok, role: granted | not_member | off | failed}. The account is checked before the
@@ -640,11 +644,14 @@ async function discordVc(req, env, url) {
 //        (/hello and /bye are not proven: they move the in-game logo's 15-minute flag, but the online status of
 //        /fzclient only follows a /hello or /bye sent from the same IP address as that player's last proven
 //        /profile, see "presence".)
+//   FzClient's server only (guild commands of DISCORD_GUILD_ID, so no other server offers them):
 //   /fzclient-download <channel> (Manage Server) posts the download panel (Windows / Mac / site buttons).
 //   /fzclient-verify <channel> (Manage Server) puts a panel with a "Verify" button there; pressing it is the
 //        same as /fzclient-link (a code only that person sees; already linked = the role right away).
-//   Cron (scheduled): registers the slash commands when they changed, and posts each new GitHub release to every
-//        channel set with /fzclient-setup (the news lines come from the launcher's news card of that version).
+//   Cron (scheduled): registers the slash commands when they changed (global + FzClient's server; without "User
+//        Install" turned on in the Developer Portal the global ones go in for servers only and are retried), and
+//        posts each new GitHub release to every channel set with /fzclient-setup (the news lines come from the
+//        launcher's news card of that version).
 //
 // Secrets / variables: DISCORD_BOT_TOKEN (secret), DISCORD_PUBLIC_KEY (the app's public key), DISCORD_CLIENT_ID
 // (already there for the VC HUD), DISCORD_GUILD_ID + DISCORD_ROLE_ID (FzClient's server and its role; optional),
@@ -736,10 +743,17 @@ async function byeFromGame(env, req, body) {
   return json({ ok: true });
 }
 
-/** The slash commands (registered by the cron whenever this list changes). */
+/** Where a global command shows up. integration_types: 0 = added to a server (the bot), 1 = added to a user's own
+ *  account ("Add App" -> "Add to My Apps"; then it works in every server, DMs and group DMs, even where the bot is
+ *  not a member). contexts: 0 = a server, 1 = a DM with the bot, 2 = DMs and group DMs between users. */
+const PERSONAL = { integration_types: [0, 1], contexts: [0, 1, 2] };
+const SERVER_ONLY = { integration_types: [0], contexts: [0] };
+
+/** The global slash commands (registered by the cron whenever this list changes): the personal ones work anywhere
+ *  (also as a user-installed app), /fzclient-setup only in servers that added the bot. */
 const COMMANDS = [
   {
-    name: 'fzclient', type: 1,
+    name: 'fzclient', type: 1, ...PERSONAL,
     description: 'Show a player\'s FzClient info',
     description_localizations: { ja: 'プレイヤーの FzClient 情報を表示' },
     options: [{
@@ -748,12 +762,27 @@ const COMMANDS = [
     }],
   },
   {
-    name: 'fzclient-link', type: 1,
+    name: 'fzclient-link', type: 1, ...PERSONAL,
     description: 'Link your Discord account to your Minecraft account',
     description_localizations: { ja: 'Discord アカウントを Minecraft アカウントと連携' },
   },
   {
-    name: 'fzclient-setup', type: 1, dm_permission: false, default_member_permissions: '32',   // Manage Server
+    name: 'fzclient-unlink', type: 1, ...PERSONAL,
+    description: 'Unlink your Discord account from your Minecraft account',
+    description_localizations: { ja: 'Discord と Minecraft アカウントの連携を解除' },
+  },
+  {
+    name: 'fzclient-version', type: 1, ...PERSONAL,
+    description: 'The newest FzClient version and its download',
+    description_localizations: { ja: 'FzClient の最新バージョンとダウンロード' },
+  },
+  {
+    name: 'fzclient-help', type: 1, ...PERSONAL,
+    description: 'FzClient bot commands and how to link',
+    description_localizations: { ja: 'FzClient bot のコマンドと連携のしかた' },
+  },
+  {
+    name: 'fzclient-setup', type: 1, ...SERVER_ONLY, default_member_permissions: '32',   // Manage Server
     description: 'Post new FzClient versions to a channel (no channel = stop)',
     description_localizations: { ja: 'FzClient の新バージョンをお知らせするチャンネル（指定なし = やめる）' },
     options: [{
@@ -761,8 +790,13 @@ const COMMANDS = [
       description: 'Channel for the posts', description_localizations: { ja: 'お知らせを流すチャンネル' },
     }],
   },
+];
+
+/** FzClient's own server only (DISCORD_GUILD_ID): registered there as guild commands, so no other server ever
+ *  offers them (contexts / integration_types are for global commands only, a guild command lives in that server). */
+const HOME_COMMANDS = [
   {
-    name: 'fzclient-download', type: 1, dm_permission: false, default_member_permissions: '32',   // Manage Server
+    name: 'fzclient-download', type: 1, default_member_permissions: '32',   // Manage Server
     description: 'Post the FzClient download panel (Windows / Mac buttons)',
     description_localizations: { ja: 'FzClient のダウンロード案内を置く（Windows / Mac ボタン）' },
     options: [{
@@ -771,7 +805,7 @@ const COMMANDS = [
     }],
   },
   {
-    name: 'fzclient-verify', type: 1, dm_permission: false, default_member_permissions: '32',   // Manage Server
+    name: 'fzclient-verify', type: 1, default_member_permissions: '32',   // Manage Server
     description: 'Post a "link with FzClient" button (link + role in one go)',
     description_localizations: { ja: 'FzClient 認証ボタンを置く（連携とロールを一度に）' },
     options: [{
@@ -780,22 +814,7 @@ const COMMANDS = [
     }],
   },
   {
-    name: 'fzclient-unlink', type: 1,
-    description: 'Unlink your Discord account from your Minecraft account',
-    description_localizations: { ja: 'Discord と Minecraft アカウントの連携を解除' },
-  },
-  {
-    name: 'fzclient-version', type: 1,
-    description: 'The newest FzClient version and its download',
-    description_localizations: { ja: 'FzClient の最新バージョンとダウンロード' },
-  },
-  {
-    name: 'fzclient-help', type: 1,
-    description: 'FzClient bot commands and how to link',
-    description_localizations: { ja: 'FzClient bot のコマンドと連携のしかた' },
-  },
-  {
-    name: 'fzclient-admin-unlink', type: 1, dm_permission: false, default_member_permissions: '32',   // Manage Server
+    name: 'fzclient-admin-unlink', type: 1, default_member_permissions: '32',   // Manage Server
     description: 'Unlink someone\'s Minecraft account (FzClient server only)',
     description_localizations: { ja: 'だれかの Minecraft 連携を解除（FzClient のサーバー専用）' },
     options: [
@@ -931,6 +950,17 @@ async function removeRole(env, discordId, reason) {
 }
 
 const ERR = () => bi('エラーが起きました。少ししてからもう一度試してね。', 'Something went wrong. Try again in a bit.');
+/** The one who used the command: it.member.user in a server, it.user in DMs / group DMs (user-installed app). */
+const actor = it => (it.member && it.member.user) || it.user;
+/** True in FzClient's own server (DISCORD_GUILD_ID). Only there does the bot use its token on guild endpoints. */
+const atHome = (env, it) => { const g = String(env.DISCORD_GUILD_ID || '').trim(); return !!g && it.guild_id === g; };
+const HOME_ONLY = () => reply(bi('このコマンドは FzClient のサーバーでだけ使えます。', 'This command only works in the FzClient server.'), true);
+/** False when the command came from a server that only has the app through someone's own account (user install,
+ *  the bot is not a member there). Older payloads without authorizing_integration_owners count as the bot's. */
+const botInServer = it => {
+  const o = it.authorizing_integration_owners;
+  return !o || typeof o !== 'object' || String(o['0'] || '') === String(it.guild_id || '');
+};
 const isAdmin = it => {
   const perms = BigInt((it.member && it.member.permissions) || '0');
   return (perms & 0x20n) !== 0n || (perms & 0x8n) !== 0n;   // Manage Server or Administrator
@@ -994,13 +1024,13 @@ async function cmdInfo(env, it, ctx) {
 }
 
 async function cmdLink(env, it) {
-  const user = (it.member && it.member.user) || it.user;
+  const user = actor(it);
   if (!user || !/^\d{5,25}$/.test(user.id)) return reply(bi('エラーが起きました。', 'Something went wrong.'), true);
   await botTables(env);
   const now = Date.now();
   const linked = await env.DB.prepare('SELECT uuid FROM links WHERE discord_id = ?1').bind(user.id).first();
   let exJ = '', exE = '';
-  if (linked && it.guild_id && it.guild_id === String(env.DISCORD_GUILD_ID || '').trim()) {
+  if (linked && atHome(env, it)) {
     // already linked (e.g. joined the server after linking): the role now
     const role = await grantRole(env, user.id);
     // a role mention shows the role's current name (no ping: replies send allowed_mentions parse [])
@@ -1033,7 +1063,7 @@ async function cmdLink(env, it) {
 
 /** /fzclient-unlink: takes your own link back, and the FzClient role in FzClient's server. */
 async function cmdUnlink(env, it) {
-  const user = (it.member && it.member.user) || it.user;
+  const user = actor(it);
   if (!user || !/^\d{5,25}$/.test(user.id)) return reply(bi('エラーが起きました。', 'Something went wrong.'), true);
   await botTables(env);
   const linked = await env.DB.prepare('SELECT uuid FROM links WHERE discord_id = ?1').bind(user.id).first();
@@ -1056,7 +1086,7 @@ async function cmdUnlink(env, it) {
  *  Discord member and / or of that Minecraft name (both given = both links), with the FzClient role. */
 async function cmdAdminUnlink(env, it, ctx) {
   // checked here too: default_member_permissions is only a default that server admins can change
-  if (!it.guild_id || it.guild_id !== String(env.DISCORD_GUILD_ID || '').trim()) return reply(bi('このコマンドは FzClient のサーバーでだけ使えます。', 'This command only works in the FzClient server.'), true);
+  if (!atHome(env, it)) return HOME_ONLY();
   if (!isAdmin(it)) return reply(bi('「サーバー管理」の権限がある人だけ使えます。', 'Only members who can manage the server can use this.'), true);
   const opts = it.data.options || [];
   const userOpt = opts.find(o => o.name === 'user');
@@ -1100,6 +1130,10 @@ async function cmdAdminUnlink(env, it, ctx) {
 
 async function cmdSetup(env, it) {
   if (!it.guild_id) return reply(bi('サーバーの中で使ってね。', 'Use this in a server.'), true);
+  if (!botInServer(it)) {
+    return reply(bi('このサーバーには FzClient bot が入っていません。お知らせを流すには、先に bot をサーバーに追加してね。',
+      'The FzClient bot is not in this server. Add the bot to the server first to get the posts.'), true);
+  }
   const perms = BigInt((it.member && it.member.permissions) || '0');
   if ((perms & 0x20n) === 0n && (perms & 0x8n) === 0n) return reply(bi('「サーバー管理」の権限がある人だけ使えます。', 'Only members who can manage the server can use this.'), true);
   await botTables(env);
@@ -1125,9 +1159,9 @@ async function cmdSetup(env, it) {
 
 /** The panel's "Verify" button: DISCORD_VERIFY_ROLE_ID for whoever presses it, in FzClient's server only. */
 async function guestVerify(env, it) {
-  const user = (it.member && it.member.user) || it.user;
+  const user = actor(it);
   const role = String(env.DISCORD_VERIFY_ROLE_ID || '').trim();
-  if (!user || !/^\d{5,25}$/.test(user.id) || !role || it.guild_id !== String(env.DISCORD_GUILD_ID || '').trim()) {
+  if (!user || !/^\d{5,25}$/.test(user.id) || !role || !atHome(env, it)) {
     return reply(bi('このサーバーではこのボタンは使えません。', 'This button does not work in this server.'), true);
   }
   if (((it.member && it.member.roles) || []).map(String).includes(role)) return reply(bi('✅ もう認証済みです。', 'You are already verified.'), true);
@@ -1168,13 +1202,19 @@ function cmdVersion(env, it, ctx) {
 
 /** /fzclient-help: the commands and how to link, only for that person. */
 function cmdHelp(env, it) {
+  const app = String(env.DISCORD_CLIENT_ID || '').trim();
+  // the user-install link (scope applications.commands only: a user install can not carry the bot scope)
+  const add = /^\d{5,25}$/.test(app) ? `https://discord.com/oauth2/authorize?client_id=${app}&integration_type=1&scope=applications.commands` : '';
   const ja = '**コマンド**\n'
     + '`/fzclient ign:<名前>` … そのプレイヤーが FzClient を使い始めた日・オンラインかどうか・レベル\n'
     + '`/fzclient-link` … Discord と Minecraft アカウントを連携するコードを出す\n'
     + '`/fzclient-unlink` … 連携を解除する\n'
     + '`/fzclient-version` … 最新バージョンとダウンロード\n'
     + '`/fzclient-help` … このヘルプ\n'
-    + 'サーバー管理の権限がある人向け：`/fzclient-setup` `/fzclient-download` `/fzclient-verify` `/fzclient-admin-unlink`\n\n'
+    + 'サーバー管理の権限がある人向け：`/fzclient-setup`（bot を入れたサーバー）、FzClient のサーバーだけ：`/fzclient-download` `/fzclient-verify` `/fzclient-admin-unlink`\n\n'
+    + '**どこでも使う**\n'
+    + '　bot のプロフィールの「アプリを追加」から自分のアカウントに追加すると、上の 5 つのコマンドが DM・グループ DM・bot のいないサーバーでも使えます'
+    + (add ? `（[ここから追加](${add})）` : '') + '\n\n'
     + '**連携のしかた**\n'
     + '　1. `/fzclient-link` を使う（認証パネルの「FzClient と連携」ボタンでも OK）。あなたにだけ 6 桁のコードが出ます\n'
     + '　2. FzClient のチャットに `/fzlink 123456` のように入力するか、ランチャーの「設定 > Discord 連携」にコードを入れる\n'
@@ -1185,7 +1225,10 @@ function cmdHelp(env, it) {
     + '`/fzclient-unlink` … take the link back\n'
     + '`/fzclient-version` … the newest version and its download\n'
     + '`/fzclient-help` … this help\n'
-    + 'For members who can manage the server: `/fzclient-setup` `/fzclient-download` `/fzclient-verify` `/fzclient-admin-unlink`\n\n'
+    + 'For members who can manage the server: `/fzclient-setup` (servers with the bot), FzClient server only: `/fzclient-download` `/fzclient-verify` `/fzclient-admin-unlink`\n\n'
+    + '**Use it anywhere**\n'
+    + '　Add the app to your own account (the bot\'s profile → Add App → Add to My Apps) and the five commands above work in DMs, group DMs and servers without the bot'
+    + (add ? ` ([add it here](${add}))` : '') + '\n\n'
     + '**How to link**\n'
     + '　1. Use `/fzclient-link` (or the "Link FzClient" button on the verify panel). A 6-digit code is shown only to you\n'
     + '　2. Type it in the FzClient chat, like `/fzlink 123456`, or put it in the launcher\'s Settings > Discord link\n'
@@ -1198,7 +1241,8 @@ function cmdHelp(env, it) {
 
 /** /fzclient-download: posts the download panel (always the latest release, so it never goes stale). */
 async function cmdDownloadPanel(env, it) {
-  if (!it.guild_id) return reply(bi('サーバーの中で使ってね。', 'Use this in a server.'), true);
+  // a guild command of FzClient's server; checked here too in case an old global registration is still shown
+  if (!atHome(env, it)) return HOME_ONLY();
   const perms = BigInt((it.member && it.member.permissions) || '0');
   if ((perms & 0x20n) === 0n && (perms & 0x8n) === 0n) return reply(bi('「サーバー管理」の権限がある人だけ使えます。', 'Only members who can manage the server can use this.'), true);
   const opt = (it.data.options || []).find(o => o.name === 'channel');
@@ -1234,15 +1278,14 @@ async function cmdDownloadPanel(env, it) {
 
 /** /fzclient-verify: posts the verify panel (an embed with the Verify and Link buttons) in a channel. */
 async function cmdVerifyPanel(env, it) {
-  if (!it.guild_id) return reply(bi('サーバーの中で使ってね。', 'Use this in a server.'), true);
+  if (!atHome(env, it)) return HOME_ONLY();   // a guild command of FzClient's server (see cmdDownloadPanel)
   const perms = BigInt((it.member && it.member.permissions) || '0');
   if ((perms & 0x20n) === 0n && (perms & 0x8n) === 0n) return reply(bi('「サーバー管理」の権限がある人だけ使えます。', 'Only members who can manage the server can use this.'), true);
   const opt = (it.data.options || []).find(o => o.name === 'channel');
   const ch = opt ? String(opt.value) : '';
   if (!/^\d{5,25}$/.test(ch)) return reply(bi('チャンネルが正しくありません。', 'That channel does not work.'), true);
-  const isHome = it.guild_id === String(env.DISCORD_GUILD_ID || '').trim();
-  const linkRole = isHome ? String(env.DISCORD_ROLE_ID || '').trim() : '';
-  const guestRole = isHome ? String(env.DISCORD_VERIFY_ROLE_ID || '').trim() : '';
+  const linkRole = String(env.DISCORD_ROLE_ID || '').trim();
+  const guestRole = String(env.DISCORD_VERIFY_ROLE_ID || '').trim();
   const linkGets = linkRole ? ` <@&${linkRole}>` : '';   // role mentions in an embed show the name and ping nobody
   const ja = (guestRole ? `**✅ 認証する** … だれでも押すだけで <@&${guestRole}> がもらえて、サーバーのチャンネルが見られるようになります。\n\n` : '')
     + `**🔗 FzClient と連携** … Discord と Minecraft アカウントを連携${linkGets ? 'すると' + linkGets + ' がもらえます' : 'します'}。\n`
@@ -1380,21 +1423,64 @@ async function stateSet(env, k, v) {
   await env.DB.prepare('INSERT INTO bot_state (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2').bind(k, v).run();
 }
 
-/** Registers the slash commands when the list above changed since the last time. The outcome (Discord's status
- *  and error text, never a secret) is kept in bot_state 'commands_status' and shown by GET /discord/status. */
+/** COMMANDS for an app without "User Install" turned on in the Developer Portal: no integration_types / contexts
+ *  (the old dm_permission instead), so the bot still works where it was added while the full list is retried. */
+const guildInstallOnly = () => COMMANDS.map(c => {
+  const { integration_types, contexts, ...rest } = c;
+  return contexts && !contexts.includes(1) ? { ...rest, dm_permission: false } : rest;
+});
+const FALLBACK_RETRY_MS = 15 * 60 * 1000;
+
+/** Registers the slash commands when the lists above (or DISCORD_GUILD_ID) changed since the last time: COMMANDS
+ *  globally (one PUT replaces the whole global list, so a command moved to HOME_COMMANDS disappears everywhere
+ *  else) and HOME_COMMANDS in FzClient's server only. The outcome (Discord's status and error text, never a secret)
+ *  is kept in bot_state 'commands_status' and shown by GET /discord/status. */
 async function registerCommands(env) {
   const app = String(env.DISCORD_CLIENT_ID || '').trim();
   if (!app || !env.DISCORD_BOT_TOKEN) { await stateSet(env, 'commands_status', 'missing client id or bot token'); return; }
-  const want = await sha1(new TextEncoder().encode(JSON.stringify(COMMANDS)));
-  if ((await stateGet(env, 'commands')) === want) return;
+  const guild = String(env.DISCORD_GUILD_ID || '').trim();
+  const homeOk = /^\d{5,25}$/.test(guild);
+  const want = await sha1(new TextEncoder().encode(JSON.stringify({ global: COMMANDS, home: HOME_COMMANDS, guild: homeOk ? guild : '' })));
+  const have = await stateGet(env, 'commands');
+  if (have === want) return;
+  // registered without user install a moment ago: the full list is tried again after a while, not every minute
+  const fb = /^fallback (\S+) (\d+)$/.exec(have || '');
+  if (fb && fb[1] === want && Date.now() - Number(fb[2]) < FALLBACK_RETRY_MS) return;
+  const errText = async (res, n = 300) => (await res.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, n);
+
+  // FzClient's own server first: its commands are about to leave the global list
+  let homeStatus = 'home skipped (DISCORD_GUILD_ID not set)', homeDone = true;
+  if (homeOk) {
+    const h = await discordApi(env, 'PUT', `/applications/${app}/guilds/${guild}/commands`, HOME_COMMANDS);
+    homeDone = h.status === 200;
+    homeStatus = homeDone ? 'home ok' : 'home ' + h.status + ' ' + await errText(h);
+  }
+
+  let globalStatus, globalDone = false, fallback = false;
   const res = await discordApi(env, 'PUT', `/applications/${app}/commands`, COMMANDS);
   if (res.status === 200) {
-    await stateSet(env, 'commands', want);
-    await stateSet(env, 'commands_status', 'ok ' + new Date().toISOString());
+    globalDone = true;
+    globalStatus = 'ok';
   } else {
-    const text = (await res.text().catch(() => '')).slice(0, 300);
-    await stateSet(env, 'commands_status', res.status + ' ' + text);
+    // the whole error is looked at (one error per command can push the field names past a short cut), and both
+    // fields count: Discord may name "contexts" (group DMs need User Install) rather than "integration_types"
+    const full = await errText(res, 20000);
+    const text = full.slice(0, 300);
+    if (res.status === 400 && /integration[_ ]?types?|"contexts"/i.test(full)) {
+      // "User Install" is off for this app: register for servers only, so nothing breaks
+      const f = await discordApi(env, 'PUT', `/applications/${app}/commands`, guildInstallOnly());
+      fallback = f.status === 200;
+      globalStatus = '400 user install not enabled in the Developer Portal (Installation > Installation Contexts > User Install); '
+        + (fallback ? 'registered for servers only for now' : 'servers-only fallback failed too: ' + f.status + ' ' + await errText(f))
+        + ' (Discord: ' + text.slice(0, 160) + ')';
+    } else {
+      globalStatus = res.status + ' ' + text;
+    }
   }
+
+  if (globalDone && homeDone) await stateSet(env, 'commands', want);
+  else if (fallback && homeDone) await stateSet(env, 'commands', 'fallback ' + want + ' ' + Date.now());
+  await stateSet(env, 'commands_status', globalStatus + ' ' + new Date().toISOString() + ' / ' + homeStatus);
 }
 
 /** Requests also register the commands (at most once a minute per isolate), so it does not wait for the cron. */
