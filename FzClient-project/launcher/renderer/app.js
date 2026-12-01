@@ -228,6 +228,7 @@ async function loadAccounts() {
   hf.classList.remove('ok');
   setFace(hf, a ? a.uuid : null);
   homeSkin(a);
+  dcRefresh();
   const list = $('acctList');
   list.innerHTML = '';
   if (!accounts.list.length) list.appendChild(el('div', 'empty', t('まだアカウントがありません')));
@@ -306,14 +307,24 @@ async function homeSkin(a, again) {
   } catch { none(); homeSkinFor = null; }
 }
 
-/** News lines "NEW：…" / "改善：…" become small cards with the tag on top. */
+/**
+ * News lines "NEW：…" / "修正：…" / "改善：…" / "変更：…" become small cards with the tag on top. The tag comes from the
+ * Japanese line (the English texts do not always start with "NEW:"), so this runs before translateDom and puts the
+ * English text in itself, without its own "Fix:" and the like.
+ */
+const NEWS_TAGS = { NEW: 'new', 修正: 'fix', 改善: 'imp', 変更: 'chg' };
 function newsCards() {
   document.querySelectorAll('.news li').forEach(li => {
     const all = li.textContent.trim();
-    const m = all.match(/^(NEW|改善|修正|Better|Faster|Fixed|Fix)\s*[：:]\s*/i);
-    const text = m ? all.slice(m[0].length) : all;
+    const m = all.match(/^(NEW|修正|改善|変更)\s*[：:]\s*/i);
+    const kind = m ? (/^new$/i.test(m[1]) ? 'NEW' : m[1]) : null;
+    let text = m ? all.slice(m[0].length) : all;
+    if (LANG === 'en' && EN[all] != null) {
+      text = EN[all].replace(/^(NEW|Fix(ed)?|Better|Faster|Improved|Change[ds]?)\s*[：:]\s*/i, '');
+      text = text.charAt(0).toUpperCase() + text.slice(1);   // "Fix: lots of…" → "Lots of…" under the tag
+    }
     li.textContent = '';
-    if (m) li.appendChild(el('span', 'tag ' + (/^new$/i.test(m[1]) ? 'new' : 'imp'), esc(m[1])));
+    if (kind) li.appendChild(el('span', 'tag ' + NEWS_TAGS[kind], esc(kind === 'NEW' ? 'NEW' : t(kind))));
     const p = el('p');
     p.textContent = text;
     li.appendChild(p);
@@ -966,12 +977,59 @@ $('logsOpen').onclick = () => fz.open.folder('logs');
 $('logsView').onclick = () => fz.logs.view('game');
 
 // ---------------------------------------------------------------- Discord link (the bot's /fzclient-link code)
+// One dialog (#dcModal), opened from the Discord button in the title bar.
+// It links the selected account: only a Microsoft one can be checked by the server, so an offline one cannot link.
+let dcLinking = false;
+/** The dialog's account row and whether the code can be entered (also called when the account changes). */
+function dcRefresh() {
+  const a = current();
+  const msa = !!a && a.type === 'msa';
+  $('dcName').textContent = a ? a.name : t('アカウント未設定');
+  $('dcType').textContent = a ? (msa ? t('Microsoft アカウント') : t('オフライン')) : '';
+  $('dcSwitch').textContent = a ? t('切り替え') : t('追加');
+  $('dcInit').textContent = a ? a.name[0].toUpperCase() : '?';
+  const img = $('dcFace');
+  img.onload = () => img.classList.add('ok');
+  img.onerror = () => img.classList.remove('ok');   // no network: the first letter instead of a broken picture
+  setFace(img, a ? a.uuid : null);
+  $('dcWho').textContent = msa ? t('{0} を Discord と連携します。コスメを使うには連携が必要です', a.name) : t('コスメを使うには Discord 連携が必要です');
+  const off = $('dcOff');
+  off.hidden = msa;
+  off.textContent = !a ? t('先に Microsoft アカウントでログインしてね') : msa ? '' : t('オフラインのアカウントは連携できません。Microsoft アカウントに切り替えてね');
+  $('dlCode').disabled = !msa;
+  $('dlLink').disabled = !msa || dcLinking;
+}
+function dcShowDone(r) {
+  $('dcForm').hidden = true;
+  $('dcDone').hidden = false;
+  $('dcDoneTitle').textContent = t('{0} を Discord と連携しました！', r.name);
+  $('dcDoneNote').textContent = r.role === 'granted' ? t('Member ロールを付けました。コスメも使えます')
+    : r.role === 'not_member' ? t('サーバーに入ってから /fzclient-link をもう一度使うとロールが付きます') : t('コスメも使えます');
+  $('dcDoneClose').focus();
+}
+function openDiscord() {
+  closeShot();   // the screenshot viewer sits above the dialogs and takes the arrow keys and Esc
+  $('dcForm').hidden = false;
+  $('dcDone').hidden = true;
+  dcRefresh();
+  $('dcModal').classList.add('on');
+  if (!$('dlCode').disabled) setTimeout(() => $('dlCode').focus(), 50);
+}
+function closeDiscord() { $('dcModal').classList.remove('on'); }
+$('dcBtn').onclick = openDiscord;
+$('dcClose').onclick = closeDiscord;
+$('dcDoneClose').onclick = closeDiscord;
+$('dcModal').onclick = e => { if (e.target === $('dcModal')) closeDiscord(); };
+$('dcSwitch').onclick = () => { closeDiscord(); $('acctModal').classList.add('on'); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('dcModal').classList.contains('on')) closeDiscord(); });
 $('dlJoin').onclick = () => fz.open.url('https://discord.gg/Py4BYRwbxt');
 $('dlCode').oninput = () => { $('dlCode').value = $('dlCode').value.replace(/\D/g, '').slice(0, 6); };
 $('dlCode').onkeydown = e => { if (e.key === 'Enter') $('dlLink').click(); };
 $('dlLink').onclick = async () => {
+  if (dcLinking) return;
   const code = $('dlCode').value.trim();
   if (!/^\d{6}$/.test(code)) { toast(t('Discord で /fzclient-link を使って出た6桁のコードを入れてね'), true); return; }
+  dcLinking = true;
   $('dlLink').disabled = true;
   try {
     const r = await fz.discord.link(code);
@@ -980,6 +1038,7 @@ $('dlLink').onclick = async () => {
       if (r.role === 'granted') toast(t('{0} を Discord と連携しました！Member ロールを付けました', r.name));
       else if (r.role === 'not_member') toast(t('{0} を Discord と連携しました！サーバーに入ってから /fzclient-link をもう一度使うとロールが付きます', r.name));
       else toast(t('{0} を Discord と連携しました！', r.name));
+      dcShowDone(r);
     } else {
       const err = (r && r.error) || '';
       if (err === 'unknown code' || err === 'bad code') toast(t('コードが違うか、期限（10分）が切れています。Discord で /fzclient-link をやり直してね'), true);
@@ -989,7 +1048,8 @@ $('dlLink').onclick = async () => {
   } catch (e) {
     toast(errText(e), true);
   } finally {
-    $('dlLink').disabled = false;
+    dcLinking = false;
+    $('dlLink').disabled = $('dlCode').disabled;
   }
 };
 
@@ -1052,8 +1112,8 @@ $('recRemove').onclick = async () => {
   const st = await fz.settings.get();
   const pref = st.lang || 'auto';
   setLang(pref === 'auto' ? (/^ja/i.test(info.locale || '') ? 'ja' : 'en') : pref);
+  newsCards();   // before translateDom: it reads the Japanese tags
   translateDom();
-  newsCards();
   document.body.style.visibility = 'visible';
   navDrop();
   // the tab labels change width once the font is in (and in English)

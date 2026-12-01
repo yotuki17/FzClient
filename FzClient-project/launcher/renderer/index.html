@@ -8,6 +8,8 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body style="visibility:hidden">
+<!-- the Discord mark, used by the title bar button and the Discord dialog -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="dcLogo" viewBox="0 0 24 24"><path fill="currentColor" d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.865-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.74 19.74 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.1 13.1 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.291a.074.074 0 0 1 .078-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.009c.12.099.246.198.373.292a.077.077 0 0 1-.006.127 12.3 12.3 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.84 19.84 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></symbol></svg>
 <div class="pano"></div>
 <div class="aurora"><i class="b1"></i><i class="b2"></i><i class="b3"></i></div>
 <div class="tint"></div>
@@ -25,6 +27,7 @@
     <button class="nav" data-page="settings">設定</button>
   </nav>
   <div class="tb-right">
+    <button class="tbi" id="dcBtn" title="Discord 連携" aria-label="Discord 連携"><svg class="dc-logo" viewBox="0 0 24 24"><use href="#dcLogo"/></svg></button>
     <button class="acct" id="acctBtn" title="アカウント"><img id="acctFace" alt=""><span id="acctInit">?</span></button>
     <div class="win">
       <button class="wc" id="wMin" title="最小化"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
@@ -82,14 +85,14 @@
     </div>
     <div class="news glass">
       <b class="news-l">お知らせ</b>
-      <div class="news-h">FzClient 1.6.0</div>
+      <div class="news-h">FzClient 1.6.1</div>
       <ul>
+        <li>NEW：上のバーの Discord ボタンから連携できるように</li>
+        <li>修正：お知らせのバッジが出ていなかった問題</li>
         <li>NEW：Bed Wars のジェネレータータイマーと、アップグレード・罠の HUD</li>
         <li>NEW：チャットの大きさ（文字・幅・高さ）を変えられる</li>
-        <li>NEW：ランチャーから Discord 連携、ログを別ウィンドウで表示</li>
-        <li>NEW：HUD エディタで他の HUD にくっつく・矢印キーで微調整、/fz</li>
+        <li>NEW：ランチャーのログを別ウィンドウで表示</li>
         <li>変更：コスメは Discord と連携した人だけ使えるように</li>
-        <li>修正：ランチャーと Mod の細かい不具合をたくさん修正</li>
       </ul>
     </div>
   </section>
@@ -274,10 +277,6 @@
       <div class="ctl"><label class="chk"><input type="checkbox" id="recSound"> 鳴らす</label></div>
     </div>
     <div class="set">
-      <label>Discord 連携<small>Discord の /fzclient-link で出た6桁のコードを入れると、選んでいるアカウントと連携して Member ロールが付きます</small></label>
-      <div class="ctl"><input type="text" id="dlCode" inputmode="numeric" maxlength="6" placeholder="123456" autocomplete="off"><button class="btn primary" id="dlLink">連携する</button><button class="btn" id="dlJoin">サーバーに参加</button></div>
-    </div>
-    <div class="set">
       <label>ログ<small>ゲームの出力を別のウィンドウで見られます（トークンなどは *** で隠します）</small></label>
       <div class="ctl"><button class="btn primary" id="logsView">ログを見る</button><button class="btn" id="logsOpen">ログフォルダを開く</button></div>
     </div>
@@ -298,6 +297,37 @@
     <div class="d-sec">
       <div class="note">オフライン（シングルプレイ用・サーバーには入れません）</div>
       <div class="inline"><input type="text" id="offName" placeholder="名前（英数字 3〜16 文字）" maxlength="16"><button class="btn" id="offAdd">追加</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- DISCORD LINK DIALOG (title bar button) -->
+<div class="modal" id="dcModal">
+  <div class="dialog" role="dialog" aria-labelledby="dcTitle">
+    <div class="d-h"><span class="dc-title" id="dcTitle"><svg class="dc-logo" viewBox="0 0 24 24"><use href="#dcLogo"/></svg>Discord</span><button class="x" id="dcClose" title="閉じる">×</button></div>
+    <div class="card dc-acct">
+      <span class="dc-face"><img class="acc-face" id="dcFace" alt=""><b id="dcInit"></b></span>
+      <div><b id="dcName"></b><small id="dcType"></small></div>
+      <button class="btn mini" id="dcSwitch">切り替え</button>
+    </div>
+    <div class="note" id="dcWho"></div>
+    <div class="d-sec" id="dcForm">
+      <ol class="dc-steps">
+        <li>Discord の FzClient サーバーで /fzclient-link を使う</li>
+        <li>出てきた6桁のコードを入れる</li>
+      </ol>
+      <div class="inline dc-row"><input type="text" id="dlCode" inputmode="numeric" maxlength="6" placeholder="123456" autocomplete="off" aria-label="6桁のコード"><button class="btn primary" id="dlLink">連携する</button></div>
+      <div class="note warn" id="dcOff" hidden></div>
+    </div>
+    <div class="d-sec dc-done" id="dcDone" hidden>
+      <div class="dc-ok"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+      <b id="dcDoneTitle"></b>
+      <div class="note" id="dcDoneNote"></div>
+      <button class="btn primary" id="dcDoneClose">閉じる</button>
+    </div>
+    <div class="d-sec dc-join">
+      <span class="note">まだサーバーに入っていなければ</span>
+      <button class="btn" id="dlJoin">サーバーに参加</button>
     </div>
   </div>
 </div>

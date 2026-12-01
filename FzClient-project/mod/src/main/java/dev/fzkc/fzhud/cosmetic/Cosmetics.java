@@ -66,7 +66,7 @@ public final class Cosmetics {
 
     /**
      * Cosmetics are only for players whose Minecraft account is linked to Discord (the FzClient bot's
-     * /fzclient-link + /fzlink, or the launcher's Settings > Discord link): the server refuses to store them
+     * /fzclient-link + /fzlink, or the Discord button at the top of the launcher): the server refuses to store them
      * otherwise and only gives out those of linked players. Unlinked, your own are not drawn either, so what you
      * see is what the others see.
      */

@@ -81,7 +81,7 @@ public class CosmeticsScreen extends FzScreen {
      * Shown while this account is not linked to Discord (or that is not known). Half-width brackets on purpose:
      * the game font draws nothing after a full-width "（" in the rest of that line.
      */
-    private static final String NOTICE = "コスメは Discord と連携した人だけ使えます。Discord で /fzclient-link → ゲームで /fzlink <コード> (またはランチャーの「設定 > Discord 連携」)";
+    private static final String NOTICE = "コスメは Discord と連携した人だけ使えます。Discord で /fzclient-link → ゲームで /fzlink <コード> (またはランチャーの上の Discord ボタン)";
 
     private float W() { return Ui.menuW(vw, 580); }
     private float H() { return Ui.menuH(vh, 330); }

@@ -139,6 +139,9 @@ const EN = {
   'NEW：Tab List の設定で「名前と統計の間」「統計どうしの間」を 0〜20 で調整できるように': 'NEW: Tab List settings to adjust the gap between name and stats and between stats (0-20)',
   '改善：Overlay を軽量化（タブの統計の計算を 1 秒 20 回 → 4 回・毎回の作り直しをやめてカクつきを減らした）': 'Better: lighter Overlay (tab stats worked out 4 times a second instead of 20, cached instead of rebuilt, fewer stutters)',
   'NEW：リキュー（R キーで同じゲームにもう一度入る）': 'NEW: Requeue (press R to join the same game again)',
+  'NEW：上のバーの Discord ボタンから連携できるように': 'Link Discord from the new button in the top bar',
+  '修正：お知らせのバッジが出ていなかった問題': 'Fix: news badges were not shown',
+  'NEW：ランチャーのログを別ウィンドウで表示': 'Launcher logs in their own window',
   'NEW：Bed Wars のジェネレータータイマーと、アップグレード・罠の HUD': 'Bed Wars generator timer and team upgrades / traps HUD',
   'NEW：チャットの大きさ（文字・幅・高さ）を変えられる': 'Chat size (text, width, height) can be changed',
   'NEW：ランチャーから Discord 連携、ログを別ウィンドウで表示': 'Link Discord from the launcher, logs in their own window',
@@ -549,7 +552,19 @@ const EN = {
   'ゲームがクラッシュしました（{0}）': 'The game crashed ({0})',
   'コピーする行がありません': 'Nothing to copy', '{0} 行をコピーしました': 'Copied {0} lines', 'コピーできませんでした': 'Could not copy',
   'Discord 連携': 'Discord link',
-  'Discord の /fzclient-link で出た6桁のコードを入れると、選んでいるアカウントと連携して Member ロールが付きます': 'Enter the 6 digit code from /fzclient-link in Discord to link the selected account and get the Member role',
+
+  'Discord の FzClient サーバーで /fzclient-link を使う': 'Use /fzclient-link in the FzClient Discord server',
+  '出てきた6桁のコードを入れる': 'Enter the 6 digit code it gives you', '6桁のコード': '6 digit code',
+  'まだサーバーに入っていなければ': 'Not on the server yet?',
+  '{0} を Discord と連携します。コスメを使うには連携が必要です': 'This links {0} to Discord. Cosmetics need the link',
+  'コスメを使うには Discord 連携が必要です': 'Cosmetics need a linked Discord account',
+  '先に Microsoft アカウントでログインしてね': 'Sign in with a Microsoft account first',
+  'オフラインのアカウントは連携できません。Microsoft アカウントに切り替えてね': 'Offline accounts cannot be linked. Switch to a Microsoft account',
+  'Member ロールを付けました。コスメも使えます': 'You got the Member role, and cosmetics work now',
+  'サーバーに入ってから /fzclient-link をもう一度使うとロールが付きます': 'Join the server and use /fzclient-link again to get the role',
+  'コスメも使えます': 'Cosmetics work now',
+  // the tags on the home screen's news cards (app.js newsCards)
+  '修正': 'Fix', '改善': 'Improved',
   '連携する': 'Link', 'サーバーに参加': 'Join the server',
   'Discord で /fzclient-link を使って出た6桁のコードを入れてね': 'Enter the 6 digit code from /fzclient-link in Discord',
   '{0} を Discord と連携しました！Member ロールを付けました': 'Linked {0} to Discord! You got the Member role',
@@ -628,7 +643,7 @@ function t(ja, ...args) {
   return s;
 }
 function setLang(l) { LANG = l === 'en' ? 'en' : 'ja'; document.documentElement.lang = LANG; }
-// Translates the static page (text nodes, title / placeholder attributes) once, at start.
+// Translates the static page (text nodes, title / placeholder / aria-label attributes) once, at start.
 function translateDom() {
   if (LANG !== 'en') return;
   const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -637,7 +652,7 @@ function translateDom() {
     if (key && EN[key] != null) n.nodeValue = raw.replace(key, EN[key]);
     else if (EN[raw] != null) n.nodeValue = EN[raw];
   }
-  document.querySelectorAll('[title],[placeholder]').forEach(e => {
-    for (const a of ['title', 'placeholder']) if (e.hasAttribute(a) && EN[e.getAttribute(a)] != null) e.setAttribute(a, EN[e.getAttribute(a)]);
+  document.querySelectorAll('[title],[placeholder],[aria-label]').forEach(e => {
+    for (const a of ['title', 'placeholder', 'aria-label']) if (e.hasAttribute(a) && EN[e.getAttribute(a)] != null) e.setAttribute(a, EN[e.getAttribute(a)]);
   });
 }

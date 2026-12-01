@@ -1287,7 +1287,7 @@ Party Relay を試す・Discord の Webhook	Test Party Relay (Discord webhook)
 Discord VC の認証・Windows	Discord VC sign-in (Windows)
 FzClient のコマンド・クリックでチャット欄に入れる	FzClient commands (click one to put it in the chat box)
 日本語入力欄を開く	Open the Japanese input box
-コスメは Discord と連携した人だけ使えます。Discord で /fzclient-link → ゲームで /fzlink <コード> (またはランチャーの「設定 > Discord 連携」)	Cosmetics are only for players linked to Discord. In Discord: /fzclient-link → in the game: /fzlink <code> (or the launcher's Settings > Discord link)
+コスメは Discord と連携した人だけ使えます。Discord で /fzclient-link → ゲームで /fzlink <コード> (またはランチャーの上の Discord ボタン)	Cosmetics are only for players linked to Discord. In Discord: /fzclient-link → in the game: /fzlink <code> (or the Discord button at the top of the launcher)
 Discord 連携が必要です	Discord link needed
 Discord 連携を確認できていません	Could not check the Discord link yet
 今はプレビューだけです。自分にもほかの人にも表示されません	Only a preview for now: neither you nor others see them

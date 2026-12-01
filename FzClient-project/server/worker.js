@@ -11,7 +11,7 @@
 //        Proven like joining a server: the game did a Mojang session "join" with serverId, checked here with
 //        hasJoined, so only the account's owner can change it. cape = optional PNG (base64) for a custom cape.
 //        -> {ok: true, linked: true, capeHash}. Cosmetics are only for players whose Minecraft account is linked
-//        to Discord (the bot's links table: /fzclient-link + /fzlink, or the launcher's Settings > Discord link):
+//        to Discord (the bot's links table: /fzclient-link + /fzlink, or the Discord button at the top of the launcher):
 //        an unlinked player gets 403 {error: 'not linked', linked: false, ok: false} (checked after the identity
 //        check, so it tells nothing about other players). The ok: false is for the released mod 1.5.0, which
 //        only looks at whether "ok" is there: it then counts the request as done instead of retrying every minute.
@@ -623,8 +623,8 @@ async function discordVc(req, env, url) {
 //
 //   POST /discord/interactions   Discord's Interactions Endpoint URL (slash commands, signed with Ed25519):
 //        /fzclient ign:<name>     when that player started using FzClient, online now or not, their level
-//        /fzclient-link           a 6 digit code; typed in the game as /fzlink <code> (or put in the launcher's
-//                                 Settings > Discord link) it links the two accounts (and gives the FzClient role
+//        /fzclient-link           a 6 digit code; typed in the game as /fzlink <code> (or entered with the Discord
+//                                 button at the top of the launcher) it links the two accounts (and gives the FzClient role
 //                                 in FzClient's own server)
 //        /fzclient-unlink         takes your own link back (and the FzClient role)
 //        /fzclient-version        the newest version, its news lines and the download buttons (only you see it)
@@ -1057,8 +1057,8 @@ async function cmdLink(env, it) {
     if (r && r.meta && r.meta.changes === 1) code = c;
   }
   if (!code) return reply(bi('エラーが起きました。少ししてからもう一度試してね。', 'Something went wrong. Try again in a bit.'), true);
-  return reply(bi(`FzClient を起動して、チャットに \`/fzlink ${code}\` と入力してね（10分有効・他の人に見せないで）。\nランチャーの「設定 > Discord 連携」にコードを入れても連携できます。` + exJ,
-    `Start FzClient and type \`/fzlink ${code}\` in the chat (valid for 10 minutes, keep it to yourself).\nYou can also put the code in the launcher's Settings > Discord link.` + exE), true);
+  return reply(bi(`FzClient を起動して、チャットに \`/fzlink ${code}\` と入力してね（10分有効・他の人に見せないで）。\nランチャーの上にある Discord ボタンからコードを入れても連携できます。` + exJ,
+    `Start FzClient and type \`/fzlink ${code}\` in the chat (valid for 10 minutes, keep it to yourself).\nYou can also put the code in the Discord button at the top of the launcher.` + exE), true);
 }
 
 /** /fzclient-unlink: takes your own link back, and the FzClient role in FzClient's server. */
@@ -1217,7 +1217,7 @@ function cmdHelp(env, it) {
     + (add ? `（[ここから追加](${add})）` : '') + '\n\n'
     + '**連携のしかた**\n'
     + '　1. `/fzclient-link` を使う（認証パネルの「FzClient と連携」ボタンでも OK）。あなたにだけ 6 桁のコードが出ます\n'
-    + '　2. FzClient のチャットに `/fzlink 123456` のように入力するか、ランチャーの「設定 > Discord 連携」にコードを入れる\n'
+    + '　2. FzClient のチャットに `/fzlink 123456` のように入力するか、ランチャーの上にある Discord ボタンからコードを入れる\n'
     + '　コードは 10 分有効。FzClient のサーバーでは連携するとロールが付きます。';
   const en = '**Commands**\n'
     + '`/fzclient ign:<name>` … when that player started using FzClient, online or not, their level\n'
@@ -1231,7 +1231,7 @@ function cmdHelp(env, it) {
     + (add ? ` ([add it here](${add}))` : '') + '\n\n'
     + '**How to link**\n'
     + '　1. Use `/fzclient-link` (or the "Link FzClient" button on the verify panel). A 6-digit code is shown only to you\n'
-    + '　2. Type it in the FzClient chat, like `/fzlink 123456`, or put it in the launcher\'s Settings > Discord link\n'
+    + '　2. Type it in the FzClient chat, like `/fzlink 123456`, or use the Discord button at the top of the launcher\n'
     + '　The code is valid for 10 minutes. In the FzClient server, linking gives you the role.';
   return json({ type: 4, data: {
     embeds: [{ title: 'FzClient bot ヘルプ / Help', description: ja + '\n\n───────────────\n\n' + en, color: 0x8b5cf6 }],
@@ -1290,13 +1290,13 @@ async function cmdVerifyPanel(env, it) {
   const ja = (guestRole ? `**✅ 認証する** … だれでも押すだけで <@&${guestRole}> がもらえて、サーバーのチャンネルが見られるようになります。\n\n` : '')
     + `**🔗 FzClient と連携** … Discord と Minecraft アカウントを連携${linkGets ? 'すると' + linkGets + ' がもらえます' : 'します'}。\n`
     + '　1. ボタンを押す（あなたにだけ 6 桁のコードが表示されます。連携済みの人はロールだけ付きます）\n'
-    + '　2. FzClient を起動して、チャットに `/fzlink 123456` のようにコードを入力（ランチャーの「設定 > Discord 連携」に入れても OK）\n'
+    + '　2. FzClient を起動して、チャットに `/fzlink 123456` のようにコードを入力（ランチャーの上にある Discord ボタンから入れても OK）\n'
     + '　コードは 10 分有効。Microsoft アカウントでログインしている FzClient 1.5.0 以降が必要です。\n'
     + '　連携をやめるときは `/fzclient-unlink`。';
   const en = (guestRole ? `**✅ Verify** … anyone gets <@&${guestRole}> with one press and can see the server channels.\n\n` : '')
     + `**🔗 Link FzClient** … link your Discord and Minecraft accounts${linkGets ? ' to get' + linkGets : ''}.\n`
     + '　1. Press the button (a 6-digit code is shown only to you; already linked? you just get the role)\n'
-    + '　2. Start FzClient and type the code in the chat, like `/fzlink 123456` (or put it in the launcher\'s Settings > Discord link)\n'
+    + '　2. Start FzClient and type the code in the chat, like `/fzlink 123456` (or use the Discord button at the top of the launcher)\n'
     + '　The code is valid for 10 minutes. Needs FzClient 1.5.0 or newer, signed in with a Microsoft account.\n'
     + '　To take the link back, use `/fzclient-unlink`.';
   const embed = { title: 'FzClient 認証 / Verification', description: ja + '\n\n───────────────\n\n' + en, color: 0x8b5cf6 };
