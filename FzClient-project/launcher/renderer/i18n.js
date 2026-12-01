@@ -148,6 +148,7 @@ const EN = {
   'キャンセル': 'Cancel',
   '{0} の Discord 連携を解除しました': 'Unlinked {0} from Discord',
   '解除できませんでした。少ししてからもう一度試してね': 'Could not unlink. Please try again in a moment',
+  '変更：Watcher のタグを新しいブラックリスト API で取得（確認中は灰色）': 'Change: Watcher tags use the new blacklist API (pending reports in grey)',
   'NEW：連携済みのアカウントは Discord の画面に「連携済み」と表示': 'Linked accounts now show as linked in the Discord dialog',
   'NEW：ランチャーから Discord 連携を解除できるように': 'Unlink Discord from the launcher',
   '修正：アカウント一覧の顔がつぶれていた問題': 'Fix: squashed faces in the account list',

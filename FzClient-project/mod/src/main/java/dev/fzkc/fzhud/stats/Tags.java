@@ -20,7 +20,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Player tags from Watcher and Xadia (community lists of cheaters, snipers and so on). Both need the player's
+ * Player tags from Watcher (its blacklist) and Xadia (community lists of cheaters, snipers and so on). Both need the player's
  * own API key from that service. Results are kept for ten minutes.
  */
 public final class Tags {
@@ -82,7 +82,8 @@ public final class Tags {
         if (watcherOn() && !e.watcherLoading && now - e.watcherAt > FRESH_MS && now - e.watcherFail > RETRY_MS) {
             e.watcherLoading = true;
             verbose.add(id);
-            POOL.execute(() -> loadWatcher(id, e));
+            String name = tabName(id);
+            POOL.execute(() -> loadWatcher(id, name, e));
         }
         if (xadiaOn() && !e.xadiaLoading && now - e.xadiaAt > FRESH_MS && now - e.xadiaFail > RETRY_MS) {
             e.xadiaLoading = true;
@@ -107,7 +108,8 @@ public final class Tags {
             Entry e = CACHE.computeIfAbsent(id, k -> new Entry());
             if (watcherOn() && !e.watcherLoading && now - e.watcherAt > FRESH_MS && now - e.watcherFail > RETRY_MS) {
                 e.watcherLoading = true;
-                POOL.execute(() -> loadWatcher(id, e));
+                String name = tabName(id);
+                POOL.execute(() -> loadWatcher(id, name, e));
             }
             if (xadiaOn() && !e.xadiaLoading && now - e.xadiaAt > FRESH_MS && now - e.xadiaFail > RETRY_MS) {
                 e.xadiaLoading = true;
@@ -169,45 +171,71 @@ public final class Tags {
 
     // ------------------------------------------------------------------ Watcher
 
-    private static void loadWatcher(UUID id, Entry e) {
+    /**
+     * The player's name from the tab list, or null (not in this lobby, or a nicked / NPC entry). Only real accounts
+     * (version 4 UUIDs) count: a nick's name could belong to someone else on the blacklist.
+     */
+    private static String tabName(UUID id) {
         try {
+            if (id.version() != 4) return null;
+            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getMinecraft();
+            if (mc.thePlayer == null || mc.thePlayer.sendQueue == null) return null;
+            net.minecraft.client.network.NetworkPlayerInfo info = mc.thePlayer.sendQueue.getPlayerInfo(id);
+            String n = info == null || info.getGameProfile() == null ? null : info.getGameProfile().getName();
+            return n != null && n.matches("\\w{1,16}") ? n : null;
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    /**
+     * Watcher's blacklist (GET /api/v1/blacklist/name/{ign}, key in an "Authorization: Bearer" header). It is looked
+     * up by name, so the name comes from the tab list, or from Watcher's UUID to IGN lookup when the player is not
+     * in this lobby (/pv); the entry only counts when its UUID is this player's.
+     */
+    private static void loadWatcher(UUID id, String name, Entry e) {
+        try {
+            if (id.version() != 4) {            // nicks and NPCs: nothing to look up
+                e.watcher = Collections.emptyList();
+                e.watcherAt = System.currentTimeMillis();
+                e.watcherError = null;
+                return;
+            }
             if (!reserveWatcher()) {
                 e.watcherFail = System.currentTimeMillis() - RETRY_MS + 15_000L;   // try again in 15 s
                 return;
             }
-            String key = Modules.statsWatcherKey.get().trim();
-            String body = Http.get("Watcher", "https://api.watchertag.com/api/v1/cubelify?key="
-                    + URLEncoder.encode(key, "UTF-8") + "&id=" + id, null, null);   // the dashed UUID, as Cubelify sends it
-            JsonElement root = new JsonParser().parse(body);
-            JsonObject r = root.isJsonObject() ? root.getAsJsonObject() : new JsonObject();
-            if (root.isJsonArray()) r.add("tags", root);
-            JsonElement err = r.get("error");
-            boolean failed = err != null && err.isJsonPrimitive()
-                    && (err.getAsJsonPrimitive().isBoolean() ? err.getAsBoolean() : !err.getAsString().isEmpty() && !"false".equals(err.getAsString()));
-            if (failed) {
-                String code = PlayerData.str(r, "code");
-                throw new java.io.IOException("Watcher: " + (code == null ? "error" : code));
-            }
-            List<Tag> tags = new ArrayList<>();
-            JsonElement tagsEl = r.get("tags");
-            JsonArray arr = tagsEl != null && tagsEl.isJsonArray() ? tagsEl.getAsJsonArray() : null;
-            if (arr != null) {
-                for (JsonElement te : arr) {
-                    if (!te.isJsonObject()) continue;
-                    JsonObject t = te.getAsJsonObject();
-                    // Cubelify tags: "text" is optional, many only have an icon and a tooltip
-                    String text = clean(PlayerData.str(t, "text"));
-                    String tip = clean(PlayerData.str(t, "tooltip"));
-                    String icon = clean(PlayerData.str(t, "icon")).replaceFirst("^mdi-", "");
-                    String label = !text.isEmpty() ? text : !tip.isEmpty() ? tip : icon;
-                    if (label.isEmpty()) label = "Tag";
-                    if (label.equals(tip)) tip = "";
-                    String color = colorOf(t.get("color"));
-                    tags.add(new Tag("Watcher", badge(watcherIcon(label), color),
-                            color + "§l" + label + "§r" + (tip.isEmpty() ? "" : " §7(" + tip + ")")));
+            String auth = "Bearer " + Modules.statsWatcherKey.get().trim();
+            String undashed = id.toString().replace("-", "");
+            if (name == null) {
+                JsonObject p = new JsonParser().parse(Http.get("Watcher", "https://api.watchertag.com/api/v1/player/ign?uuid="
+                        + undashed, "Authorization", auth)).getAsJsonObject();
+                String n = PlayerData.str(p, "ign");
+                if (n == null || !n.matches("\\w{1,16}")) throw new java.io.IOException("Watcher: name not found");
+                name = n;
+                if (!reserveWatcher()) {
+                    e.watcherFail = System.currentTimeMillis() - RETRY_MS + 15_000L;
+                    return;
                 }
             }
-            if (verbose.remove(id)) {
+            List<Tag> tags = new ArrayList<>();
+            String body;
+            try {
+                body = Http.get("Watcher", "https://api.watchertag.com/api/v1/blacklist/name/" + URLEncoder.encode(name, "UTF-8"),
+                        "Authorization", auth);
+            } catch (Http.Status s) {
+                if (s.code != 404) throw s;
+                body = null;                    // 404 = not on the blacklist
+            }
+            JsonObject r = body == null ? null : new JsonParser().parse(body).getAsJsonObject();
+            JsonElement entryEl = r == null ? null : r.get("entry");
+            JsonElement bl = r == null ? null : r.get("blacklisted");
+            boolean listed = bl != null && bl.isJsonPrimitive() && bl.getAsBoolean() && entryEl != null && entryEl.isJsonObject();
+            if (listed) {
+                JsonObject en = entryEl.getAsJsonObject();
+                String u = PlayerData.str(en, "uuid");
+                // the name may now belong to someone else than the listed player
+                if (u == null || u.replace("-", "").equalsIgnoreCase(undashed)) tags.addAll(watcherTags(en));
             }
             e.watcher = tags;
             e.watcherAt = System.currentTimeMillis();
@@ -223,8 +251,52 @@ public final class Tags {
             e.watcherError = m.startsWith("Watcher") ? m : "Watcher: " + m;
             logProblem(e.watcherError);
         } finally {
+            verbose.remove(id);
             e.watcherLoading = false;
         }
+    }
+
+    /** One tag per type (blatant, closet, boosting, sniper); grey while the report is still "pending". */
+    private static List<Tag> watcherTags(JsonObject en) {
+        List<String> types = strings(en.get("type")), status = strings(en.get("status")), cheats = strings(en.get("cheats"));
+        boolean evidenced = status.contains("evidenced");
+        boolean pending = !evidenced && status.contains("pending");
+        String detail = clean(PlayerData.str(en, "detail"));
+        StringBuilder tip = new StringBuilder();
+        if (!cheats.isEmpty()) tip.append(String.join(", ", cheats));
+        if (!detail.isEmpty()) tip.append(tip.length() > 0 ? " - " : "").append(detail.length() > 80 ? detail.substring(0, 80) + "…" : detail);
+        if (pending) tip.append(tip.length() > 0 ? " / " : "").append("確認中");
+        if (types.isEmpty()) {
+            String shown = clean(PlayerData.str(en, "tag_display"));
+            types.add(shown.isEmpty() ? "blacklist" : shown);
+        }
+        List<Tag> out = new ArrayList<>();
+        for (String t : types) {
+            String key = t.toLowerCase(Locale.ROOT);
+            String color = pending ? "§7" : key.equals("blatant") ? "§4" : key.equals("closet") ? "§c"
+                    : key.equals("boosting") ? "§d" : key.equals("sniper") ? "§6" : "§c";
+            String label = Character.toUpperCase(t.charAt(0)) + t.substring(1);
+            out.add(new Tag("Watcher", badge(watcherIcon(t), color),
+                    color + "§l" + label + "§r" + (tip.length() == 0 ? "" : " §7(" + tip + ")")));
+        }
+        return out;
+    }
+
+    private static List<String> strings(JsonElement el) {
+        List<String> out = new ArrayList<>();
+        if (el == null) return out;
+        if (el.isJsonArray()) {
+            for (JsonElement x : el.getAsJsonArray()) {
+                if (x.isJsonPrimitive()) {
+                    String s = clean(x.getAsString());
+                    if (!s.isEmpty()) out.add(s);
+                }
+            }
+        } else if (el.isJsonPrimitive()) {
+            String s = clean(el.getAsString());
+            if (!s.isEmpty()) out.add(s);
+        }
+        return out;
     }
 
     private static synchronized boolean reserveWatcher() {

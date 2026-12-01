@@ -1511,7 +1511,7 @@ function registerSoon(env, ctx) {
 async function botStatus(env, ctx) {
   await botTables(env);
   registerSoon(env, ctx);
-  return json({ commands: await stateGet(env, 'commands_status'), announced: await stateGet(env, 'announced'), cron: await stateGet(env, 'cron_last'), github: await stateGet(env, 'announce_status') });
+  return json({ commands: await stateGet(env, 'commands_status'), announced: await stateGet(env, 'announced'), since_post: await stateGet(env, 'announce_count'), cron: await stateGet(env, 'cron_last'), github: await stateGet(env, 'announce_status') });
 }
 
 const unescapeHtml = s => s.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').trim();
@@ -1542,7 +1542,6 @@ async function releaseNews(tag) {
   }
 }
 
-/** Posts a new GitHub release to every channel set with /fzclient-setup (once per release). */
 /** The newest published release. GitHub's API often turns Cloudflare away (shared rate limit), so the
  *  github.com/.../releases/latest redirect (which also skips drafts and pre-releases) is the fallback. */
 async function latestRelease(env) {
@@ -1568,6 +1567,9 @@ function releaseEmbed(rel, tag, news) {
   };
 }
 
+/** A release post goes out for every 5th release only (asked on 2026-12-01). */
+const ANNOUNCE_EVERY = 5;
+
 async function announceRelease(env) {
   if (!env.DISCORD_BOT_TOKEN) return;
   const rel = await latestRelease(env);
@@ -1582,7 +1584,15 @@ async function announceRelease(env) {
     return;
   }
   if (last === tag && (await stateGet(env, 'announce_done')) === 'all') return;
-  if (last !== tag) await setAll([['announced', tag], ['announce_done', '[]'], ['announce_runs', '0']]);
+  if (last !== tag) {
+    // only every ANNOUNCE_EVERY-th release is posted; the others are just remembered (announce_count = releases since the last post)
+    const count = (Number(await stateGet(env, 'announce_count')) || 0) + 1;
+    if (count < ANNOUNCE_EVERY) {
+      await setAll([['announced', tag], ['announce_done', 'all'], ['announce_count', String(count)]]);
+      return;
+    }
+    await setAll([['announced', tag], ['announce_done', '[]'], ['announce_runs', '0'], ['announce_count', '0']]);
+  }
   // a server Discord keeps failing for (5xx) is given up on after a dozen runs
   const runs = Number(await stateGet(env, 'announce_runs')) || 0;
   await stateSet(env, 'announce_runs', String(runs + 1));
