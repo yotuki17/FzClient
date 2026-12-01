@@ -17,6 +17,8 @@
 //        only looks at whether "ok" is there: it then counts the request as done instead of retrying every minute.
 //   POST /cos/linked {name, serverId}           -> {linked: true | false} (proven like /cos/set): may this player
 //        use cosmetics? The game asks when the Cosmetics page opens (at most once a minute). /profile answers it too.
+//   POST /unlink {name, serverId}               -> {ok: true, unlinked: true | false} (proven like /cos/set): the
+//        launcher's "unlink" button. Takes this Minecraft account's link back (and the FzClient role), like /fzclient-unlink.
 //   POST /cos/get  {"uuids":[...]}              -> {"cosmetics":{uuid: data}} only players linked to Discord right
 //        now: stored cosmetics stay, so unlinking (/fzclient-unlink, admin unlink, the link moving to another
 //        account) hides them at once and linking again brings them back.
@@ -1058,7 +1060,7 @@ async function cmdLink(env, it) {
   }
   if (!code) return reply(bi('エラーが起きました。少ししてからもう一度試してね。', 'Something went wrong. Try again in a bit.'), true);
   return reply(bi(`FzClient を起動して、チャットに \`/fzlink ${code}\` と入力してね（10分有効・他の人に見せないで）。\nランチャーの上にある Discord ボタンからコードを入れても連携できます。` + exJ,
-    `Start FzClient and type \`/fzlink ${code}\` in the chat (valid for 10 minutes, keep it to yourself).\nYou can also put the code in the Discord button at the top of the launcher.` + exE), true);
+    `Start FzClient and type \`/fzlink ${code}\` in the chat (valid for 10 minutes, keep it to yourself).\nYou can also enter the code with the Discord button at the top of the launcher.` + exE), true);
 }
 
 /** /fzclient-unlink: takes your own link back, and the FzClient role in FzClient's server. */
@@ -1393,6 +1395,19 @@ async function linkFromGame(env, body) {
   return json({ ok: true, role: await grantRole(env, row.discord_id) });
 }
 
+/** POST /unlink from the launcher: takes the link of this (proven) Minecraft account back, like /fzclient-unlink. */
+async function unlinkFromLauncher(env, body) {
+  const v = await verify(env, body.name, body.serverId);
+  if (!v.id) return json({ error: 'not verified', status: v.status }, 403);
+  await botTables(env);
+  const ids = ((await env.DB.prepare('SELECT discord_id FROM links WHERE uuid = ?1').bind(v.id).all()).results || [])
+    .map(r => String(r.discord_id));
+  if (!ids.length) return json({ ok: true, unlinked: false });
+  await env.DB.prepare('DELETE FROM links WHERE uuid = ?1').bind(v.id).run();
+  for (const d of ids) await removeRole(env, d, 'FzClient account unlinked (launcher)');
+  return json({ ok: true, unlinked: true });
+}
+
 /** POST /profile from the game at each start: "using FzClient since" and whether others may see it (proven).
  *  It also remembers the address it came from for the /fzclient online status (see presenceTag). */
 async function profileFromGame(env, req, body) {
@@ -1625,6 +1640,7 @@ export default {
     if (url.pathname === '/hello') return helloFromGame(env, req, body);
     if (url.pathname === '/bye') return byeFromGame(env, req, body);
     if (url.pathname === '/link') return linkFromGame(env, body);
+    if (url.pathname === '/unlink') return unlinkFromLauncher(env, body);
     if (url.pathname === '/profile') return profileFromGame(env, req, body);
 
     if (url.pathname === '/check') {

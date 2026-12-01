@@ -97,6 +97,8 @@ contextBridge.exposeInMainWorld('fz', {
   },
   discord: {
     link: code => ipcRenderer.invoke('discord:link', code),
+    status: () => ipcRenderer.invoke('discord:status'),
+    unlink: () => ipcRenderer.invoke('discord:unlink'),
   },
   update: {
     status: () => ipcRenderer.invoke('update:status'),

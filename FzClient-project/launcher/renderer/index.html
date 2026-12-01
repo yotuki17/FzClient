@@ -85,14 +85,14 @@
     </div>
     <div class="news glass">
       <b class="news-l">お知らせ</b>
-      <div class="news-h">FzClient 1.6.1</div>
+      <div class="news-h">FzClient 1.6.2</div>
       <ul>
+        <li>NEW：連携済みのアカウントは Discord の画面に「連携済み」と表示</li>
+        <li>NEW：ランチャーから Discord 連携を解除できるように</li>
+        <li>修正：アカウント一覧の顔がつぶれていた問題</li>
         <li>NEW：上のバーの Discord ボタンから連携できるように</li>
-        <li>修正：お知らせのバッジが出ていなかった問題</li>
         <li>NEW：Bed Wars のジェネレータータイマーと、アップグレード・罠の HUD</li>
         <li>NEW：チャットの大きさ（文字・幅・高さ）を変えられる</li>
-        <li>NEW：ランチャーのログを別ウィンドウで表示</li>
-        <li>変更：コスメは Discord と連携した人だけ使えるように</li>
       </ul>
     </div>
   </section>
@@ -311,6 +311,15 @@
       <button class="btn mini" id="dcSwitch">切り替え</button>
     </div>
     <div class="note" id="dcWho"></div>
+    <div class="d-sec dc-check" id="dcCheck" hidden><i></i><span>連携を確認中…</span></div>
+    <div class="d-sec" id="dcLinkedSec" hidden>
+      <div class="dc-linked"><div class="dc-ok"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><div><b>Discord と連携済み</b><small>コスメが使えます</small></div></div>
+      <button class="dc-relink" id="dcUnlink">連携を解除</button>
+      <div class="dc-sure" id="dcSure" hidden>
+        <span>解除するとコスメが使えなくなり、FzClient サーバーのロールも外れます。解除する？</span>
+        <div class="inline"><button class="btn mini" id="dcSureNo">キャンセル</button><button class="btn mini danger" id="dcSureYes">解除する</button></div>
+      </div>
+    </div>
     <div class="d-sec" id="dcForm">
       <ol class="dc-steps">
         <li>Discord の FzClient サーバーで /fzclient-link を使う</li>

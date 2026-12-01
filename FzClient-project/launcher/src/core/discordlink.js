@@ -26,4 +26,32 @@ async function link(acc, code) {
   try { return await res.json(); } catch { return { error: 'HTTP ' + res.status }; }
 }
 
-module.exports = { link };
+/** A Mojang session "join" with a fresh serverId, then POST {name, serverId} to the server, which checks that join. */
+async function proven(acc, path) {
+  const serverId = crypto.randomBytes(16).toString('hex');
+  const join = await net.fetch('https://sessionserver.mojang.com/session/minecraft/join', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ accessToken: acc.accessToken, selectedProfile: String(acc.uuid).replace(/-/g, ''), serverId }),
+  });
+  if (join.status !== 204 && !join.ok) return { error: 'join failed', status: join.status };
+  const res = await net.fetch(SERVER + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: acc.name, serverId }),
+  });
+  try { return await res.json(); } catch { return { error: 'HTTP ' + res.status }; }
+}
+
+/** Whether this account is linked now (the server's /cos/linked). Resolves to { linked } or { error }. */
+async function status(acc) {
+  const r = await proven(acc, '/cos/linked');
+  return typeof r.linked === 'boolean' ? { linked: r.linked } : { error: r.error || 'bad answer' };
+}
+
+/** Takes this account's link back (the server's /unlink, like /fzclient-unlink). Resolves to { ok, unlinked } or { error }. */
+function unlink(acc) {
+  return proven(acc, '/unlink');
+}
+
+module.exports = { link, status, unlink };

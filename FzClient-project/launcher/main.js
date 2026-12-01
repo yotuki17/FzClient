@@ -885,7 +885,25 @@ ipcMain.handle('skins:cape', async (e, id) => skins.cape((await msaAccount()).ac
 // ---------------------------------------------------------------- Discord link (same as /fzlink in the game)
 ipcMain.handle('discord:link', async (e, code) => {
   const acc = await msaAccount();
-  return { ...(await discordLink.link(acc, code)), name: acc.name };
+  const r = await discordLink.link(acc, code);
+  if (r && r.ok) dcLinked.set(acc.uuid, { linked: true, at: Date.now() });
+  return { ...r, name: acc.name };
+});
+ipcMain.handle('discord:unlink', async () => {
+  const acc = await msaAccount();
+  const r = await discordLink.unlink(acc);
+  if (r && r.ok) dcLinked.set(acc.uuid, { linked: false, at: Date.now() });
+  return { ...r, name: acc.name };
+});
+// "linked already?" for the dialog: one Mojang join per account every 10 minutes at most
+const dcLinked = new Map();
+ipcMain.handle('discord:status', async () => {
+  const acc = await msaAccount();
+  const c = dcLinked.get(acc.uuid);
+  if (c && Date.now() - c.at < 10 * 60 * 1000) return { linked: c.linked, uuid: acc.uuid };
+  const r = await discordLink.status(acc);
+  if (typeof r.linked === 'boolean') dcLinked.set(acc.uuid, { linked: r.linked, at: Date.now() });
+  return { ...r, uuid: acc.uuid };
 });
 
 // ---------------------------------------------------------------- PC optimisation

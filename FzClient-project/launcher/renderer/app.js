@@ -1000,22 +1000,68 @@ function dcRefresh() {
   $('dlLink').disabled = !msa || dcLinking;
 }
 function dcShowDone(r) {
-  $('dcForm').hidden = true;
-  $('dcDone').hidden = false;
+  dcView('done');
   $('dcDoneTitle').textContent = t('{0} を Discord と連携しました！', r.name);
   $('dcDoneNote').textContent = r.role === 'granted' ? t('Member ロールを付けました。コスメも使えます')
     : r.role === 'not_member' ? t('サーバーに入ってから /fzclient-link をもう一度使うとロールが付きます') : t('コスメも使えます');
   $('dcDoneClose').focus();
 }
+/** Which part of the dialog shows: 'check' (asking the server), 'linked', 'form' or 'done'. */
+function dcView(v) {
+  $('dcCheck').hidden = v !== 'check';
+  $('dcLinkedSec').hidden = v !== 'linked';
+  $('dcForm').hidden = v !== 'form';
+  $('dcDone').hidden = v !== 'done';
+  $('dcSure').hidden = true;
+  $('dcUnlink').hidden = false;
+  $('dcWho').hidden = v === 'linked' || v === 'check';
+  if (v === 'form' && !$('dlCode').disabled) setTimeout(() => $('dlCode').focus(), 50);
+}
+let dcAsk = 0;
+/** Asks the server whether the selected account is linked; the code form if not (or if it cannot tell). */
+async function dcCheck() {
+  const a = current();
+  if (!a || a.type !== 'msa') { dcView('form'); return; }
+  const n = ++dcAsk;
+  dcView('check');
+  let r = null;
+  try { r = await fz.discord.status(); } catch { r = null; }
+  if (n !== dcAsk || !$('dcModal').classList.contains('on')) return;   // closed or switched meanwhile
+  const now = current();
+  if (!now || !r || r.uuid !== now.uuid) { dcView('form'); return; }
+  dcView(r.linked ? 'linked' : 'form');
+}
 function openDiscord() {
   closeShot();   // the screenshot viewer sits above the dialogs and takes the arrow keys and Esc
-  $('dcForm').hidden = false;
-  $('dcDone').hidden = true;
   dcRefresh();
   $('dcModal').classList.add('on');
-  if (!$('dlCode').disabled) setTimeout(() => $('dlCode').focus(), 50);
+  dcCheck();
 }
-function closeDiscord() { $('dcModal').classList.remove('on'); }
+function closeDiscord() { $('dcModal').classList.remove('on'); dcAsk++; }
+// unlinking asks first (cosmetics stop working and the server role goes)
+let dcUnlinking = false;
+$('dcUnlink').onclick = () => { $('dcUnlink').hidden = true; $('dcSure').hidden = false; $('dcSureNo').focus(); };
+$('dcSureNo').onclick = () => { $('dcSure').hidden = true; $('dcUnlink').hidden = false; };
+$('dcSureYes').onclick = async () => {
+  if (dcUnlinking) return;
+  dcUnlinking = true;
+  $('dcSureYes').disabled = $('dcSureNo').disabled = true;
+  try {
+    const r = await fz.discord.unlink();
+    if (r && r.ok) {
+      toast(t('{0} の Discord 連携を解除しました', r.name));
+      dcView('form');
+    } else {
+      const who = r && (r.error === 'not verified' || r.error === 'join failed');
+      toast(who ? t('アカウントの確認に失敗しました。少ししてからもう一度試してね') : t('解除できませんでした。少ししてからもう一度試してね'), true);
+    }
+  } catch (e) {
+    toast(errText(e), true);
+  } finally {
+    dcUnlinking = false;
+    $('dcSureYes').disabled = $('dcSureNo').disabled = false;
+  }
+};
 $('dcBtn').onclick = openDiscord;
 $('dcClose').onclick = closeDiscord;
 $('dcDoneClose').onclick = closeDiscord;
