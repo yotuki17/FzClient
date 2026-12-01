@@ -75,6 +75,8 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 0; pointer-events
 .acct { margin-top: 12px; width: 34px; height: 34px; border-radius: 9px; border: 1px solid rgba(255,255,255,.14); background: var(--panel2); cursor: pointer;
   padding: 0; overflow: hidden; display: grid; place-items: center; transition: border-color .2s; }
 .acct:hover { border-color: var(--cyan); }
+/* the account is chosen from the card on the home page; the title bar keeps only the Discord button */
+.acct[hidden] { display: none; }
 .acct img { width: 100%; height: 100%; image-rendering: pixelated; display: none; }
 .acct img.ok { display: block; }
 .acct img.ok + span { display: none; }

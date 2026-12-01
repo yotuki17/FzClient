@@ -126,7 +126,7 @@ public class StatsCommand extends CommandBase {
     }
 
     private static void show(UUID id, String name, Game game, Game.Mode mode, History.Period period) {
-        Tags.get(id);   // start the tag lookups at the same time
+        Tags.get(id, name);   // start the tag lookups at the same time
         if (game == Game.BEDWARS) Sessions.get(id, period);
         StatsApi.fetch(id, name, d -> {
             // give the tags a moment (they are fetched in parallel), then print everything together

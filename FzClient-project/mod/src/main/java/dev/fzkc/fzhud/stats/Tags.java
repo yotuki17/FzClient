@@ -75,6 +75,15 @@ public final class Tags {
 
     public static boolean coralOn() { return Modules.statsCoral.get() && !Modules.statsCoralKey.get().trim().isEmpty(); }
 
+    /** Names the caller already knows (/pv, the stats command): Watcher's blacklist is looked up by name. */
+    private static final Map<UUID, String> NAMES = new ConcurrentHashMap<>();
+
+    /** Like {@link #get(UUID)}, for a player whose name is known (saves a UUID to name lookup at Watcher). */
+    public static List<Tag> get(UUID id, String name) {
+        if (name != null && name.matches("\\w{1,16}") && id.version() == 4) NAMES.put(id, name);
+        return get(id);
+    }
+
     /** The tags known right now (empty while loading); asks for missing ones in the background. */
     public static List<Tag> get(UUID id) {
         Entry e = CACHE.computeIfAbsent(id, k -> new Entry());
@@ -82,7 +91,7 @@ public final class Tags {
         if (watcherOn() && !e.watcherLoading && now - e.watcherAt > FRESH_MS && now - e.watcherFail > RETRY_MS) {
             e.watcherLoading = true;
             verbose.add(id);
-            String name = tabName(id);
+            String name = nameOf(id);
             POOL.execute(() -> loadWatcher(id, name, e));
         }
         if (xadiaOn() && !e.xadiaLoading && now - e.xadiaAt > FRESH_MS && now - e.xadiaFail > RETRY_MS) {
@@ -108,7 +117,7 @@ public final class Tags {
             Entry e = CACHE.computeIfAbsent(id, k -> new Entry());
             if (watcherOn() && !e.watcherLoading && now - e.watcherAt > FRESH_MS && now - e.watcherFail > RETRY_MS) {
                 e.watcherLoading = true;
-                String name = tabName(id);
+                String name = nameOf(id);
                 POOL.execute(() -> loadWatcher(id, name, e));
             }
             if (xadiaOn() && !e.xadiaLoading && now - e.xadiaAt > FRESH_MS && now - e.xadiaFail > RETRY_MS) {
@@ -175,6 +184,11 @@ public final class Tags {
      * The player's name from the tab list, or null (not in this lobby, or a nicked / NPC entry). Only real accounts
      * (version 4 UUIDs) count: a nick's name could belong to someone else on the blacklist.
      */
+    private static String nameOf(UUID id) {
+        String n = tabName(id);
+        return n != null ? n : NAMES.get(id);
+    }
+
     private static String tabName(UUID id) {
         try {
             if (id.version() != 4) return null;
@@ -208,7 +222,7 @@ public final class Tags {
             String auth = "Bearer " + Modules.statsWatcherKey.get().trim();
             String undashed = id.toString().replace("-", "");
             if (name == null) {
-                JsonObject p = new JsonParser().parse(Http.get("Watcher", "https://api.watchertag.com/api/v1/player/ign?uuid="
+                JsonObject p = new JsonParser().parse(Http.get("Watcher (名前の確認)", "https://api.watchertag.com/api/v1/player/ign?uuid="
                         + undashed, "Authorization", auth)).getAsJsonObject();
                 String n = PlayerData.str(p, "ign");
                 if (n == null || !n.matches("\\w{1,16}")) throw new java.io.IOException("Watcher: name not found");

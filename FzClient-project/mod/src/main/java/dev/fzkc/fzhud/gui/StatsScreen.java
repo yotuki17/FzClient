@@ -161,7 +161,7 @@ public class StatsScreen extends FzScreen {
 
     private void fetch(int req, UUID uuid, String who) {
         id = uuid;
-        Tags.get(uuid);            // tags and the skin load at the same time as the stats
+        Tags.get(uuid, who);       // tags and the skin load at the same time as the stats
         SkinCache.get(uuid, who);
         StatsApi.fetch(uuid, who, d -> {
             if (req != request) return;

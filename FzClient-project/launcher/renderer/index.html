@@ -28,7 +28,7 @@
   </nav>
   <div class="tb-right">
     <button class="tbi" id="dcBtn" title="Discord 連携" aria-label="Discord 連携"><svg class="dc-logo" viewBox="0 0 24 24"><use href="#dcLogo"/></svg></button>
-    <button class="acct" id="acctBtn" title="アカウント"><img id="acctFace" alt=""><span id="acctInit">?</span></button>
+    <button class="acct" id="acctBtn" title="アカウント" hidden><img id="acctFace" alt=""><span id="acctInit">?</span></button>
     <div class="win">
       <button class="wc" id="wMin" title="最小化"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
       <button class="wc" id="wMax" title="最大化"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1"/></svg></button>
@@ -85,14 +85,14 @@
     </div>
     <div class="news glass">
       <b class="news-l">お知らせ</b>
-      <div class="news-h">FzClient 1.6.3</div>
+      <div class="news-h">FzClient 1.6.4</div>
       <ul>
+        <li>修正：/pv で Watcher のタグが取れないことがあった問題</li>
+        <li>変更：上のバーの顔アイコンをなくして Discord ボタンだけに</li>
         <li>変更：Watcher のタグを新しいブラックリスト API で取得（確認中は灰色）</li>
         <li>NEW：連携済みのアカウントは Discord の画面に「連携済み」と表示</li>
         <li>NEW：ランチャーから Discord 連携を解除できるように</li>
         <li>修正：アカウント一覧の顔がつぶれていた問題</li>
-        <li>NEW：上のバーの Discord ボタンから連携できるように</li>
-        <li>NEW：Bed Wars のジェネレータータイマーと、アップグレード・罠の HUD</li>
       </ul>
     </div>
   </section>
