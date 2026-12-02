@@ -35,6 +35,13 @@ public class ChatStats {
     private static final Pattern SPEAKER = Pattern.compile(
             "^(?:(?:Party|Guild|Officer|From) > |From )?(?:\\[[^\\]]{1,24}\\] ){0,3}(\\w{1,16})(?: \\[[^\\]]{1,24}\\])?: ");
 
+    /** Who wrote this chat line ("[MVP+] Name: hi", party / guild / DMs), or null for anything else and NPCs. */
+    public static String speaker(String plain) {
+        if (plain == null || plain.startsWith("[NPC]")) return null;
+        Matcher m = SPEAKER.matcher(plain);
+        return m.find() ? m.group(1) : null;
+    }
+
     private static final class Held {
         final byte type;
         final IChatComponent message;

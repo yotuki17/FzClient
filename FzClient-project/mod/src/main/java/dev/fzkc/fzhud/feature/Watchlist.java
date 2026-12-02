@@ -279,6 +279,55 @@ public final class Watchlist {
         }
     }
 
+    // ------------------------------------------------------------------ chat
+
+    /**
+     * A watched player talking in the chat (also from another lobby: party, guild, DMs): a warning like the Overlay's
+     * tag warning, once per player per world. Not in the HUD, which is for players who are here.
+     */
+    public static final class ChatWatch {
+        private Object world;
+        private final java.util.Set<String> warned = new java.util.HashSet<String>();
+
+        @SubscribeEvent(priority = net.minecraftforge.fml.common.eventhandler.EventPriority.LOW)
+        public void onChat(net.minecraftforge.client.event.ClientChatReceivedEvent event) {
+            if (event.type == 2 || event.isCanceled()) return;   // held messages come back later (ChatStats reposts them)
+            if (!usable() || !Modules.watchChat.get()) return;
+            Minecraft mc = Minecraft.getMinecraft();
+            if (mc.thePlayer == null || mc.thePlayer.sendQueue == null) return;
+            String plain = net.minecraft.util.EnumChatFormatting.getTextWithoutFormattingCodes(event.message.getUnformattedText());
+            String name = dev.fzkc.fzhud.stats.ChatStats.speaker(plain);
+            if (name == null || name.equalsIgnoreCase(mc.thePlayer.getName())) return;
+            load();
+            if (LIST.isEmpty()) return;
+            // the real account when the speaker is in the tab list (a nick: the denicked name, as in the tab check)
+            NetworkPlayerInfo info = mc.thePlayer.sendQueue.getPlayerInfo(name);
+            UUID id = info != null && info.getGameProfile() != null ? info.getGameProfile().getId() : null;
+            boolean nick = info != null && Denick.isNick(info);
+            Entry e = nick ? null : match(id, name);
+            if (e == null && (nick || info == null) && Modules.watchDenick.get()) {
+                Denick.Real real = Denick.real(name);
+                if (real != null) e = match(real.id, real.name);
+                if (e != null) nick = true;
+            }
+            if (e == null) return;
+            String key = e.name.toLowerCase(Locale.ROOT);
+            if (mc.theWorld != world) {
+                world = mc.theWorld;
+                warned.clear();
+            }
+            if (PRESENT.containsKey(key) || !warned.add(key)) return;   // already announced in this world
+            StringBuilder line = new StringBuilder("§c§l⚠ §f").append(name).append(" §7").append(Lang.t("がチャットで発言しました"));
+            if (nick) line.append(" §8(").append(Lang.t("ニック")).append(": ").append(name).append(" → ").append(e.name).append(")");
+            if (!e.note.isEmpty()) line.append(" §8- §e").append(e.note);
+            say(mc, line.toString());
+            if (Modules.watchSound.get()) {
+                mc.getSoundHandler().playSound(new Ping(new ResourceLocation("note.pling"), Modules.watchVolume.get(), 1.2f));
+                mc.getSoundHandler().playSound(new Ping(new ResourceLocation("note.pling"), Modules.watchVolume.get(), 1.8f));
+            }
+        }
+    }
+
     private static final class Ping extends PositionedSound {
         Ping(ResourceLocation loc, float volume, float pitch) {
             super(loc);

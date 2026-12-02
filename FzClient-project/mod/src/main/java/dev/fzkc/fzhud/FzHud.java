@@ -204,6 +204,7 @@ public class FzHud {
         FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.feature.Requeue());   // /rq joins the same game again
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.feature.Requeue.Command());
         FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.feature.Watchlist());   // tells you when a player you picked is here
+        MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.feature.Watchlist.ChatWatch());   // ... or talks in the chat
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.feature.Watchlist.Command());
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.stats.PlayerStatus.Command());   // /where name: online? playing what, on which map?   // /watch add|remove|list|note
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.feature.FzCommand());   // /fz, /fz hud, /fz help

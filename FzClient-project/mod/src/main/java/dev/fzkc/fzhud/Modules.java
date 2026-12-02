@@ -265,6 +265,7 @@ public final class Modules {
     public static final SliderSetting watchVolume = watchlist.add(new SliderSetting("volume", "音量", 0.1, 1.0, 0.05, 0.8, ""));
     public static final BoolSetting watchTitle = watchlist.add(new BoolSetting("title", "画面の真ん中に大きく出す", true));
     public static final BoolSetting watchLeave = watchlist.add(new BoolSetting("leave", "いなくなった時もチャットで知らせる", false));
+    public static final BoolSetting watchChat = watchlist.add(new BoolSetting("chat", "チャットで発言した時も知らせる（ロビー・パーティ・ギルド・DM）", true));
     public static final BoolSetting watchDenick = watchlist.add(new BoolSetting("denick", "ニックでも、デニックで本名が分かったら知らせる（Overlay のデニックを使う）", true));
 
     // ---- Overlay: player stats in the tab list and chat, /fzstats, tags, denick (id kept as "playerstats" for saved settings)
