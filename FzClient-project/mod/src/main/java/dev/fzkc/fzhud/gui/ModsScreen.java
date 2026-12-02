@@ -177,11 +177,14 @@ public class ModsScreen extends FzScreen {
     private static int[] counts;
 
     private static int count(int c) {
-        if (counts == null) {
-            counts = new int[CATS.length];
-            for (Module m : all()) for (int i = 0; i < CATS.length; i++) if (inCat(m, i, false)) counts[i]++;
+        List<Module> list = all();   // first: a rebuild (tester status changed) clears counts
+        int[] n = counts;
+        if (n == null) {
+            n = new int[CATS.length];
+            for (Module m : list) for (int i = 0; i < CATS.length; i++) if (inCat(m, i, false)) n[i]++;
+            counts = n;
         }
-        return counts[c];
+        return n[c];
     }
 
     /** Rows get closer together in a short window so the last one stays above the Presets button. */

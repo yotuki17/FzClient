@@ -148,6 +148,7 @@ const EN = {
   'キャンセル': 'Cancel',
   '{0} の Discord 連携を解除しました': 'Unlinked {0} from Discord',
   '解除できませんでした。少ししてからもう一度試してね': 'Could not unlink. Please try again in a moment',
+  '修正：テスターが MOD メニューを開くと落ちることがあった問題': 'Fix: the mod menu could crash the game for testers',
   'NEW：ウォッチリスト（/watch）・選んだ人がいたら知らせる（テスター以上）': 'Watchlist (/watch): alerts when players you picked are around (testers and above)',
   'NEW：/where でその人が今何をしているか表示（テスター以上）': '/where shows what a player is doing right now (testers and above)',
   'NEW：タブに again（前の試合の相手）と party を表示': 'The tab list marks your last game opponents (again) and your party (party)',
