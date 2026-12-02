@@ -64,7 +64,9 @@ public class EditScreen extends GuiScreen {
     private boolean onMods(int mx, int my) { return Ui.inside(mx, my, modsX(), modsY(), MODS_W, MODS_H); }
 
     private List<HudElement> elements() {
-        return FzHud.elements;
+        List<HudElement> out = new java.util.ArrayList<HudElement>(FzHud.elements.size());
+        for (HudElement e : FzHud.elements) if (!dev.fzkc.fzhud.Modules.hiddenInMenu(e)) out.add(e);   // tester-only HUD
+        return out;
     }
 
     @Override

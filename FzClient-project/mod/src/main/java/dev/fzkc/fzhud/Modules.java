@@ -258,6 +258,15 @@ public final class Modules {
     public static final Module requeue = new Module("requeue", "Requeue", Category.HYPIXEL,
             "/rq と打つと、同じゲームにもう一度入る（Hypixel）", true);
 
+    // ---- Watchlist: players you picked yourself, announced when they are in your lobby / game (/watch add name)
+    public static final Module watchlist = new Module("watchlist", "Watchlist", Category.HYPIXEL,
+            "自分で選んだプレイヤー（/watch add 名前）がロビーや試合にいたら知らせる", true);
+    public static final BoolSetting watchSound = watchlist.add(new BoolSetting("sound", "見つけた時に音を鳴らす", true));
+    public static final SliderSetting watchVolume = watchlist.add(new SliderSetting("volume", "音量", 0.1, 1.0, 0.05, 0.8, ""));
+    public static final BoolSetting watchTitle = watchlist.add(new BoolSetting("title", "画面の真ん中に大きく出す", true));
+    public static final BoolSetting watchLeave = watchlist.add(new BoolSetting("leave", "いなくなった時もチャットで知らせる", false));
+    public static final BoolSetting watchDenick = watchlist.add(new BoolSetting("denick", "ニックでも、デニックで本名が分かったら知らせる（Overlay のデニックを使う）", true));
+
     // ---- Overlay: player stats in the tab list and chat, /fzstats, tags, denick (id kept as "playerstats" for saved settings)
     public static final Module stats = new Module("playerstats", "Overlay", Category.HYPIXEL,
             "タブとチャットに統計とタグを表示・/pv で詳しい統計・デニック", true);
@@ -271,6 +280,8 @@ public final class Modules {
             "いつもの", "影つき（shaded）", "すっきり（clean）"));
     public static final BoolSetting statsRankColors = stats.add(new BoolSetting("rankcolors2", "試合中の名前をランクの色にする（オフ＝チームの色）", false));
     public static final BoolSetting statsTagsInTab = stats.add(new BoolSetting("tabtags", "タブにタグを表示", true));
+    /** "again" after opponents of your last game, "party" after your party members (stats/Encounters). */
+    public static final BoolSetting statsAgain = stats.add(new BoolSetting("again", "タブに again（前の試合の相手）と party を表示", true));
     public static final BoolSetting statsStar = stats.add(new BoolSetting("star", "Bed Wars：名前の前に星を表示", true));
     public static final dev.fzkc.fzhud.config.PageSetting statsPageCols = stats.add(new dev.fzkc.fzhud.config.PageSetting("p_cols", "タブの列"));
     /** [game][column]: which stat each tab list column shows (0 = none, else index + 1 into Game.stats()). */
@@ -741,10 +752,11 @@ public final class Modules {
         // Windows only (Win32 window / raw mouse): not shown on a Mac. Discord works on a Mac too (DiscordIpc).
         if (!dev.fzkc.fzhud.util.Os.WIN && (m == borderless || m == rawInput)) return true;
         if (m == discord && !dev.fzkc.fzhud.integration.DiscordIpc.supported()) return true;
+        if ((m == watchlist || "watchhud".equals(m.id)) && !dev.fzkc.fzhud.integration.FzUsers.tester()) return true;   // tester-only for now (the feature and its HUD)
         return m == hitDelayFix || m == cosmetics || m == launcherKeys;
     }
 
     public static final List<Module> FEATURES = new ArrayList<Module>(Arrays.asList(
-            sprint, fullbright, tnt, animations, itemPhysics, nametags, saturation, debugScreen, motionBlur, guiScale, borderless, winKey, noLoading, timeChanger, hotbar, zoom, snaplook, itemPos, rawInput, dropLock, partyDetect, partyWarp, requeue, stats, cosmetics, skinLayers, hitbox, hitDelayFix, blockOutline, launcherKeys, overlays, heightLimit, autoGG, bgFps, performance, optimize, fixes, chat, discord, reconnect, screenshot, lowHp, particles, deathCoords, nameHider, branding, menuSound, language, glassUi, theme));
+            sprint, fullbright, tnt, animations, itemPhysics, nametags, saturation, debugScreen, motionBlur, guiScale, borderless, winKey, noLoading, timeChanger, hotbar, zoom, snaplook, itemPos, rawInput, dropLock, partyDetect, partyWarp, requeue, watchlist, stats, cosmetics, skinLayers, hitbox, hitDelayFix, blockOutline, launcherKeys, overlays, heightLimit, autoGG, bgFps, performance, optimize, fixes, chat, discord, reconnect, screenshot, lowHp, particles, deathCoords, nameHider, branding, menuSound, language, glassUi, theme));
 
 }

@@ -112,17 +112,25 @@ public class ModsScreen extends FzScreen {
 
     private static List<Module> allCache;
     private static int allCacheSource = -1;
+    /** Tester status the list was built with (tester-only modules appear once the server has answered). */
+    private static boolean allCacheTester;
+    /** Goes up each time the list is rebuilt, so the cards and counts made from it are made again. */
+    private static int allVersion;
 
     /** Every module, grouped by category. The set never changes after startup, so it is built once. */
     static List<Module> all() {
         int source = FzHud.elements.size() + Modules.FEATURES.size();
-        if (allCache == null || allCacheSource != source) {
+        boolean tester = dev.fzkc.fzhud.integration.FzUsers.tester();
+        if (allCache == null || allCacheSource != source || allCacheTester != tester) {
             List<Module> all = new ArrayList<Module>();
-            all.addAll(FzHud.elements);
+            for (Module e : FzHud.elements) if (!Modules.hiddenInMenu(e)) all.add(e);
             for (Module m : Modules.FEATURES) if (!Modules.hiddenInMenu(m)) all.add(m);   // Hitreg: always on, nothing to show
             sortByCategory(all);
             allCache = all;
             allCacheSource = source;
+            allCacheTester = tester;
+            allVersion++;
+            counts = null;
         }
         return allCache;
     }
@@ -150,7 +158,8 @@ public class ModsScreen extends FzScreen {
 
     /** Cards for the current category / search, rebuilt only when those change (not every frame). */
     private List<Module> visible() {
-        String key = cat + "|" + query + "|" + dev.fzkc.fzhud.util.Lang.english();
+        all();   // rebuilt first if the module set changed
+        String key = cat + "|" + query + "|" + dev.fzkc.fzhud.util.Lang.english() + "|" + allVersion;
         if (visibleCache != null && key.equals(visibleKey)) return visibleCache;
         visibleKey = key;
         String q = query.trim().toLowerCase();

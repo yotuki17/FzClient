@@ -842,6 +842,7 @@ F2 でスクショ・Alt+X で録画	F2: screenshot · Alt+X: record
 ロビーでも統計を表示	Show stats in lobbies too
 試合中の名前をランクの色にする（チームの文字はそのまま）	Rank colours for names in games (the team letter stays)
 タブにタグを表示	Show tags in the tab list
+タブに again（前の試合の相手）と party を表示	Show "again" (opponents from your last game) and "party" in the tab list
 タグ（空のキーは Mellow の設定から自動で読み込み）	Tags (empty keys are taken from Mellow's settings)
 Watcher のタグを使う	Use Watcher tags
 Watcher API キー	Watcher API key
@@ -1292,3 +1293,48 @@ Discord 連携が必要です	Discord link needed
 Discord 連携を確認できていません	Could not check the Discord link yet
 今はプレビューだけです。自分にもほかの人にも表示されません	Only a preview for now: neither you nor others see them
 マント・オーラ・ヘイロー・ペット。Discord と連携すると使えます	Capes, auras, halos and pets. They work once you link Discord
+自分で選んだプレイヤー（/watch add 名前）がロビーや試合にいたら知らせる	Tells you when a player you picked (/watch add name) is in your lobby or game
+画面の真ん中に大きく出す	Show a big title in the middle of the screen
+いなくなった時もチャットで知らせる	Also tell me in chat when they leave
+ニックでも、デニックで本名が分かったら知らせる（Overlay のデニックを使う）	Also alert for nicks once denick finds their real name (uses the Overlay's denick)
+ウォッチリストの人のうち、今ここにいる人	Watchlist players who are here right now
+ウォッチリスト・選んだ人がロビーや試合にいたら知らせる・テスター以上	Watchlist: alerts when players you picked are in your lobby or game - testers and above
+<add|remove|note|list|where> [名前] [メモ]	<add|remove|note|list|where> [name] [memo]
+いなくなりました	Left
+このロビーにいます	is in this lobby
+この試合にいます	is in this game
+ニック	Nick
+名前が正しくありません	Not a valid name
+追加しました	Added
+Watchlist がオフです。メニューの Hypixel → Watchlist でオンにしてください	Watchlist is off. Turn it on in the menu: Hypixel → Watchlist
+リストにいません	Not on the list
+外しました	Removed
+メモを変えました	Memo changed
+メモ	memo
+リストは空です	The list is empty
+ウォッチリスト	Watchlist
+ここにいる	here
+クリックで外すコマンドを入れる	Click to fill in the remove command
+Hypixel API キーがありません。Overlay の設定の「Hypixel API キー」に入れると使えます	No Hypixel API key. Put one in the Overlay settings ("Hypixel API key") to use this
+調べています	Looking up
+調べられませんでした	Could not look that up
+Hypixel API キーが正しくないか、期限が切れています	The Hypixel API key is wrong or has expired
+Hypixel API を使いすぎました。少し待ってからもう一度	Too many Hypixel API requests. Wait a moment and try again
+そのプレイヤーはいません	No such player
+は Hypixel に来たことがありません	has never joined Hypixel
+今	Now
+ロビー	Lobby
+最後に抜けた	Last logout
+最後に入った	Last login
+オンライン状況を API で隠している人は、いつもオフラインに見えます	Players who hide their online status in the API always look offline
+状況を隠しているので、本当はオンラインかも	status is hidden, they may actually be online
+最近の試合	Recent games
+プレイ中	playing
+から	since
+最近の試合はありません（隠しているか、3日以上遊んでいない）	No recent games (hidden, or nothing played in the last 3 days)
+ウォッチリストの全員	everyone on the watchlist
+多いので最初の 10 人だけ調べます	Many players: looking up only the first 10
+<名前>	<name>
+その人がオンラインか、何をしているか（ゲーム・モード・マップ）・Hypixel API キーが必要・テスター以上	Whether a player is online and what they're playing (game, mode, map) - needs a Hypixel API key, testers and above
+この機能はテスター以上だけ使えます	This feature is for testers and above
+Discord と連携して、テスターのロールが必要です	Needs a Discord link and the tester role

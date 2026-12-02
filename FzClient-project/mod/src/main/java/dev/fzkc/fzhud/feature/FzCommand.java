@@ -26,6 +26,8 @@ public class FzCommand extends CommandBase {
             {"/pv", "[名前] [bw|duels|tnttag|bowspleef|mm] [total|daily|weekly|monthly]", "統計を見る。/fzstats・/fzs でも同じ"},
             {"/refresh", "", "オーバーレイの統計・タグ・ping を読み込み直す"},
             {"/rq", "", "同じゲームにもう一度入る・Hypixel"},
+            {"/where", "<名前>", "その人がオンラインか、何をしているか（ゲーム・モード・マップ）・Hypixel API キーが必要・テスター以上"},
+            {"/watch", "<add|remove|note|list|where> [名前] [メモ]", "ウォッチリスト・選んだ人がロビーや試合にいたら知らせる・テスター以上"},
             {"/tr", "[en|ja|ko|zh|...] メッセージ", "メッセージを翻訳して送る"},
             {"/fzlink", "<6桁のコード>", "Discord の FzClient bot と連携する"},
             {"/fzrelay", "test", "Party Relay を試す・Discord の Webhook"},

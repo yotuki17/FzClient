@@ -52,6 +52,64 @@ public final class FzUsers {
     private static long profileRetryAt;
     /** The account the above belong to: switching accounts in the game starts them over. */
     private static UUID sentFor;
+    /**
+     * Tester or above (a level role in FzClient's Discord server): "serverId|token" from the last /profile answer, the
+     * token being "fzt1.uuid.expiry.nonce.signature", or null. A plain "tester": true is not enough, only the server's
+     * signature counts, and only on the answer to our own request (nonce = the serverId we sent).
+     */
+    private static volatile String testerToken;
+    /** When /profile last went through: a tester asks again every 12 hours, so the 2-day token never runs out. */
+    private static long profileOkAt;
+    /** The token last checked and what came out (checking the signature every frame would be wasteful). */
+    private static volatile String checkedToken;
+    private static volatile boolean checkedOk;
+    private static volatile long checkedUntil;
+    private static volatile UUID checkedFor;
+
+    /** The users server's public key for tester tokens (X.509, base64). Its private key is the worker's TESTER_KEY. */
+    private static final String TESTER_PUB = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvQvWdOZrQ3554N+gm6LFFmbFqG0YRUIOo18yGZ+Wa1Kd89WqojOljiQlGjDZkrJ4N0JBHApgvaGYVxuyIFH/WqX+lq/zgd/Wuu6VLedfpaczYWBibcpqXgBgEtqGfA7pDamlilba7MhOFZDxGLEkVXRfLDUQcujMaG/8HGUiAMWyNl0uOG9rVBauI8UmSvhMdk3njvX7IbtnW/yqTSYArCaDkDRWE5WXYbG3iNKlEHHiLmGuBFt28ailrvRydLTdqW6GcTQCEfqWLWrhEEfnJj1hJaeMDoVMx4HpSn8b0D05DGix8UuuirFxopIgRJpMmqz9COTv1P8NB2ndBojo2wIDAQAB";
+
+    /**
+     * Tester-only features (Watchlist, /where) check this: a token signed by the users server, for the account you are
+     * playing as, not expired. False until the server has answered.
+     */
+    public static boolean tester() {
+        String t = testerToken;
+        if (t == null) return false;
+        UUID me = currentId();
+        if (me == null) return false;
+        if (!t.equals(checkedToken) || !me.equals(checkedFor)) {
+            checkedOk = false;
+            checkedUntil = 0;
+            int bar = t.indexOf('|');
+            String nonce = bar < 0 ? "" : t.substring(0, bar);
+            String[] p = t.substring(bar + 1).split("\\.");
+            if (p.length == 5 && "fzt1".equals(p[0]) && p[1].equals(hex(me)) && !nonce.isEmpty() && p[3].equals(nonce)) {
+                try {
+                    long exp = Long.parseLong(p[2]) * 1000L;
+                    java.security.PublicKey key = java.security.KeyFactory.getInstance("RSA").generatePublic(
+                            new java.security.spec.X509EncodedKeySpec(java.util.Base64.getDecoder().decode(TESTER_PUB)));
+                    java.security.Signature s = java.security.Signature.getInstance("SHA256withRSA");
+                    s.initVerify(key);
+                    s.update((p[0] + "." + p[1] + "." + p[2] + "." + p[3]).getBytes(StandardCharsets.UTF_8));
+                    if (s.verify(java.util.Base64.getDecoder().decode(p[4]))) {
+                        checkedOk = true;
+                        checkedUntil = exp;
+                    }
+                } catch (Throwable ignored) {
+                    // malformed: not a tester
+                }
+            }
+            checkedFor = me;
+            checkedToken = t;
+        }
+        return checkedOk && System.currentTimeMillis() < checkedUntil;
+    }
+
+    private static UUID currentId() {
+        Minecraft mc = Minecraft.getMinecraft();
+        return mc.getSession() != null && mc.getSession().getProfile() != null ? mc.getSession().getProfile().getId() : null;
+    }
 
     /** True when this player was seen using FzClient (your own player is always true). */
     public static boolean uses(UUID id) {
@@ -99,6 +157,8 @@ public final class FzUsers {
 
                 if (me != null && !me.equals(sentFor)) {   // another account now (FzClient's account switcher)
                     sentFor = me;
+                    testerToken = null;
+                    profileOkAt = 0;
                     profileSent = null;
                     profileRetryAt = 0;
                     helloAt = 0;
@@ -124,10 +184,12 @@ public final class FzUsers {
                 // bot's /fzclient, and whether others may see it (hidden when the switch is off)
                 if (me != null && now >= profileRetryAt) {
                     boolean show = Modules.fzUsersShowMe.get();
-                    if (profileSent == null || profileSent != show) {
+                    boolean refresh = testerToken != null && now - profileOkAt > 12 * 60 * 60 * 1000L;   // keep the tester token fresh
+                    if (profileSent == null || profileSent != show || refresh) {
                         profileRetryAt = now + 10 * 60 * 1000L;
                         if (sendProfile(show)) {
                             profileSent = show;
+                            profileOkAt = now;
                             profileRetryAt = 0;
                         }
                     }
@@ -192,6 +254,11 @@ public final class FzUsers {
             JsonObject r = post("/profile", body);
             // linked to Discord (cosmetics need it): the answer of a newer server, nothing said = nothing changes
             if (r != null && r.has("linked")) dev.fzkc.fzhud.cosmetic.Cosmetics.answer(profile.getId(), r.get("linked").getAsBoolean(), asked);
+            // tester-only features: only the signed token counts (checked in tester())
+            if (r != null && r.has("ok")) {
+                testerToken = r.has("tester_token") && r.get("tester_token").isJsonPrimitive()
+                        ? serverId + "|" + r.get("tester_token").getAsString() : null;
+            }
             return r != null && r.has("ok");
         } catch (Throwable e) {
             return false;

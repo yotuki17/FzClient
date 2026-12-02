@@ -133,6 +133,10 @@ public class FzHud {
                 0.86f, 0.30f, 90f, dev.fzkc.fzhud.chat.PartyDetector::hudText);
         parties.showWhen = dev.fzkc.fzhud.chat.PartyDetector::hudVisible;
         elements.add(parties);
+        StatPanel watched = new StatPanel("watchhud", "Watchlist", "ウォッチリストの人のうち、今ここにいる人",   // not "watchlist": that id is the Watchlist feature (same "modules" key in the config)
+                0.86f, 0.36f, 90f, dev.fzkc.fzhud.feature.Watchlist::hudText);
+        watched.showWhen = dev.fzkc.fzhud.feature.Watchlist::hudVisible;
+        elements.add(watched);
         elements.add(new StatusPanel(0.91f, 0.18f));
         elements.add(new ClockSpeed(0.95f, 0.225f));
         elements.add(new Potions(0.01f, 0.46f));
@@ -199,6 +203,9 @@ public class FzHud {
         if (dev.fzkc.fzhud.util.Perf.ON) { Object probe = new dev.fzkc.fzhud.util.PerfProbe(); FMLCommonHandler.instance().bus().register(probe); MinecraftForge.EVENT_BUS.register(probe); }
         FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.feature.Requeue());   // /rq joins the same game again
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.feature.Requeue.Command());
+        FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.feature.Watchlist());   // tells you when a player you picked is here
+        net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.feature.Watchlist.Command());
+        net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.stats.PlayerStatus.Command());   // /where name: online? playing what, on which map?   // /watch add|remove|list|note
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.feature.FzCommand());   // /fz, /fz hud, /fz help
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.integration.DiscordLink.Command());   // /fzlink <code> from the Discord bot
         FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.feature.Snaplook());   // hold a key to look behind you
@@ -238,6 +245,7 @@ public class FzHud {
         dev.fzkc.fzhud.stats.Stats statsEvents = new dev.fzkc.fzhud.stats.Stats();
         MinecraftForge.EVENT_BUS.register(statsEvents);
         FMLCommonHandler.instance().bus().register(statsEvents);
+        FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.stats.Encounters());   // "again" / "party" in the tab list
         dev.fzkc.fzhud.stats.ChatStats chatStats = new dev.fzkc.fzhud.stats.ChatStats();   // lobby chat stats, tag warnings, denick by numbers
         MinecraftForge.EVENT_BUS.register(chatStats);
         FMLCommonHandler.instance().bus().register(chatStats);

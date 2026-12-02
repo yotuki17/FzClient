@@ -363,8 +363,17 @@ public class TabList extends HudElement {
             hpText[i] = health(mc, board, hpObj, info);
             hw = Math.max(hw, R.width(hpText[i]));
         }
-        if (statsOn) {
-            buildStats(n);
+        if (statsOn) buildStats(n);
+        // "again" (an opponent of your last game) / "party" after the name
+        boolean labels = false;
+        for (int i = 0; i < n; i++) {
+            String l = dev.fzkc.fzhud.stats.Encounters.label(players.get(i));
+            if (!l.isEmpty()) {
+                names.set(i, trimEnd(names.get(i)) + l);
+                labels = true;
+            }
+        }
+        if (statsOn || labels) {
             nw = 0;
             for (int i = 0; i < n; i++) {
                 float iw = icon && isMe[i] ? ICON_W + ICON_GAP : 0f;

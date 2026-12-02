@@ -907,19 +907,20 @@ async function levelFromRoles(env, uuid) {
   if (!link) return null;
   try {
     const m = await discordApi(env, 'GET', `/guilds/${g}/members/${link.discord_id}`);
-    if (m.status !== 200) return null;   // not in the server (any more)
+    if (m.status === 404) return null;   // not in the server (any more)
+    if (m.status !== 200) return undefined;   // Discord busy / down: could not check (undefined, not "no role")
     const has = new Set(((await m.json()).roles || []).map(String));
     const mine = ids.filter(id => has.has(id));
     if (!mine.length) return null;
     const rr = await discordApi(env, 'GET', `/guilds/${g}/roles`);
-    if (rr.status !== 200) return null;
+    if (rr.status !== 200) return undefined;
     // levels stack: the highest level role the player has, and every level role below it in the server's list
     const levels = (await rr.json()).filter(r => ids.includes(String(r.id))).sort((a, b) => (b.position || 0) - (a.position || 0));
     const top = levels.findIndex(r => mine.includes(String(r.id)));
     if (top < 0) return null;
     return levels.slice(top).map(r => String(r.name || '').slice(0, 64)).filter(Boolean).join('\n').slice(0, 900) || null;   // an embed field holds 1024
   } catch {
-    return null;
+    return undefined;   // could not check
   }
 }
 
@@ -1426,7 +1427,47 @@ async function profileFromGame(env, req, body) {
       : env.DB.prepare('INSERT INTO users (uuid, seen) VALUES (?1, ?2) ON CONFLICT(uuid) DO UPDATE SET seen = ?2').bind(v.id, now),
   ]);
   // linked: may this player use cosmetics (the game shows the Cosmetics page's notice from it)
-  return json({ ok: true, linked: await isLinked(env, v.id) });
+  const linked = await isLinked(env, v.id);
+  // tester: a level role (tester, admin...) in FzClient's server, or a level set by hand; unlocks tester-only features
+  let tester = false;
+  if (linked) {
+    const pr = await env.DB.prepare('SELECT level FROM profiles WHERE uuid = ?1').bind(v.id).first();
+    const lv = await levelFromRoles(env, v.id);
+    // Discord could not be asked: no "ok", so the game keeps the token it has and asks again later
+    if (lv === undefined && !(pr && pr.level)) return json({ linked, retry: true });
+    tester = !!lv || !!(pr && pr.level);
+  }
+  // tester_token: the same, signed (TESTER_KEY) and tied to this request (serverId), so the game can check it was
+  // this server that said so just now (an old answer replayed later does not count)
+  const tester_token = tester ? await testerToken(env, v.id, body.serverId) : null;
+  return json(tester_token ? { ok: true, linked, tester, tester_token } : { ok: true, linked, tester });
+}
+
+/** How long a tester token is good for: the game asks again at each start, so a lost role ends with it. */
+const TESTER_TOKEN_MS = 2 * 24 * 60 * 60 * 1000;
+
+/**
+ * "fzt1.<uuid without dashes>.<expiry, unix seconds>.<nonce>.<RSA-SHA256 signature, base64>" for a tester, signed
+ * with the secret TESTER_KEY (a PKCS#8 RSA private key, base64). The nonce is the serverId of the game's /profile
+ * request, so the game accepts only the answer to the request it just made. The game holds the public key and accepts
+ * the token only for the account it is playing as, its own nonce and before the expiry. No TESTER_KEY = no token.
+ */
+async function testerToken(env, uuid, nonce) {
+  const secret = env.TESTER_KEY || env['TESTER-KEY'];   // the dashboard secret may be named either way
+  if (!secret) return null;
+  nonce = String(nonce || '');
+  if (!/^[0-9a-f]{1,64}$/.test(nonce)) return null;
+  try {
+    const der = Uint8Array.from(atob(String(secret).replace(/\s+/g, '')), c => c.charCodeAt(0));
+    const key = await crypto.subtle.importKey('pkcs8', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+    const body = `fzt1.${String(uuid).replace(/-/g, '').toLowerCase()}.${Math.floor((Date.now() + TESTER_TOKEN_MS) / 1000)}.${nonce}`;
+    const sig = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(body)));
+    let bin = '';
+    for (const b of sig) bin += String.fromCharCode(b);
+    return `${body}.${btoa(bin)}`;
+  } catch (e) {
+    return null;
+  }
 }
 
 async function stateGet(env, k) {
