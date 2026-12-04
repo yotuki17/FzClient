@@ -295,8 +295,10 @@ public final class Utilities {
             ScaledResolution sr = new ScaledResolution(mc);
             int sf = sr.getScaleFactor();
             float cs = chat.getChatScale();
-            int mx = MathHelper.floor_float(((float) Mouse.getX() / sf - 3) / cs);
-            int my = MathHelper.floor_float(((float) Mouse.getY() / sf - 27) / cs);
+            int[] mouse = chat instanceof dev.fzkc.fzhud.chat.FzChat
+                    ? ((dev.fzkc.fzhud.chat.FzChat) chat).mouseOnChat(Mouse.getX(), Mouse.getY()) : new int[]{Mouse.getX(), Mouse.getY()};
+            int mx = MathHelper.floor_float(((float) mouse[0] / sf - 3) / cs);
+            int my = MathHelper.floor_float(((float) mouse[1] / sf - 27) / cs);
             if (mx < 0 || my < 0) return null;
             int lines = Math.min(chat.getLineCount(), drawn.size());
             if (mx > MathHelper.floor_float(chat.getChatWidth() / cs) || my >= mc.fontRendererObj.FONT_HEIGHT * lines + lines) return null;

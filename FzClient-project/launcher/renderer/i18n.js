@@ -148,6 +148,7 @@ const EN = {
   'キャンセル': 'Cancel',
   '{0} の Discord 連携を解除しました': 'Unlinked {0} from Discord',
   '解除できませんでした。少ししてからもう一度試してね': 'Could not unlink. Please try again in a moment',
+  '修正：チャットのクリック位置がずれることがあった問題': 'Fix: chat click positions could be off',
   'NEW：ウォッチリストの人がチャットで発言したら警告（テスター以上）': 'Warning when a player on your watchlist talks in the chat (testers and above)',
   '修正：テスターが MOD メニューを開くと落ちることがあった問題': 'Fix: the mod menu could crash the game for testers',
   'NEW：ウォッチリスト（/watch）・選んだ人がいたら知らせる（テスター以上）': 'Watchlist (/watch): alerts when players you picked are around (testers and above)',

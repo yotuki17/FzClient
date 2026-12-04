@@ -340,8 +340,42 @@ public class FzChat extends GuiNewChat {
         return custom() ? getChatHeight() / lineH() : super.getLineCount();
     }
 
+    // ------------------------------------------------------------------ where the chat really is
+
+    private static final java.nio.FloatBuffer MATRIX = org.lwjgl.BufferUtils.createFloatBuffer(16);
+    /** The chat's origin as last drawn (GUI units; vanilla puts it at x 0, y screen height - 48), and when. */
+    private float drawnX, drawnY;
+    private long drawnAt;
+
+    /** Remembers where the chat is drawn this frame: the smooth chat slide and other mods can move it. */
+    private void rememberOrigin() {
+        try {
+            MATRIX.clear();
+            org.lwjgl.opengl.GL11.glGetFloat(org.lwjgl.opengl.GL11.GL_MODELVIEW_MATRIX, MATRIX);
+            drawnX = MATRIX.get(12);
+            drawnY = MATRIX.get(13);
+            drawnAt = System.currentTimeMillis();
+        } catch (Throwable t) {
+            drawnAt = 0;
+        }
+    }
+
+    /**
+     * Mouse.getX/getY moved by how far the chat was really drawn from where vanilla expects it, so hovering and
+     * clicking hit the line that is under the mouse.
+     */
+    public int[] mouseOnChat(int mouseX, int mouseY) {
+        if (System.currentTimeMillis() - drawnAt > 1000L) return new int[]{mouseX, mouseY};
+        ScaledResolution sr = new ScaledResolution(mc);
+        int sf = sr.getScaleFactor();
+        float dx = drawnX, dy = drawnY - (sr.getScaledHeight() - 48);
+        if (Math.abs(dx) > 200 || Math.abs(dy) > 200) return new int[]{mouseX, mouseY};   // not a chat matrix
+        return new int[]{Math.round(mouseX - dx * sf), Math.round(mouseY + dy * sf)};
+    }
+
     @Override
     public void drawChat(int updateCounter) {
+        rememberOrigin();
         checkWrap();
         if (!custom()) {
             super.drawChat(updateCounter);
@@ -464,8 +498,9 @@ public class FzChat extends GuiNewChat {
 
     @Override
     public IChatComponent getChatComponent(int mouseX, int mouseY) {
-        if (!custom()) return super.getChatComponent(mouseX, mouseY);
-        ChatLine line = lineAt(mouseX, mouseY);
+        int[] m = mouseOnChat(mouseX, mouseY);
+        if (!custom()) return super.getChatComponent(m[0], m[1]);
+        ChatLine line = lineAt(m[0], m[1]);
         if (line == null) return null;
         int x = hitX - pad();
         if (x < 0) return null;
@@ -501,7 +536,8 @@ public class FzChat extends GuiNewChat {
 
     /** Plain text of the whole message under the mouse (for Ctrl+click copy), or null. */
     public String messageAt(int mouseX, int mouseY) {
-        ChatLine line = lineAt(mouseX, mouseY);
+        int[] m = mouseOnChat(mouseX, mouseY);
+        ChatLine line = lineAt(m[0], m[1]);
         if (line == null) return null;
         Piece p = pieces.get(line);
         ChatLine src = p != null && p.msg != null ? p.msg.full : line;
