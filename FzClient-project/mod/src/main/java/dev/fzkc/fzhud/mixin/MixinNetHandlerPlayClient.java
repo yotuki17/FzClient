@@ -4,6 +4,7 @@ import dev.fzkc.fzhud.Modules;
 import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.network.NetworkManager;
 import net.minecraft.network.play.client.C19PacketResourcePackStatus;
+import net.minecraft.network.play.server.S45PacketTitle;
 import net.minecraft.network.play.server.S48PacketResourcePackSend;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -25,6 +26,12 @@ public abstract class MixinNetHandlerPlayClient {
     @Shadow
     @Final
     private NetworkManager netManager;
+
+    /** Hypixel module: the AFK title is dropped before it is shown (see HypixelCleanup). */
+    @Inject(require = 0, method = "handleTitle", at = @At("HEAD"), cancellable = true)
+    private void fzhud$hideTitle(S45PacketTitle packet, CallbackInfo ci) {
+        if (dev.fzkc.fzhud.feature.HypixelCleanup.hideTitle(packet)) ci.cancel();
+    }
 
     @Inject(require = 0, method = "handleResourcePack", at = @At("HEAD"), cancellable = true)
     private void fzhud$safeResourcePack(S48PacketResourcePackSend packet, CallbackInfo ci) {

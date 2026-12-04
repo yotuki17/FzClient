@@ -202,6 +202,7 @@ public class FzHud {
         if (dev.fzkc.fzhud.util.DevTest.MODE != null) FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.util.DevTest());
         if (dev.fzkc.fzhud.util.Perf.ON) { Object probe = new dev.fzkc.fzhud.util.PerfProbe(); FMLCommonHandler.instance().bus().register(probe); MinecraftForge.EVENT_BUS.register(probe); }
         FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.feature.Requeue());   // /rq joins the same game again
+        MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.feature.HypixelCleanup());   // boss bar, lobby lines... (titles: MixinNetHandlerPlayClient)
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.feature.Requeue.Command());
         FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.feature.Watchlist());   // tells you when a player you picked is here
         MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.feature.Watchlist.ChatWatch());   // ... or talks in the chat

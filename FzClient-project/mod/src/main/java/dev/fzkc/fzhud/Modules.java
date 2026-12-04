@@ -449,7 +449,6 @@ public final class Modules {
     public static final SliderSetting hurtCam = overlays.add(new SliderSetting("hurtcam", "ダメージ時の画面の揺れ", 0, 1, 0.05, 0.0, "x"));
     public static final ChoiceSetting fireMode = overlays.add(new ChoiceSetting("fire", "炎の表示", 1, "そのまま", "低くする", "消す"));
     public static final BoolSetting hidePumpkin = overlays.add(new BoolSetting("pumpkin", "カボチャをかぶった時の視界のフタを消す", false));
-    public static final BoolSetting hideBossbar = overlays.add(new BoolSetting("bossbar", "上のボスバー（Hypixelの広告）を消す", false));
     public static final SliderSetting fireHeight = overlays.add(new SliderSetting("fireheight", "炎を下げる量", 0.05, 0.5, 0.05, 0.3, ""));
     public static final SliderSetting kbFov = overlays.add(new SliderSetting("kbfov", "被弾時のFOV（＋広げる/－狭める/0オフ）", -30, 30, 1, 10, "°"));
     public static final SliderSetting kbFovTime = overlays.add(new SliderSetting("kbfovtime", "広げている時間", 0.2, 1.5, 0.05, 0.5, "秒"));
@@ -463,6 +462,16 @@ public final class Modules {
     public static final SliderSetting heightLimitWarn = heightLimit.add(new SliderSetting("warn", "表示し始める距離", 1, 30, 1, 8, " ブロック"));
     public static final ColorSetting heightLimitColor = heightLimit.add(new ColorSetting("color", "面の色", 0xFFFF5555));
     public static final BoolSetting heightLimitShare = heightLimit.add(new BoolSetting("share", "高さ上限をほかの FzClient ユーザーと共有する（行ったことのないマップもわかる）", true));
+
+    // ---- Hypixel: hides Hypixel's own clutter (boss bar ads, AFK title, lobby lines), see HypixelCleanup
+    public static final Module hypixel = new Module("hypixel", "Hypixel", Category.HYPIXEL,
+            "Hypixel のじゃまな表示（ボスバー・AFK のタイトル・ロビーの通知など）を消す", true);
+    public static final BoolSetting hypBossbar = hypixel.add(new BoolSetting("bossbar", "上のボスバー（広告）を消す", true));
+    public static final BoolSetting hypAfk = hypixel.add(new BoolSetting("afk", "AFK のタイトルを消す", true));
+    public static final BoolSetting hypJoins = hypixel.add(new BoolSetting("joins", "ロビーの「〇〇 joined the lobby!」を消す", true));
+    public static final BoolSetting hypBoxes = hypixel.add(new BoolSetting("boxes", "ほかの人がミステリーボックスを見つけた通知を消す", true));
+    public static final BoolSetting hypWatchdog = hypixel.add(new BoolSetting("watchdog", "Watchdog の BAN 数のお知らせを消す", false));
+    public static final BoolSetting hypRewards = hypixel.add(new BoolSetting("rewards", "試合中の「+25 coins!」などの報酬メッセージを消す", false));
 
     // ---- Auto GG (Hypixel: every game with an end summary — Bed Wars, Duels, Sky Wars...)
     public static final Module autoGG = new Module("autogg", "Auto GG", Category.HYPIXEL,
@@ -758,6 +767,6 @@ public final class Modules {
     }
 
     public static final List<Module> FEATURES = new ArrayList<Module>(Arrays.asList(
-            sprint, fullbright, tnt, animations, itemPhysics, nametags, saturation, debugScreen, motionBlur, guiScale, borderless, winKey, noLoading, timeChanger, hotbar, zoom, snaplook, itemPos, rawInput, dropLock, partyDetect, partyWarp, requeue, watchlist, stats, cosmetics, skinLayers, hitbox, hitDelayFix, blockOutline, launcherKeys, overlays, heightLimit, autoGG, bgFps, performance, optimize, fixes, chat, discord, reconnect, screenshot, lowHp, particles, deathCoords, nameHider, branding, menuSound, language, glassUi, theme));
+            sprint, fullbright, tnt, animations, itemPhysics, nametags, saturation, debugScreen, motionBlur, guiScale, borderless, winKey, noLoading, timeChanger, hotbar, zoom, snaplook, itemPos, rawInput, dropLock, partyDetect, partyWarp, requeue, hypixel, watchlist, stats, cosmetics, skinLayers, hitbox, hitDelayFix, blockOutline, launcherKeys, overlays, heightLimit, autoGG, bgFps, performance, optimize, fixes, chat, discord, reconnect, screenshot, lowHp, particles, deathCoords, nameHider, branding, menuSound, language, glassUi, theme));
 
 }

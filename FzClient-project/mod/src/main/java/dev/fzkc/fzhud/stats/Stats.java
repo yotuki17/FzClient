@@ -33,6 +33,8 @@ public final class Stats {
     public static volatile boolean lobby = true;
     /** True once the server said this is a lobby (lobby alone is also true while nothing is known yet). */
     public static volatile boolean inLobby;
+    /** True once the server said where this world is (false right after a world change, until it answers). */
+    public static volatile boolean located;
     /** The map of the game you are in ("Lighthouse"), null in lobbies or when not known. */
     public static volatile String map;
     /** The mode of the game you are in (Duels: Classic, UHC...), null for overall (lobbies, games without modes). */
@@ -176,6 +178,7 @@ public final class Stats {
             mode = null;
             rawMode = null;
             inLobby = false;
+            located = false;
             Denick.worldChanged();
             retries = 0;
             worldAt = System.currentTimeMillis();
@@ -193,6 +196,7 @@ public final class Stats {
             rawMode = lobby ? null : mode;
             inLobby = lobby;
             map = ModApiLocation.map;
+            located = true;
             answered = true;
             askIn = -1;   // no /locraw needed
             if (mc.thePlayer != null && Modules.statsHistory.get()) StatsApi.get(mc.thePlayer.getUniqueID(), mc.thePlayer.getName());
@@ -251,6 +255,7 @@ public final class Stats {
             rawMode = lobby ? null : mode;
             inLobby = lobby;
             map = PlayerData.str(o, "map");
+            located = true;
         } catch (Exception ignored) {
         }
         // your own numbers are snapshotted on every world change, so today's stats are as exact as possible

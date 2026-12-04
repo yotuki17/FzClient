@@ -19,6 +19,9 @@ import java.util.UUID;
  * A game is a world on Hypixel outside the main lobbies. Opponents are recorded once the teams are filled in (the
  * waiting lobby's grey is skipped), and the next game world with opponents makes them the "last game". Going
  * through a main lobby in between does not count as a game.
+ *
+ * Nothing is recorded in a main lobby (Bed Wars lobby and the others), in a waiting lobby ("Players: 3/8" or
+ * "Starting in" in the sidebar), or before the server has said where a new world is.
  */
 public final class Encounters {
     private static Object world;
@@ -33,13 +36,16 @@ public final class Encounters {
         if (event.phase != TickEvent.Phase.END || ++tick % 20 != 0) return;
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.theWorld == null || mc.thePlayer == null || mc.thePlayer.sendQueue == null) return;
-        if (!Modules.statsAgain.get() || !Stats.onHypixel() || Stats.lobby) return;
+        if (!Modules.statsAgain.get() || !Stats.onHypixel()) return;
         if (mc.theWorld != world) {
             // a new world: the game you were in (if it had opponents) is now the last one
             if (!current.isEmpty()) last = new HashSet<String>(current);
             current.clear();
             world = mc.theWorld;
+            return;   // where this world is may not be known yet (the old game's answer can still be there)
         }
+        // only real games: not a main lobby, not a world whose location is still unknown, not a waiting lobby
+        if (!Stats.located || Stats.lobby || waiting(mc)) return;
         String myTeam = Denick.teamKey(mc.thePlayer.sendQueue.getPlayerInfo(mc.thePlayer.getUniqueID()));
         if (myTeam == null) return;
         Set<String> teams = new HashSet<String>();
@@ -88,6 +94,27 @@ public final class Encounters {
         String t = Denick.teamKey(info);
         if (myTeam != null && myTeam.equals(t) && hasTeams(mc)) return "";
         return " §6§lagain";
+    }
+
+    private static final java.util.regex.Pattern WAITING = java.util.regex.Pattern.compile(
+            "^(?:players: *\\d+ */ *\\d+|starting in\\b.*|waiting\\b.*)$");
+
+    /** True in a game's waiting lobby: its sidebar shows "Players: 3/8", "Starting in 10s" or "Waiting...". */
+    private static boolean waiting(Minecraft mc) {
+        net.minecraft.scoreboard.Scoreboard sb = mc.theWorld.getScoreboard();
+        net.minecraft.scoreboard.ScoreObjective obj = sb.getObjectiveInDisplaySlot(1);
+        if (obj == null) return false;
+        for (net.minecraft.scoreboard.Score s : sb.getSortedScores(obj)) {
+            String name = s.getPlayerName();
+            if (name == null || name.startsWith("#")) continue;
+            String line = net.minecraft.scoreboard.ScorePlayerTeam.formatPlayerName(sb.getPlayersTeam(name), name);
+            String plain = net.minecraft.util.EnumChatFormatting.getTextWithoutFormattingCodes(line);
+            if (plain == null) continue;
+            // Hypixel puts emoji and other odd characters in sidebar lines: keep plain ASCII only
+            plain = plain.replaceAll("[^\\x20-\\x7E]", "").trim().toLowerCase(Locale.ROOT);
+            if (WAITING.matcher(plain).matches()) return true;
+        }
+        return false;
     }
 
     private static boolean hasTeams(Minecraft mc) {

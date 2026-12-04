@@ -51,7 +51,7 @@ import java.util.List;
 
 /**
  * Small everyday helpers: reconnect button / auto reconnect, screenshot to clipboard, low-health warning,
- * hit particles, death coordinates, hiding the pumpkin / boss bar overlays, and Ctrl+click chat copy.
+ * hit particles, death coordinates, hiding the pumpkin overlay, and Ctrl+click chat copy.
  */
 public final class Utilities {
 
@@ -199,13 +199,12 @@ public final class Utilities {
         }
     }
 
-    // ============================================================ Overlays: low HP, pumpkin, boss bar
+    // ============================================================ Overlays: low HP, pumpkin
 
     @SubscribeEvent
     public void onOverlayPre(RenderGameOverlayEvent.Pre event) {
         if (!Modules.overlays.enabled) return;
         if (event.type == RenderGameOverlayEvent.ElementType.HELMET && Modules.hidePumpkin.get()) event.setCanceled(true);
-        if (event.type == RenderGameOverlayEvent.ElementType.BOSSHEALTH && Modules.hideBossbar.get()) event.setCanceled(true);
     }
 
     @SubscribeEvent
