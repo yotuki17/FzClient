@@ -11,9 +11,13 @@ contextBridge.exposeInMainWorld('fzv', {
   onConfig: cb => ipcRenderer.on('vc:cfg', (e, c) => cb(c)),
   /** The push-to-talk key held / let go (fast path, no whole config). */
   onPtt: cb => ipcRenderer.on('vc:ptt', (e, down) => cb(!!down)),
+  /** The launcher's mic test on / off (the microphone opens without a room). */
+  onTest: cb => ipcRenderer.on('vc:test', (e, on) => cb(!!on)),
   signal: (to, kind, body) => ipcRenderer.send('vc:out', String(to), String(kind), String(body || '')),
   talking: list => ipcRenderer.send('vc:talking', Array.isArray(list) ? list.map(String) : []),
   peerState: map => ipcRenderer.send('vc:peerstate', map && typeof map === 'object' ? map : {}),
-  level: (n, sending) => ipcRenderer.send('vc:level', Number(n) || 0, !!sending),
+  level: (n, sending, thr) => ipcRenderer.send('vc:level', Number(n) || 0, !!sending, Number(thr) || 0),
   error: text => ipcRenderer.send('vc:error', String(text || '')),
+  /** The noise suppressor's worklet code and wasm: { worklet, wasm } (null when refused). */
+  noiseFiles: simd => ipcRenderer.invoke('vc:noiseFiles', !!simd),
 });

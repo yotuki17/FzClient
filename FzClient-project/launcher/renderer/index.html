@@ -86,14 +86,14 @@
     </div>
     <div class="news glass">
       <b class="news-l">お知らせ</b>
-      <div class="news-h">FzClient 1.8.1</div>
+      <div class="news-h">FzClient 1.8.2</div>
       <ul>
+        <li>NEW：VC に AI ノイズ抑制（キーボードやファン、物音も消せます）</li>
+        <li>NEW：VC の入力プロファイル（音声の分離／スタジオ／カスタム）</li>
+        <li>NEW：VC の入力感度を自動で調整できるように</li>
+        <li>変更：VC のマイクテストが通話と同じ音の処理で聞けるように</li>
+        <li>変更：ESC メニューの VC ボタンを Back to Game 横のアイコンに</li>
         <li>NEW：VC の話し方に「切り替え」（V キーでマイクのオン/オフ）</li>
-        <li>変更：VC のミュートを Discord と同じマイクのマークに、部屋主は HOST と表示</li>
-        <li>変更：ESC メニューの Voice Chat ボタンを右側に移動</li>
-        <li>変更：ハイトリミットを待機ロビーでは表示しないように</li>
-        <li>修正：ランチャーの VC ページで部屋の表示が崩れていた問題</li>
-        <li>修正：ランチャーが古いと VC 画面が「やり取りしています」のまま止まる問題</li>
       </ul>
     </div>
   </section>
@@ -273,6 +273,28 @@
       <div class="set">
         <label>マイク</label>
         <div class="ctl"><select id="vcMic"></select></div>
+      </div>
+      <div class="set">
+        <label>入力プロファイル<small id="vcProfNote"></small></label>
+        <div class="ctl"><select id="vcProfile"><option value="isolation">音声の分離</option><option value="studio">スタジオ</option><option value="custom">カスタム</option></select></div>
+      </div>
+      <div id="vcCustom">
+        <div class="set">
+          <label>ノイズ抑制<small>AI（強）はキーボードやファン、物音まで消します。標準はブラウザの軽い抑制です</small></label>
+          <div class="ctl"><select id="vcNoise"><option value="ai">AI（強）</option><option value="standard">標準</option><option value="off">なし</option></select></div>
+        </div>
+        <div class="set">
+          <label>エコー除去<small>スピーカーの音がマイクに入って相手に返るのを防ぎます</small></label>
+          <div class="ctl"><label class="chk"><input type="checkbox" id="vcEcho"> 使う</label></div>
+        </div>
+        <div class="set">
+          <label>自動音量調整<small>声の大きさをそろえます</small></label>
+          <div class="ctl"><label class="chk"><input type="checkbox" id="vcAgc"> 使う</label></div>
+        </div>
+        <div class="set">
+          <label>入力感度を自動調整<small>「声で自動」のとき、周りの音より少し大きい声だけを送ります（「声で自動の感度」は使いません）</small></label>
+          <div class="ctl"><label class="chk"><input type="checkbox" id="vcAutoSens"> 使う</label></div>
+        </div>
       </div>
       <div class="set">
         <label>スピーカー</label>

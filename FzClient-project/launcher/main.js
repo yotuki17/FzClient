@@ -955,7 +955,8 @@ ipcMain.handle('skins:cape', async (e, id) => skins.cape((await msaAccount()).ac
 const vc = new VcClient({ account: vcAccount, log });
 let voiceWin = null, voiceReady = false, voiceQueue = [];
 let vcTalking = [], vcPeerStates = {}, vcPtt = false, vcGameOpen = false, vcGameHadRoom = false;
-let vcTalkOn = false;   // "toggle": the microphone switched on with the game key (off again with the next press)
+let vcTalkOn = false;
+let vcTesting = false;  // the VC page's mic test: the voice window is open for it (also without a room)   // "toggle": the microphone switched on with the game key (off again with the next press)
 
 async function vcAccount() {
   const s = settings.get();
@@ -983,8 +984,22 @@ function vcConfig() {
     // the voice window knows two ways: by the key (push to talk and toggle alike) or by the voice
     mode: vcMode() === 'voice' ? 'voice' : 'ptt', mic: String(s.vcMic || ''), speaker: String(s.vcSpeaker || ''),
     threshold: Math.max(0, Math.min(100, Number(s.vcThreshold) || 0)), muted: !!s.vcMuted, ptt: vcKeySends(),
+    ...vcAudio(s),
     volumes: s.vcVolumes || {}, mutes: s.vcMutes || {},
   };
+}
+
+/** What the microphone does, from the input profile: { noise: ai|standard|off, echo, agc, autoSens }. */
+function vcAudio(s) {
+  const p = s.vcProfile;
+  if (p === 'studio') return { noise: 'off', echo: false, agc: false, autoSens: false };
+  if (p === 'custom') {
+    return {
+      noise: ['ai', 'standard', 'off'].includes(s.vcNoise) ? s.vcNoise : 'ai',
+      echo: s.vcEcho !== false, agc: s.vcAgc !== false, autoSens: s.vcAutoSens !== false,
+    };
+  }
+  return { noise: 'ai', echo: true, agc: true, autoSens: true };   // isolation (the default)
 }
 
 /** Everything the VC page / screen shows. */
@@ -997,7 +1012,9 @@ function vcState() {
       mute: !!(s.vcMutes || {})[m.uuid], volume: (s.vcVolumes || {})[m.uuid] != null ? s.vcVolumes[m.uuid] : 100,
     };
   }
-  return { ...vc.state(), mode: vcMode(), talkOn: vcTalkOn, muted: !!s.vcMuted, talking: vcTalking, peers, other: !!otherVersion() };
+  return { ...vc.state(), mode: vcMode(), talkOn: vcTalkOn,
+    profile: ['isolation', 'studio', 'custom'].includes(s.vcProfile) ? s.vcProfile : 'isolation', audio: vcAudio(s),
+    custom: { noise: ['ai', 'standard', 'off'].includes(s.vcNoise) ? s.vcNoise : 'ai', echo: s.vcEcho !== false, agc: s.vcAgc !== false, autoSens: s.vcAutoSens !== false }, muted: !!s.vcMuted, talking: vcTalking, peers, other: !!otherVersion() };
 }
 
 function pushVc() {
@@ -1071,7 +1088,7 @@ vc.on('room', room => {
   vcTalking = [];
   vcPeerStates = {};
   vcTalkOn = false;
-  if (room) { voiceWindow(); vcPeers(room); } else closeVoice();
+  if (room) { voiceWindow(); vcPeers(room); } else if (vcTesting) vcPeers(null); else closeVoice();
   pushVc();
 });
 vc.on('members', vcPeers);
@@ -1083,6 +1100,15 @@ vc.on('closed', () => vcNotify('VC: 部屋が閉じられました'));
 vc.setEnabled(!!settings.get().vcEnabled);
 
 const fromVoice = e => voiceWin && !voiceWin.isDestroyed() && e.sender === voiceWin.webContents;
+/** The noise suppressor for the voice window (its sandboxed page can not read files): worklet code + wasm. */
+ipcMain.handle('vc:noiseFiles', (e, simd) => {
+  if (!fromVoice(e)) return null;
+  const dir = path.join(__dirname, 'renderer', 'voice', 'vendor');
+  return {
+    worklet: fs.readFileSync(path.join(dir, 'rnnoise-worklet.js'), 'utf8'),
+    wasm: fs.readFileSync(path.join(dir, simd ? 'rnnoise_simd.wasm' : 'rnnoise.wasm')),
+  };
+});
 ipcMain.on('vc:out', (e, to, kind, body) => {
   if (!fromVoice(e) || !['offer', 'answer', 'bye'].includes(kind) || String(body).length > 16000) return;
   vc.signal(to, kind, body);
@@ -1097,7 +1123,7 @@ ipcMain.on('vc:peerstate', (e, map) => {
   vcPeerStates = map && typeof map === 'object' ? map : {};
   pushVc();
 });
-ipcMain.on('vc:level', (e, n, sending) => { if (fromVoice(e)) send('vc:level', { level: Number(n) || 0, sending: !!sending }); });
+ipcMain.on('vc:level', (e, n, sending, thr) => { if (fromVoice(e)) send('vc:level', { level: Number(n) || 0, sending: !!sending, thr: Number(thr) || 0 }); });
 ipcMain.on('vc:error', (e, text) => {
   if (!fromVoice(e)) return;
   vc.voiceError(String(text || '').slice(0, 200));   // (its 'state' event pushes it)
@@ -1127,6 +1153,12 @@ function vcAction(a, m) {
     case 'kick': return vc.kick(String(m.uuid));
     case 'leave': return vc.leave();
     case 'rooms': return vc.listRooms();
+    case 'test': {
+      // the test goes through the voice window: the same profile, noise removal and sensitivity as in a call
+      vcTesting = !!m.on;
+      if (vcTesting) { voiceWindow(); voiceSend('vc:test', true); } else if (vc.room) voiceSend('vc:test', false); else closeVoice();
+      return Promise.resolve();
+    }
     case 'mute': settings.set({ vcMuted: !!m.on }); vcConfigChanged(); return Promise.resolve();
     case 'peer': {
       const uuid = String(m.uuid || '');
@@ -1145,6 +1177,11 @@ function vcAction(a, m) {
       if (typeof m.mic === 'string') patch.vcMic = m.mic.slice(0, 200);
       if (typeof m.speaker === 'string') patch.vcSpeaker = m.speaker.slice(0, 200);
       if (m.threshold != null) patch.vcThreshold = Math.max(0, Math.min(100, Math.round(Number(m.threshold) || 0)));
+      if (['isolation', 'studio', 'custom'].includes(m.profile)) patch.vcProfile = m.profile;
+      if (['ai', 'standard', 'off'].includes(m.noise)) patch.vcNoise = m.noise;
+      if (typeof m.echo === 'boolean') patch.vcEcho = m.echo;
+      if (typeof m.agc === 'boolean') patch.vcAgc = m.agc;
+      if (typeof m.autoSens === 'boolean') patch.vcAutoSens = m.autoSens;
       settings.set(patch);
       vcConfigChanged();
       return Promise.resolve();
@@ -1166,6 +1203,7 @@ function gameVc(m) {
     return;
   }
   if (a === 'close') { vcGameOpen = false; return; }
+  if (a === 'test') return;
   vcAction(a, m).then(pushVc, () => pushVc());   // the error is in the state
 }
 

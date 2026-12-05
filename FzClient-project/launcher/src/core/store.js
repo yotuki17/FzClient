@@ -31,6 +31,11 @@ const DEFAULTS = {
   vcSpeaker: '',          // speaker deviceId ('' = the default one)
   vcThreshold: 30,        // voice mode: how loud before it sends (0-100)
   vcMuted: false,         // my microphone muted
+  vcProfile: 'isolation', // isolation (AI noise removal) | studio (no processing) | custom (the four below)
+  vcNoise: 'ai',          // custom: ai (RNNoise) | standard (the browser's) | off
+  vcEcho: true,           // custom: echo cancellation
+  vcAgc: true,            // custom: automatic gain
+  vcAutoSens: true,       // custom: voice activation finds its own threshold (above the background)
   vcVolumes: {},          // uuid -> 0-200 (%), this PC only
   vcMutes: {},            // uuid -> true: not heard here
 };

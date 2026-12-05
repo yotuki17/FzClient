@@ -12,63 +12,108 @@ const ICE = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.goo
 const RETRIES = 3;
 
 let me = null;
-let cfg = { mode: 'voice', mic: '', speaker: '', threshold: 30, muted: false, ptt: false, volumes: {}, mutes: {} };
-const ctx = new AudioContext();
+let cfg = { mode: 'voice', mic: '', speaker: '', threshold: 30, muted: false, ptt: false, volumes: {}, mutes: {}, noise: 'ai', echo: true, agc: true, autoSens: true };
+// 48 kHz: what the noise suppressor (RNNoise) works at
+const ctx = new AudioContext({ sampleRate: 48000 });
 let mic = null;        // { stream, src, gate (0 / 1), dest, track (sent), analyser, open }
 let micWant = '';      // the device the open microphone is for
 let micOpening = null;
-let micFailed = false;     // an error was shown for the microphone (cleared when one opens)
+let micFailed = false;
+const NOISE_ID = '@sapphi-red/web-noise-suppressor/rnnoise';   // the worklet's processor (vendor/rnnoise-worklet.js)
+let noiseLoad = null;      // Promise<ArrayBuffer | null>: the wasm, once the worklet is added (null: not available)
+
+/** Loads the noise suppressor once (null when it can not run here: then the microphone goes without it). */
+function loadNoise() {
+  if (!noiseLoad) {
+    noiseLoad = (async () => {
+      // WebAssembly SIMD (a tiny module that uses it): the faster build when there is
+      const simd = WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
+      const f = await fzv.noiseFiles(simd);
+      if (!f || !f.worklet || !f.wasm) return null;
+      const url = URL.createObjectURL(new Blob([f.worklet], { type: 'text/javascript' }));
+      try { await ctx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
+      const b = f.wasm;
+      return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+    })().catch(e => { console.warn('noise suppressor:', e); return null; });
+  }
+  return noiseLoad;
+}
+
+/** What the open microphone has to match: the device and noise suppression on / off. */
+function micKey() { return [cfg.mic, cfg.noise, !!cfg.echo, !!cfg.agc].join('|'); }
 let offerNo = 0;           // every offer has its number; the answer carries it back (a late answer never fits a newer one)
 let wanted = new Set();    // the other members now (the microphone is only open while there is someone)
+let testing = false;       // the launcher's mic test: the microphone is open (nothing is sent: no one to send to)
+/** The microphone is needed: someone to talk to, or the test. */
+function needMic() { return wanted.size > 0 || testing; }
 const peers = new Map();   // uuid -> { pc, offerer, state, tries, gain, analyser, el, timer }
 
 // ---------------------------------------------------------------- microphone
 
 /** The microphone for cfg.mic (null when it can not be opened or is no longer needed). Never rejects. */
 function openMic() {
-  if (mic && micWant === cfg.mic) return Promise.resolve(mic);
+  if (mic && micWant === micKey()) return Promise.resolve(mic);
   if (!micOpening) {
-    const want = cfg.mic;
-    micOpening = openMicNow(want).then(m => {
+    const key = micKey();
+    micOpening = openMicNow(cfg.mic, { noise: cfg.noise, echo: !!cfg.echo, agc: !!cfg.agc }, key).then(m => {
       micOpening = null;
-      if (want !== cfg.mic && wanted.size) return openMic();   // another one was picked while this one opened
+      if (key !== micKey() && needMic()) return openMic();   // another one was picked (or noise switched) meanwhile
       return m;
     });
   }
   return micOpening;
 }
 
-async function openMicNow(want) {
+async function openMicNow(want, a, key) {
   try {
+    // AI: the browser's own (weaker) suppressor is off then (the two together make the voice sound thin);
+    // if the AI one can not run here, the browser's is used instead
+    const wasm = a.noise === 'ai' ? await loadNoise() : null;
+    const ns = a.noise === 'standard' || (a.noise === 'ai' && !wasm);
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        audio: { deviceId: want ? { exact: want } : undefined, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        audio: { deviceId: want ? { exact: want } : undefined, echoCancellation: a.echo, noiseSuppression: ns, autoGainControl: a.agc },
         video: false,
       });
     } catch (e) {
       if (want) {
         // the microphone picked is gone (unplugged): the default one
-        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: a.echo, noiseSuppression: ns, autoGainControl: a.agc } });
       } else {
         throw e;
       }
     }
-    if (!wanted.size) { stream.getTracks().forEach(tr => tr.stop()); return null; }   // everyone left meanwhile
+    if (!needMic()) { stream.getTracks().forEach(tr => tr.stop()); return null; }   // everyone left meanwhile
     // microphone -> level (always, "voice" mode has to hear you first) and -> gate -> the track that is sent.
     // The gate is a volume of 0 or 1: switching the track itself off would silence the level too.
     const src = ctx.createMediaStreamSource(stream);
+    // microphone -> noise suppressor (one channel) -> the rest
+    let denoise = null, input = src;
+    if (wasm) {
+      try {
+        denoise = new AudioWorkletNode(ctx, NOISE_ID, {
+          channelCount: 1, channelCountMode: 'explicit', channelInterpretation: 'speakers',
+          processorOptions: { maxChannels: 1, wasmBinary: wasm },
+        });
+        src.connect(denoise);
+        input = denoise;
+      } catch (e) {
+        console.warn('noise suppressor:', e);
+        denoise = null;
+      }
+    }
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 512;
     const gate = ctx.createGain();
     gate.gain.value = 0;
     const dest = ctx.createMediaStreamDestination();
-    src.connect(analyser);
-    src.connect(gate).connect(dest);
+    input.connect(analyser);
+    input.connect(gate).connect(dest);
     const track = dest.stream.getAudioTracks()[0];
     const old = mic;
-    mic = { stream, src, gate, dest, track, analyser, open: false };
-    micWant = want;
+    mic = { stream, src, denoise, gate, dest, track, analyser, open: false };
+    micWant = key;
     for (const p of peers.values()) {
       const tr = audioTransceiver(p.pc);
       if (tr) tr.sender.replaceTrack(track).catch(() => {});
@@ -91,6 +136,7 @@ function audioTransceiver(pc) {
 
 function dropMic(m) {
   try { m.src.disconnect(); m.gate.disconnect(); } catch { /* gone */ }
+  if (m.denoise) { try { m.denoise.disconnect(); m.denoise.port.postMessage('destroy'); } catch { /* gone */ } }
   m.stream.getTracks().forEach(tr => tr.stop());
   m.track.stop();
 }
@@ -253,10 +299,10 @@ function onPeers(info) {
   const members = (info && info.members) || [];
   wanted = new Set(members.map(m => m.uuid).filter(u => me && u !== me.uuid));
   for (const uuid of [...peers.keys()]) if (!wanted.has(uuid)) closePeer(uuid);
-  if (!wanted.size) { closeMic(); return; }   // alone in the room: the microphone is not needed
+  if (!wanted.size) { if (!testing) closeMic(); return; }   // alone in the room: the microphone is not needed
   openMic().then(() => {
     // the members may have changed while the microphone opened: the ones there now
-    if (!wanted.size) { closeMic(); return; }
+    if (!wanted.size) { if (!testing) closeMic(); return; }
     for (const uuid of wanted) {
       if (peers.has(uuid)) continue;
       if (me.uuid < uuid) offer(uuid);
@@ -284,14 +330,15 @@ async function onConfig(c) {
   cfg = { ...cfg, ...c };
   if (cfg.speaker !== before.speaker && ctx.setSinkId) ctx.setSinkId(cfg.speaker || '').catch(() => ctx.setSinkId('').catch(() => {}));
   // also when the last one could not be opened (or is still opening): try the newly picked one
-  if (cfg.mic !== before.mic && (mic || wanted.size)) openMic();
+  if (micKey() !== [before.mic, before.noise, !!before.echo, !!before.agc].join('|') && (mic || needMic())) openMic();
   for (const uuid of peers.keys()) applyVolume(uuid);
 }
 
 let hang = 0, lastTalking = '', lastLevel = 0;
+let floor = 20;   // the background's level (auto sensitivity): follows quiet moments down at once, louder ones slowly
 setInterval(() => {
   if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-  let level = 0, sending = false;
+  let level = 0, sending = false, thr = cfg.threshold;
   if (mic) {
     level = levelOf(mic.analyser);
     let want;
@@ -299,7 +346,10 @@ setInterval(() => {
     else if (cfg.mode === 'ptt') want = !!cfg.ptt;
     else {
       // voice: on above the threshold, kept on a little after so words are not cut off
-      if (level >= cfg.threshold) hang = Date.now() + 400;
+      // auto: a little above the background (what is left of it after the noise removal)
+      if (level < floor) floor = level; else floor += (level - floor) * 0.004;
+      thr = cfg.autoSens ? Math.max(10, Math.min(60, floor + 12)) : cfg.threshold;
+      if (level >= thr) hang = Date.now() + 400;
       want = Date.now() < hang;
     }
     if (mic.open !== want) { mic.open = want; mic.gate.gain.setTargetAtTime(want ? 1 : 0, ctx.currentTime, 0.01); }
@@ -310,10 +360,16 @@ setInterval(() => {
   for (const [uuid, p] of peers) if (p.analyser && !(cfg.mutes && cfg.mutes[uuid]) && levelOf(p.analyser) >= 8) talking.push(uuid);
   const key = talking.join();
   if (key !== lastTalking) { lastTalking = key; fzv.talking(talking); }
-  if (Date.now() - lastLevel > 100) { lastLevel = Date.now(); fzv.level(level, sending); }
+  // (thr: where "voice" mode opens now, for the meter's mark when it is found automatically)
+  if (Date.now() - lastLevel > 100) { lastLevel = Date.now(); fzv.level(level, sending, Math.round(thr)); }
 }, 50);
 
 fzv.onPeers(onPeers);
 fzv.onSignal(onSignal);
 fzv.onConfig(onConfig);
 fzv.onPtt(down => { cfg.ptt = down; });
+fzv.onTest(on => {
+  testing = !!on;
+  if (testing) openMic();
+  else if (!wanted.size) closeMic();
+});

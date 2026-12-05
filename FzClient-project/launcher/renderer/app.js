@@ -1007,6 +1007,16 @@ function renderVc(s) {
   $('vcRoom').style.display = room ? '' : 'none';
   $('vcLobby').style.display = room ? 'none' : '';
   $('vcMode').value = s.mode;
+  const prof = s.profile || 'isolation', cu = s.custom || {};
+  $('vcProfile').value = prof;
+  $('vcProfNote').textContent = t(VC_PROF_NOTE[prof]);
+  $('vcCustom').style.display = prof === 'custom' ? '' : 'none';
+  $('vcNoise').value = cu.noise || 'ai';
+  $('vcEcho').checked = cu.echo !== false;
+  $('vcAgc').checked = cu.agc !== false;
+  $('vcAutoSens').checked = cu.autoSens !== false;
+  // the manual sensitivity only counts when it is not found by itself
+  $('vcThr').disabled = !!(s.audio && s.audio.autoSens);
   $('vcMode').disabled = !!s.other;
   $('vcModeNote').textContent = s.other ? t('1.8.9 以外のバージョンでは「声で自動」になります（押して話すはゲームのキーを使うため）')
     : s.mode === 'toggle' ? t('切り替え: ゲームの「VC 押して話す」のキー（最初は V）を押すとマイクがオン、もう一度押すとオフになります')
@@ -1127,8 +1137,18 @@ $('vcLeave').onclick = () => vcAct('leave');
 $('vcMute').onclick = () => vcAct('mute', { on: !(vc && vc.muted) });
 $('vcCopy').onclick = () => { navigator.clipboard.writeText($('vcCode').textContent).then(() => toast(t('コードをコピーしました'))); };
 $('vcMode').onchange = () => vcAct('settings', { mode: $('vcMode').value });
-$('vcMic').onchange = () => { vcAct('settings', { mic: $('vcMic').value }); if (vcTest) { stopVcTest(); startVcTest(); } };
+$('vcMic').onchange = () => vcAct('settings', { mic: $('vcMic').value });
 $('vcSpk').onchange = () => vcAct('settings', { speaker: $('vcSpk').value });
+const VC_PROF_NOTE = {
+  isolation: 'AI が雑音や物音を取り除いて、あなたの声だけを届けます',
+  studio: '処理なしのマイクで、そのままの音を届けます',
+  custom: 'ノイズ抑制などを一つずつ決めます',
+};
+$('vcProfile').onchange = () => vcAct('settings', { profile: $('vcProfile').value });
+$('vcNoise').onchange = () => vcAct('settings', { noise: $('vcNoise').value });
+$('vcEcho').onchange = () => vcAct('settings', { echo: $('vcEcho').checked });
+$('vcAgc').onchange = () => vcAct('settings', { agc: $('vcAgc').checked });
+$('vcAutoSens').onchange = () => vcAct('settings', { autoSens: $('vcAutoSens').checked });
 $('vcThr').oninput = vcThrMark;
 $('vcThr').onchange = () => vcAct('settings', { threshold: Number($('vcThr').value) });
 function vcThrMark() { $('vcThrMark').style.left = $('vcThr').value + '%'; }
@@ -1136,7 +1156,11 @@ function vcMeter(level, sending) {
   $('vcLevel').style.width = Math.max(0, Math.min(100, level)) + '%';
   $('vcLevel').classList.toggle('on', !!sending);
 }
-fz.vc.onLevel(l => { if (!vcTest) vcMeter(l.level, l.sending); });
+fz.vc.onLevel(l => {
+  // "voice" mode with automatic sensitivity: the mark shows where it opens now
+  if (vc && vc.audio && vc.audio.autoSens && l.thr) $('vcThrMark').style.left = Math.min(100, l.thr) + '%';
+  vcMeter(l.level, vcTest ? l.level >= (vc && vc.audio && vc.audio.autoSens ? l.thr : Number($('vcThr').value)) : l.sending);
+});
 
 /** The microphones and speakers (their names need the microphone allowed once: asked when VC is on). */
 async function vcDevices() {
@@ -1162,45 +1186,19 @@ async function vcDevices() {
   fill($('vcSpk'), 'audiooutput', st.vcSpeaker || '');
 }
 
-// the level test outside a room (in a room the voice window reports the level)
-let vcTest = null, vcTestGen = 0;
-async function startVcTest() {
+// the level test: the voice window opens the microphone just as in a call (profile, AI noise removal, sensitivity)
+// and reports its level; a problem with the microphone shows as the red line
+let vcTest = null;
+function startVcTest() {
   if (vcTest) return;
-  // a start that is stopped (or started again) while the microphone is still opening closes what it opened
-  const gen = ++vcTestGen;
-  vcTest = { pending: true };
+  vcTest = { on: true };
   $('vcTest').textContent = t('テストを止める');
-  try {
-    const mic = $('vcMic').value;
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: mic ? { exact: mic } : undefined, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    if (gen !== vcTestGen) { stream.getTracks().forEach(tr => tr.stop()); return; }
-    const ctx = new AudioContext();
-    const an = ctx.createAnalyser();
-    an.fftSize = 512;
-    ctx.createMediaStreamSource(stream).connect(an);
-    const buf = new Float32Array(an.fftSize);
-    const timer = setInterval(() => {
-      an.getFloatTimeDomainData(buf);
-      let sum = 0;
-      for (const v of buf) sum += v * v;
-      const level = Math.max(0, Math.min(100, Math.round(Math.sqrt(Math.sqrt(sum / buf.length)) * 160)));
-      vcMeter(level, level >= Number($('vcThr').value));
-    }, 60);
-    vcTest = { stream, ctx, timer };
-  } catch (e) {
-    if (gen === vcTestGen) { vcTest = null; $('vcTest').textContent = t('テスト'); }
-    toast(t('マイクを使えません: ') + (e.message || e.name), true);
-  }
+  vcAct('test', { on: true }).then(ok => { if (!ok) stopVcTest(); });
 }
 function stopVcTest() {
-  vcTestGen++;
   if (!vcTest) return;
-  if (!vcTest.pending) {
-    clearInterval(vcTest.timer);
-    vcTest.stream.getTracks().forEach(tr => tr.stop());
-    vcTest.ctx.close();
-  }
   vcTest = null;
+  fz.vc.act('test', { on: false }).catch(() => {});
   $('vcTest').textContent = t('テスト');
   vcMeter(0, false);
 }
