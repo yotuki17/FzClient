@@ -45,12 +45,13 @@ import java.util.concurrent.ConcurrentHashMap;
  *   <li>What the other FzClient players in your lobby wear is fetched from the same server.</li>
  *   <li>Nothing is drawn on invisible players.</li>
  * </ul>
- * Rendering: capes through the vanilla cape layer ({@link #cape}), auras in {@link AuraFx}.
+ * Rendering: capes through the vanilla cape layer ({@link #cape}; the moving ones in {@link AnimatedCapes}),
+ * auras in {@link AuraFx}.
  */
 public final class Cosmetics {
     private static final Map<String, ResourceLocation> BUILTIN = new HashMap<String, ResourceLocation>();
     static {
-        for (String id : new String[]{"fzclient", "aurora", "midnight", "sakura", "ocean", "ember", "galaxy", "neon", "royal"}) {
+        for (String id : new String[]{"fzclient", "aurora", "midnight", "sakura", "ocean", "ember", "galaxy", "neon", "royal", "rose"}) {
             BUILTIN.put(id, new ResourceLocation("fzclient", "textures/cosmetics/cape_" + id + ".png"));
         }
     }
@@ -245,12 +246,13 @@ public final class Cosmetics {
     public static ResourceLocation cape(AbstractClientPlayer p) {
         Equip e = of(p);
         if (e == null || e.cape.isEmpty()) return null;
-        return BUILTIN.get(e.cape);
+        return capeTexture(e.cape);
     }
 
     /** The texture of a built-in cape id (null for none). */
     public static ResourceLocation capeTexture(String id) {
-        return BUILTIN.get(id);
+        ResourceLocation moving = AnimatedCapes.texture(id);   // the capes that move (brought up to date)
+        return moving != null ? moving : BUILTIN.get(id);
     }
 
 
@@ -314,6 +316,17 @@ public final class Cosmetics {
             mc.thePlayer.rotationYaw += 72f;
         }
         if (w == 320) shot(mc, "costest_side");
+        // each animated cape from behind (the picked cape is put back afterwards)
+        int n = AnimatedCapes.IDS.length;
+        if (w >= 340 && w < 340 + n * 20) {
+            int k = (w - 340) / 20, r = (w - 340) % 20;
+            if (r == 0) {
+                if (k == 0) { testCapeBefore = Modules.cosCape.index; mc.thePlayer.rotationYaw -= 72f; }
+                for (int i = 0; i < Equip.CAPES.length; i++) if (Equip.CAPES[i].equals(AnimatedCapes.IDS[k])) Modules.cosCape.index = i;
+            }
+            if (r == 15) shot(mc, "costest_cape_" + AnimatedCapes.IDS[k]);
+        }
+        if (w == 340 + n * 20 && testCapeBefore >= 0) Modules.cosCape.index = testCapeBefore;
         if (w == 5 && mc.thePlayer.getHealth() <= 0f) {   // the test world was saved with the player dead
             mc.thePlayer.respawnPlayer();
             mc.displayGuiScreen(null);
@@ -328,7 +341,7 @@ public final class Cosmetics {
         if (w == 90) mc.displayGuiScreen(null);
     }
 
-    private static int testWorldAt;
+    private static int testWorldAt, testCapeBefore = -1;
 
     private static void shot(Minecraft mc, String name) {
         net.minecraft.util.ScreenShotHelper.saveScreenshot(mc.mcDataDir, name + ".png", mc.displayWidth, mc.displayHeight, mc.getFramebuffer());

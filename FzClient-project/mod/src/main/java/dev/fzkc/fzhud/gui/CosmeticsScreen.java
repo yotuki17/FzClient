@@ -30,10 +30,12 @@ import java.util.Random;
  * and sent to the FzClient server, so other FzClient users see them too.
  */
 public class CosmeticsScreen extends FzScreen {
-    private static final String[] CAPE_NAMES = {"なし", "FzClient", "オーロラ", "ミッドナイト", "サクラ", "オーシャン", "エンバー", "ギャラクシー", "ネオン", "ロイヤル"};
+    private static final String[] CAPE_NAMES = {"なし", "FzClient", "オーロラ", "真夜中の月", "桜と鳥居", "海の底", "噴火", "銀河", "ネオン", "ロイヤル",
+            "星降る夜", "黒バラ", "ホタルの森", "雪夜", "流れ星", "スカイランタン", "雷雨", "鯉の池", "クリスタル洞窟"};
     private static final String[] AURA_NAMES = {"なし", "ハート", "炎", "魔法", "音符", "雪", "虹", "星", "花びら", "泡", "ソウル",
-            "エンダー", "ホタル", "落ち葉", "電撃", "ギャラクシー", "ラブ", "シャドウ", "エメラルド"};
-    private static final String[] HALO_NAMES = {"なし", "ゴールド", "虹", "ダーク", "アイス"};
+            "エンダー", "ホタル", "落ち葉", "電撃", "ギャラクシー", "ラブ", "シャドウ", "エメラルド",
+            "きらめき", "吹雪", "桜吹雪", "溶岩"};
+    private static final String[] HALO_NAMES = {"なし", "ゴールド", "虹", "ダーク", "アイス", "サクラ", "星空", "ファイア"};
     private static final String[] PET_NAMES = {"なし", "子犬", "子猫", "ヒヨコ", "子ブタ", "子ヒツジ", "スライム", "ブレイズ", "ガスト", "スノーゴーレム", "クリーパー",
             "ウーパールーパー", "金のウーパー", "青のウーパー", "オウム", "青いオウム",
             "茶色のウーパー", "水色のウーパー", "緑のオウム", "黄色いオウム", "灰色のオウム"};
@@ -43,7 +45,8 @@ public class CosmeticsScreen extends FzScreen {
     /** Sprite and tint for each aura tile (none has no icon). */
     private static final int[][] AURA_ICON = {{-1, 0}, {0, 0xFF4F7E}, {5, 0xFFA63C}, {2, 0xB07CFF}, {3, 0x5CE1E6}, {4, 0xEEF6FF}, {2, 0xFFD84A},
             {7, 0xFFE36B}, {6, 0xFFB7D5}, {1, 0x9FE6FF}, {5, 0x63E6FF},
-            {2, 0xC27BFF}, {1, 0xD8FF6A}, {6, 0xE0782A}, {2, 0x7FE8FF}, {7, 0x8A7CFF}, {0, 0xFF8FB5}, {1, 0x47305C}, {2, 0x3CFF7A}};
+            {2, 0xC27BFF}, {1, 0xD8FF6A}, {6, 0xE0782A}, {2, 0x7FE8FF}, {7, 0x8A7CFF}, {0, 0xFF8FB5}, {1, 0x47305C}, {2, 0x3CFF7A},
+            {7, 0xE07CF0}, {4, 0xBFE8FF}, {6, 0xFF9EC8}, {1, 0xFF6A2A}};
     /** The open tab (0 capes, 1 auras, 2 halos, 3 pets), kept while the game runs. */
     private static int tab;
     private static final float PW = 170, CTW = 46, CTH = 66, ATW = 40, ATH = 50, GAP = 6;
@@ -63,6 +66,7 @@ public class CosmeticsScreen extends FzScreen {
     /** Developer check (Cosmetics.devTest): switches the tab. */
     public static void devTab(int i) {
         tab = i;
+        gridScroll = 0;
     }
 
     /** Developer check: draw the page as if the link state were this (-1 = the real one). */
@@ -107,15 +111,38 @@ public class CosmeticsScreen extends FzScreen {
         for (int k = 0; k < i; k++) x += R.width(Lang.t(TABS[k])) + 22;
         return new float[]{x, tabY(), R.width(Lang.t(TABS[i])) + 16, 18};
     }
+    /** How far the tile grid is scrolled (pixels), for the open tab. */
+    private static float gridScroll;
+    private float gridTop() { return capeY() + 14; }
+    /** Above the toggle rows (two on the capes tab). */
+    private float gridBottom() { return tab == 0 ? showY() - 24 : showY() - 4; }
+    private boolean inGrid(int my) { return my >= gridTop() && my < gridBottom(); }
+    private int tileCount() {
+        return tab == 0 ? Equip.CAPES.length : tab == 1 ? Equip.AURAS.length : tab == 2 ? Equip.HALOS.length : PET_ORDER.length;
+    }
+    private float maxScroll() {
+        int n = tileCount(), c = tab == 0 ? capeCols() : auraCols();
+        int rows = (n + c - 1) / c;
+        float h = rows * ((tab == 0 ? CTH : ATH) + GAP) - GAP;
+        return Math.max(0, h - (gridBottom() - gridTop()));
+    }
+
+    @Override
+    protected void scroll(int mx, int my, int amount) {
+        if (Ui.inside(mx, my, cx0(), gridTop(), cw(), gridBottom() - gridTop())) {
+            gridScroll = Math.max(0, Math.min(maxScroll(), gridScroll + amount * 30));
+        }
+    }
+
     private int capeCols() { return Math.max(1, (int) ((cw() + GAP) / (CTW + GAP))); }
     private int auraCols() { return Math.max(1, (int) ((cw() + GAP) / (ATW + GAP))); }
     private float[] capeTile(int i) {
         int c = capeCols();
-        return new float[]{cx0() + (i % c) * (CTW + GAP), capeY() + 14 + (i / c) * (CTH + GAP), CTW, CTH};
+        return new float[]{cx0() + (i % c) * (CTW + GAP), capeY() + 14 + (i / c) * (CTH + GAP) - gridScroll, CTW, CTH};
     }
     private float[] auraTile(int i) {
         int c = auraCols();
-        return new float[]{cx0() + (i % c) * (ATW + GAP), auraY() + 14 + (i / c) * (ATH + GAP), ATW, ATH};
+        return new float[]{cx0() + (i % c) * (ATW + GAP), auraY() + 14 + (i / c) * (ATH + GAP) - gridScroll, ATW, ATH};
     }
     private float[] closeBtn() {
         float w = R.width(Lang.t("閉じる")) + 18;
@@ -179,13 +206,16 @@ public class CosmeticsScreen extends FzScreen {
             R.textCentered(Lang.t(TABS[i]), b[0] + b[2] / 2f, b[1] + 5, R.alpha(sel ? Ui.text : Ui.textA(0xB0), o));
         }
 
+        // the tiles, cut off at the grid's edges (it scrolls when they do not all fit)
+        gridScroll = Math.max(0, Math.min(maxScroll(), gridScroll));
+        Ui.scissor(cx0() - 3, gridTop() - 3, cw() + 6, gridBottom() - gridTop() + 6);
         // capes
         if (tab == 0) {
         int capeSel = Modules.cosCape.get();
         for (int i = 0; i < Equip.CAPES.length; i++) {
             float[] t = capeTile(i);
             boolean sel = i == capeSel;
-            float h = anim("c" + i).update(Ui.within(mx, my, t[0], t[1], t[2], t[3]) ? 1 : 0);
+            float h = anim("c" + i).update(inGrid(my) && Ui.within(mx, my, t[0], t[1], t[2], t[3]) ? 1 : 0);
             tile(t, sel, h, o);
             float iw = 18, ih = 29, ix = t[0] + (t[2] - iw) / 2f, iy = t[1] + 6;
             if (i == 0) {
@@ -206,7 +236,7 @@ public class CosmeticsScreen extends FzScreen {
         for (int i = 0; i < Equip.AURAS.length; i++) {
             float[] t = auraTile(i);
             boolean sel = i == auraSel;
-            float h = anim("a" + i).update(Ui.within(mx, my, t[0], t[1], t[2], t[3]) ? 1 : 0);
+            float h = anim("a" + i).update(inGrid(my) && Ui.within(mx, my, t[0], t[1], t[2], t[3]) ? 1 : 0);
             tile(t, sel, h, o);
             if (AURA_ICON[i][0] < 0) R.textCentered("—", t[0] + t[2] / 2f, t[1] + 12, R.alpha(Ui.MUTED, o));
             else sprite(AURA_ICON[i][0], AURA_ICON[i][1], t[0] + t[2] / 2f - 9, t[1] + 5, 18, i == 6, o);
@@ -220,7 +250,7 @@ public class CosmeticsScreen extends FzScreen {
         for (int i = 0; i < Equip.HALOS.length; i++) {
             float[] t = auraTile(i);
             boolean sel = i == haloSel;
-            float h = anim("h" + i).update(Ui.within(mx, my, t[0], t[1], t[2], t[3]) ? 1 : 0);
+            float h = anim("h" + i).update(inGrid(my) && Ui.within(mx, my, t[0], t[1], t[2], t[3]) ? 1 : 0);
             tile(t, sel, h, o);
             if (i == 0) R.textCentered("—", t[0] + t[2] / 2f, t[1] + 12, R.alpha(Ui.MUTED, o));
             else HaloFx.draw2D(Equip.HALOS[i], t[0] + t[2] / 2f, t[1] + 15 + 2.12f * 40, 40);
@@ -236,12 +266,20 @@ public class CosmeticsScreen extends FzScreen {
             int i = PET_ORDER[s];
             float[] t = auraTile(s);
             boolean sel = i == petSel;
-            float h = anim("p" + i).update(Ui.within(mx, my, t[0], t[1], t[2], t[3]) ? 1 : 0);
+            float h = anim("p" + i).update(inGrid(my) && Ui.within(mx, my, t[0], t[1], t[2], t[3]) ? 1 : 0);
             tile(t, sel, h, o);
             if (i == 0) R.textCentered("—", t[0] + t[2] / 2f, t[1] + 12, R.alpha(Ui.MUTED, o));
             else PetFx.drawGui(Equip.PETS[i], t[0] + t[2] / 2f, t[1] + 31, 34f, 25f + h * 50f, age);
             label(Lang.t(PET_NAMES[i]), t, R.alpha(sel ? Ui.text : Ui.textA(0xB0), o));
         }
+        }
+
+        Ui.endScissor();
+        float ms = maxScroll();
+        if (ms > 0) {   // a thin scroll bar at the right of the grid
+            float gh = gridBottom() - gridTop(), bh = Math.max(16, gh * gh / (gh + ms));
+            float by = gridTop() + (gh - bh) * (gridScroll / ms);
+            R.rect(cx0() + cw() + 2, by, 2, bh, R.alpha(Ui.textA(0x60), o));
         }
 
         if (tab == 0) toggleRow("capesmooth", "マントを滑らかに揺らす", Modules.cosCapeSmooth.get(), showY() - 20, mx, my, o);
@@ -399,19 +437,20 @@ public class CosmeticsScreen extends FzScreen {
             float[] b = tabBtn(i);
             if (Ui.inside(mx, my, b[0], b[1], b[2], b[3])) {
                 tab = i;
+                gridScroll = 0;
                 return;
             }
         }
         for (int i = 0; tab == 0 && i < Equip.CAPES.length; i++) {
             float[] t = capeTile(i);
-            if (Ui.inside(mx, my, t[0], t[1], t[2], t[3])) {
+            if (inGrid(my) && Ui.inside(mx, my, t[0], t[1], t[2], t[3])) {
                 Modules.cosCape.index = i;
                 return;
             }
         }
         for (int i = 0; tab == 1 && i < Equip.AURAS.length; i++) {
             float[] t = auraTile(i);
-            if (Ui.inside(mx, my, t[0], t[1], t[2], t[3])) {
+            if (inGrid(my) && Ui.inside(mx, my, t[0], t[1], t[2], t[3])) {
                 Modules.cosAura.index = i;
                 fx.clear();
                 return;
@@ -419,14 +458,14 @@ public class CosmeticsScreen extends FzScreen {
         }
         for (int i = 0; tab == 2 && i < Equip.HALOS.length; i++) {
             float[] t = auraTile(i);
-            if (Ui.inside(mx, my, t[0], t[1], t[2], t[3])) {
+            if (inGrid(my) && Ui.inside(mx, my, t[0], t[1], t[2], t[3])) {
                 Modules.cosHalo.index = i;
                 return;
             }
         }
         for (int s = 0; tab == 3 && s < PET_ORDER.length; s++) {
             float[] t = auraTile(s);
-            if (Ui.inside(mx, my, t[0], t[1], t[2], t[3])) {
+            if (inGrid(my) && Ui.inside(mx, my, t[0], t[1], t[2], t[3])) {
                 Modules.cosPet.index = PET_ORDER[s];
                 return;
             }

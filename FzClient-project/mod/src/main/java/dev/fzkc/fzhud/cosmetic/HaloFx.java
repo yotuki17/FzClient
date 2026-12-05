@@ -29,7 +29,25 @@ public final class HaloFx {
         if ("rainbow".equals(halo)) return java.awt.Color.HSBtoRGB((a + t * .25f) % 1f, .75f, 1f) & 0xFFFFFF;
         if ("dark".equals(halo)) return a * 4 % 1 < .5f ? 0x9B4DFF : 0x5A1FBF;
         if ("ice".equals(halo)) return 0xA8ECFF;
+        if ("pink".equals(halo)) return a * 6 % 1 < .5f ? 0xFF9EC8 : 0xFFC4DD;
+        if ("starry".equals(halo)) {
+            // deep violet with pink stars around it that blink one after another
+            int star = (int) (a * 8);
+            float s = (float) Math.max(0, Math.sin(t * 3f + star * 2.1f));
+            return a * 8 % 1 < .3f ? mixRgb(0x5A3CC0, 0xFFD6F6, s * s) : 0x4A30A8;
+        }
+        if ("fire".equals(halo)) {
+            float f = .5f + .5f * (float) Math.sin(a * 37f + t * 9f) * (float) Math.sin(a * 13f - t * 5f);
+            return mixRgb(0xFF3A1A, 0xFFD24A, f);
+        }
         return 0xFFD54A;   // gold
+    }
+
+    private static int mixRgb(int c1, int c2, float t) {
+        int r = (int) (((c1 >> 16) & 255) * (1 - t) + ((c2 >> 16) & 255) * t);
+        int g = (int) (((c1 >> 8) & 255) * (1 - t) + ((c2 >> 8) & 255) * t);
+        int b = (int) ((c1 & 255) * (1 - t) + (c2 & 255) * t);
+        return (r << 16) | (g << 8) | b;
     }
 
     @SubscribeEvent

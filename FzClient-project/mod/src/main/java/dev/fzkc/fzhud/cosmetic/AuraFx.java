@@ -201,6 +201,39 @@ public final class AuraFx {
                 out.add(new P(x + Math.cos(a) * .5, y + .1, z + Math.sin(a) * .5, 0, .045, 0,
                         30, .09f, cols[r.nextInt(cols.length)], SPARK, false));
             }
+        } else if ("twinkle".equals(aura)) {
+            // pink and violet stars blinking on and off all around you
+            if (t % 2 == 0) {
+                double a = r.nextDouble() * Math.PI * 2, d = .35 + r.nextDouble() * .45;
+                int[] cols = {0xE07CF0, 0xC9A6FF, 0xFFD6F6};
+                out.add(new P(x + Math.cos(a) * d, y + .15 + r.nextDouble() * 1.9, z + Math.sin(a) * d, 0, 0, 0,
+                        14, .07f + r.nextFloat() * .06f, cols[r.nextInt(cols.length)], STAR, true));
+            }
+        } else if ("blizzard".equals(aura)) {
+            // snow whirling up around you
+            for (int k = 0; k < 2; k++) {
+                double a = t * .45 + k * Math.PI + r.nextDouble() * .4, h = (t * .06 + k * .9) % 2.1;
+                P p = new P(x + Math.cos(a) * .6, y + h, z + Math.sin(a) * .6, -Math.sin(a) * .03, .012, Math.cos(a) * .03,
+                        24, .06f + r.nextFloat() * .03f, r.nextBoolean() ? 0xFFFFFF : 0xCFEFFF, SNOW, false);
+                out.add(p);
+            }
+        } else if ("sakura".equals(aura)) {
+            // cherry petals swirling around you as they fall
+            if (t % 2 == 0) {
+                double a = t * .22 + r.nextDouble() * .5;
+                int[] cols = {0xFFB7D5, 0xFF9EC8, 0xFFE3EE};
+                P p = new P(x + Math.cos(a) * .75, y + 2.2, z + Math.sin(a) * .75, -Math.sin(a) * .02, -.02, Math.cos(a) * .02,
+                        70, .09f, cols[r.nextInt(cols.length)], PETAL, false);
+                p.sway = .01f;
+                out.add(p);
+            }
+        } else if ("lava".equals(aura)) {
+            // embers bubbling up from your feet and dropping back
+            if (t % 2 == 0) {
+                double a = r.nextDouble() * Math.PI * 2, d = r.nextDouble() * .5;
+                out.add(new P(x + Math.cos(a) * d, y + .05, z + Math.sin(a) * d, (r.nextDouble() - .5) * .02, .07 + r.nextDouble() * .03,
+                        (r.nextDouble() - .5) * .02, 26, .06f + r.nextFloat() * .04f, FIRE[r.nextInt(FIRE.length)], DOT, false));
+            }
         } else if ("rainbow".equals(aura)) {
             double a = t * .3;
             double h = (t * .045) % 1.9;

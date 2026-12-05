@@ -230,10 +230,12 @@ public final class Modules {
     public static final Module cosmetics = new Module("cosmetics", "Cosmetics", Category.VISUAL,
             "マント・オーラ・ヘイロー。ほかの FzClient ユーザーにも見えます", true).alwaysOn();
     public static final ChoiceSetting cosCape = cosmetics.add(new ChoiceSetting("cape", "マント", 0,
-            "なし", "FzClient", "オーロラ", "ミッドナイト", "サクラ", "オーシャン", "エンバー", "ギャラクシー", "ネオン", "ロイヤル"));
+            "なし", "FzClient", "オーロラ", "真夜中の月", "桜と鳥居", "海の底", "噴火", "銀河", "ネオン", "ロイヤル",
+            "星降る夜", "黒バラ", "ホタルの森", "雪夜", "流れ星", "スカイランタン", "雷雨", "鯉の池", "クリスタル洞窟"));
     public static final ChoiceSetting cosAura = cosmetics.add(new ChoiceSetting("aura", "オーラ", 0, "なし", "ハート", "炎", "魔法", "音符", "雪", "虹", "星", "花びら", "泡", "ソウル",
-            "エンダー", "ホタル", "落ち葉", "電撃", "ギャラクシー", "ラブ", "シャドウ", "エメラルド"));
-    public static final ChoiceSetting cosHalo = cosmetics.add(new ChoiceSetting("halo", "ヘイロー", 0, "なし", "ゴールド", "虹", "ダーク", "アイス"));
+            "エンダー", "ホタル", "落ち葉", "電撃", "ギャラクシー", "ラブ", "シャドウ", "エメラルド",
+            "きらめき", "吹雪", "桜吹雪", "溶岩"));
+    public static final ChoiceSetting cosHalo = cosmetics.add(new ChoiceSetting("halo", "ヘイロー", 0, "なし", "ゴールド", "虹", "ダーク", "アイス", "サクラ", "星空", "ファイア"));
     public static final ChoiceSetting cosPet = cosmetics.add(new ChoiceSetting("pet", "ペット", 0, "なし", "子犬", "子猫", "ヒヨコ", "子ブタ", "子ヒツジ", "スライム", "ブレイズ", "ガスト", "スノーゴーレム", "クリーパー",
             "ウーパールーパー", "金のウーパー", "青のウーパー", "オウム", "青いオウム",
             "茶色のウーパー", "水色のウーパー", "緑のオウム", "黄色いオウム", "灰色のオウム"));

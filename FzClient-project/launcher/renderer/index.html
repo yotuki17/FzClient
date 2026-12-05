@@ -86,14 +86,14 @@
     </div>
     <div class="news glass">
       <b class="news-l">お知らせ</b>
-      <div class="news-h">FzClient 1.8.2</div>
+      <div class="news-h">FzClient 1.8.3</div>
       <ul>
-        <li>NEW：VC に AI ノイズ抑制（キーボードやファン、物音も消せます）</li>
-        <li>NEW：VC の入力プロファイル（音声の分離／スタジオ／カスタム）</li>
-        <li>NEW：VC の入力感度を自動で調整できるように</li>
-        <li>変更：VC のマイクテストが通話と同じ音の処理で聞けるように</li>
-        <li>変更：ESC メニューの VC ボタンを Back to Game 横のアイコンに</li>
-        <li>NEW：VC の話し方に「切り替え」（V キーでマイクのオン/オフ）</li>
+        <li>NEW：動くマント12種（スカイランタン・雷雨・鯉の池・クリスタル洞窟など）</li>
+        <li>変更：FzClient・オーロラ・銀河などのマントを高画質の動くマントに作り直し</li>
+        <li>NEW：絵のマント「星降る夜」「黒バラ」と、ホタルの森・雪夜・流れ星</li>
+        <li>NEW：オーラ4種（きらめき・吹雪・桜吹雪・溶岩）とヘイロー3種</li>
+        <li>NEW：ESC メニューに FzClient パネルとスクリーンショットのギャラリー</li>
+        <li>変更：VC のマイクテスト中は相手に聞こえず、自分の声が聞こえるように</li>
       </ul>
     </div>
   </section>
@@ -267,7 +267,7 @@
         <div class="ctl"><select id="vcMode"><option value="ptt">押して話す（ゲームのキー）</option><option value="toggle">切り替え（ゲームのキーでオン/オフ）</option><option value="voice">声で自動</option></select></div>
       </div>
       <div class="set">
-        <label>声で自動の感度<small>バーが線を超えると相手に聞こえます。「テスト」で今のマイクの大きさを見られます</small></label>
+        <label>声で自動の感度<small>バーが線を超えると相手に聞こえます。「テスト」中は相手に聞こえず、相手に届く自分の声を聞いて確かめられます</small></label>
         <div class="ctl"><input type="range" id="vcThr" min="0" max="100"><div class="vc-meter"><i id="vcLevel"></i><b id="vcThrMark"></b></div><button class="btn" id="vcTest">テスト</button></div>
       </div>
       <div class="set">

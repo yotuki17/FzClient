@@ -241,7 +241,7 @@ public class FzHud {
         MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.cosmetic.HaloFx());      // halos, drawn after the world
         MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.cosmetic.PetFx());       // pets floating next to the player
         MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.stats.Denick());   // real names for found nicks (nametags)
-        MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.gui.PauseButtons());     // FzClient Settings / Cosmetics / Voice Chat in the game menu
+        MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.gui.PauseButtons());     // the FzClient panel (settings, cosmetics, voice chat, gallery) in the game menu
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new PartyRelay.TestCommand());
         if (dev.fzkc.fzhud.util.Os.WIN) net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new DiscordVoice.CodeCommand());
         // player stats: tab list columns, /fzstats, Watcher / Xadia tags

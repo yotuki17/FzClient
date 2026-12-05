@@ -75,6 +75,7 @@ public class DevTest {
         else if ("denickshare".equals(MODE)) denickShare(w);
         else if ("settings".equals(MODE)) settings(mc, w);
         else if ("mods".equals(MODE)) mods(mc, w);
+        else if ("pause".equals(MODE)) pause(mc, w);
         else if ("f3".equals(MODE)) f3(mc, w);
         else if ("skin".equals(MODE)) skin(w);
         else if ("hitbox".equals(MODE)) hitbox(mc, w);
@@ -1005,6 +1006,31 @@ public class DevTest {
             LOG.info("vc channel=" + dev.fzkc.fzhud.integration.DiscordVoice.channel() + " members=[" + sb.toString().trim() + "]");
         }
         if (w == 1000) mc.shutdown();
+    }
+
+    /** The Esc menu's FzClient panel in the glass, neo-brutal and terminal looks, then the gallery (tiles, one large). */
+    private static int pauseStyle = -1;
+
+    private static void pause(Minecraft mc, int w) {
+        if (w == 40) pauseStyle = Modules.uiStyle.index;
+        if (w == 60 || w == 100 || w == 140) {
+            Modules.uiStyle.index = w == 60 ? 0 : w == 100 ? 2 : 3;
+            mc.displayGuiScreen(new net.minecraft.client.gui.GuiIngameMenu());
+        }
+        if (w == 85) shot(mc, "pause_glass");
+        if (w == 125) shot(mc, "pause_brutal");
+        if (w == 165) shot(mc, "pause_terminal");
+        if (w == 170) {
+            Modules.uiStyle.index = pauseStyle;
+            mc.displayGuiScreen(new dev.fzkc.fzhud.gui.GalleryScreen(null, null));
+        }
+        if (w == 200) shot(mc, "pause_gallery");
+        if (w == 205) {
+            java.io.File[] all = dev.fzkc.fzhud.gui.Shots.all();
+            mc.displayGuiScreen(new dev.fzkc.fzhud.gui.GalleryScreen(null, all.length > 3 ? all[3] : null));
+        }
+        if (w == 250) shot(mc, "pause_gallery_big");
+        if (w == 260) mc.shutdown();
     }
 
     private static void shot(Minecraft mc, String name) {

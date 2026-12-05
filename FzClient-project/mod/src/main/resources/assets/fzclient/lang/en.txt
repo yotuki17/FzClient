@@ -1012,6 +1012,17 @@ Urchin: このキーでは統計を取れません（Bordic を使います）	U
 ギャラクシー	Galaxy
 ネオン	Neon
 ロイヤル	Royal
+星降る夜	Starry Night
+黒バラ	Black Rose
+ホタルの森	Firefly Forest
+雪夜	Snowy Night
+流れ星	Shooting Stars
+きらめき	Twinkle
+吹雪	Blizzard
+桜吹雪	Cherry Blossoms
+溶岩	Lava
+星空	Starry Sky
+ファイア	Fire
 花びら	Petals
 泡	Bubbles
 ソウル	Souls
@@ -1424,3 +1435,20 @@ VC: マイク オフ	VC: microphone off
 マイクはミュート中	Microphone muted
 ランチャーを更新してください	Please update the launcher
 ランチャーの「再起動して更新」を押すか、ランチャーを開き直すと使えるようになります	Press Restart to update in the launcher, or close and reopen the launcher
+設定と MOD	Settings & mods
+コスメ	Cosmetics
+マントやオーラ	Capes & auras
+スクリーンショット	Screenshots
+フォルダ	Folder
+開く	Open
+枚	screenshots
+スクリーンショットはまだありません (F2 で撮れます)	No screenshots yet (take one with F2)
+銀河	Galaxy
+真夜中の月	Midnight Moon
+桜と鳥居	Sakura Torii
+海の底	Deep Sea
+噴火	Eruption
+スカイランタン	Sky Lanterns
+雷雨	Thunderstorm
+鯉の池	Koi Pond
+クリスタル洞窟	Crystal Cave

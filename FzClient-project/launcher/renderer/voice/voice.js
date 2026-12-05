@@ -43,7 +43,7 @@ function loadNoise() {
 function micKey() { return [cfg.mic, cfg.noise, !!cfg.echo, !!cfg.agc].join('|'); }
 let offerNo = 0;           // every offer has its number; the answer carries it back (a late answer never fits a newer one)
 let wanted = new Set();    // the other members now (the microphone is only open while there is someone)
-let testing = false;       // the launcher's mic test: the microphone is open (nothing is sent: no one to send to)
+let testing = false;       // the launcher's mic test: the microphone is open, nothing is sent (also in a room), you hear yourself
 /** The microphone is needed: someone to talk to, or the test. */
 function needMic() { return wanted.size > 0 || testing; }
 const peers = new Map();   // uuid -> { pc, offerer, state, tries, gain, analyser, el, timer }
@@ -110,9 +110,13 @@ async function openMicNow(want, a, key) {
     const dest = ctx.createMediaStreamDestination();
     input.connect(analyser);
     input.connect(gate).connect(dest);
+    // the mic test: your own voice on the speaker, exactly as the others would hear it (opens with the same gate)
+    const monitor = ctx.createGain();
+    monitor.gain.value = 0;
+    input.connect(monitor).connect(ctx.destination);
     const track = dest.stream.getAudioTracks()[0];
     const old = mic;
-    mic = { stream, src, denoise, gate, dest, track, analyser, open: false };
+    mic = { stream, src, denoise, gate, monitor, dest, track, analyser, open: false, hear: false };
     micWant = key;
     for (const p of peers.values()) {
       const tr = audioTransceiver(p.pc);
@@ -135,7 +139,7 @@ function audioTransceiver(pc) {
 }
 
 function dropMic(m) {
-  try { m.src.disconnect(); m.gate.disconnect(); } catch { /* gone */ }
+  try { m.src.disconnect(); m.gate.disconnect(); m.monitor.disconnect(); } catch { /* gone */ }
   if (m.denoise) { try { m.denoise.disconnect(); m.denoise.port.postMessage('destroy'); } catch { /* gone */ } }
   m.stream.getTracks().forEach(tr => tr.stop());
   m.track.stop();
@@ -338,12 +342,13 @@ let hang = 0, lastTalking = '', lastLevel = 0;
 let floor = 20;   // the background's level (auto sensitivity): follows quiet moments down at once, louder ones slowly
 setInterval(() => {
   if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-  let level = 0, sending = false, thr = cfg.threshold;
+  let level = 0, sending = false, meterOn = false, thr = cfg.threshold;
   if (mic) {
     level = levelOf(mic.analyser);
     let want;
-    if (cfg.muted) want = false;
-    else if (cfg.mode === 'ptt') want = !!cfg.ptt;
+    // (the test is heard even when muted or without holding the key: nothing goes out then anyway)
+    if (cfg.muted && !testing) want = false;
+    else if (cfg.mode === 'ptt') want = !!cfg.ptt || testing;
     else {
       // voice: on above the threshold, kept on a little after so words are not cut off
       // auto: a little above the background (what is left of it after the noise removal)
@@ -352,8 +357,12 @@ setInterval(() => {
       if (level >= thr) hang = Date.now() + 400;
       want = Date.now() < hang;
     }
-    if (mic.open !== want) { mic.open = want; mic.gate.gain.setTargetAtTime(want ? 1 : 0, ctx.currentTime, 0.01); }
-    sending = want;
+    // while testing nothing goes to the room (as if muted); you hear yourself instead
+    const send = want && !testing, hear = want && testing;
+    if (mic.open !== send) { mic.open = send; mic.gate.gain.setTargetAtTime(send ? 1 : 0, ctx.currentTime, 0.01); }
+    if (mic.hear !== hear) { mic.hear = hear; mic.monitor.gain.setTargetAtTime(hear ? 1 : 0, ctx.currentTime, 0.01); }
+    sending = send;
+    meterOn = want;
   }
   const talking = [];
   if (sending && me && level >= 6) talking.push(me.uuid);
@@ -361,7 +370,7 @@ setInterval(() => {
   const key = talking.join();
   if (key !== lastTalking) { lastTalking = key; fzv.talking(talking); }
   // (thr: where "voice" mode opens now, for the meter's mark when it is found automatically)
-  if (Date.now() - lastLevel > 100) { lastLevel = Date.now(); fzv.level(level, sending, Math.round(thr)); }
+  if (Date.now() - lastLevel > 100) { lastLevel = Date.now(); fzv.level(level, meterOn, Math.round(thr)); }
 }, 50);
 
 fzv.onPeers(onPeers);
