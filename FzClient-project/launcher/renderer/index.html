@@ -85,14 +85,14 @@
     </div>
     <div class="news glass">
       <b class="news-l">お知らせ</b>
-      <div class="news-h">FzClient 1.7.0</div>
+      <div class="news-h">FzClient 1.7.1</div>
       <ul>
+        <li>NEW：ほかのバージョンでも MOD ページで Fabric の MOD を探して入れられるように</li>
         <li>NEW：ほかのバージョン（26.3 など）も Fabric + 軽量化 MOD で遊べるように</li>
         <li>NEW：Hypixel 機能（ボスバー・AFK のタイトル・ロビーの通知などを消す）</li>
         <li>修正：again にロビーや待機中の人が入ることがあった問題</li>
         <li>変更：ボスバーを消す設定を Hurt Cam から Hypixel に移動</li>
         <li>修正：チャットのクリック位置がずれることがあった問題</li>
-        <li>NEW：ウォッチリストの人がチャットで発言したら警告（テスター以上）</li>
       </ul>
     </div>
   </section>
@@ -113,7 +113,7 @@
         <button class="btn" id="modFolder">フォルダを開く</button>
         <label class="chk right"><input type="checkbox" id="modAuto"> プレイ前に自動で更新</label>
       </div>
-      <div class="card fz">
+      <div class="card fz fz-only">
         <img src="assets/bird.png" alt=""><div><b>FzClient</b><small>本体（自動で最新版になります）</small></div><span class="pill">いつも ON</span>
       </div>
       <div id="modList" class="list"></div>
@@ -121,7 +121,7 @@
 
     <div class="tabpage" id="tab-find">
       <div class="searchbar">
-        <div class="seg" id="mrSource">
+        <div class="seg fz-only" id="mrSource">
           <button class="on" data-src="modrinth">Modrinth</button>
           <button data-src="curseforge">CurseForge</button>
         </div>

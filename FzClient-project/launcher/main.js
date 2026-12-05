@@ -56,6 +56,19 @@ function playDir() {
   const v = otherVersion();
   return v ? ModernGame.gameDirOf(dirs(), v) : dirs().gameDir;
 }
+/**
+ * The mods folder of the version picked, for the MOD page (1.8.9: the usual one with Forge mods; another version:
+ * its own folder with Fabric mods). Points Modrinth at that version too.
+ */
+function modDir() {
+  const v = otherVersion();
+  modrinth.setTarget(v || MC_VERSION, v ? 'fabric' : 'forge');
+  return path.join(playDir(), 'mods');
+}
+/** The performance mods the launcher puts in another version itself (file names, see modern.js). */
+function managedMods(dir) {
+  try { return new Set(Object.values(JSON.parse(fs.readFileSync(path.join(dir, '.fz-managed.json'), 'utf8')) || {})); } catch { return new Set(); }
+}
 /** The game folder of the game running / run last (its logs and crash reports, whatever is picked now). */
 let runDir = null;
 
@@ -295,7 +308,7 @@ ipcMain.handle('info', () => ({
 }));
 ipcMain.handle('open:folder', (e, which) => {
   const d = dirs();
-  const target = which === 'mods' ? path.join(d.gameDir, 'mods')
+  const target = which === 'mods' ? modDir()
     : which === 'logs' ? path.join(playDir(), 'logs')
     : which === 'play' ? playDir()
     : which === 'playmods' ? path.join(playDir(), 'mods')
@@ -331,7 +344,7 @@ function checkModsFree() {
 }
 ipcMain.handle('mods:toggle', (e, file) => {
   checkModsFree();
-  const dir = path.join(dirs().gameDir, 'mods');
+  const dir = modDir();
   if (!plainFile(file)) throw new Error('bad file');
   const from = path.join(dir, file);
   const to = /\.disabled$/i.test(file) ? from.replace(/\.disabled$/i, '') : from + '.disabled';
@@ -390,7 +403,8 @@ async function askModConflict(name) {
  */
 async function addModFiles(paths) {
   checkModsFree();
-  const dir = modsDir();
+  const dir = modDir();
+  const fz = !otherVersion();   // OptiFine is a 1.8.9 thing
   fs.mkdirSync(dir, { recursive: true });
   let added = 0;
   const skipped = [];
@@ -410,7 +424,7 @@ async function addModFiles(paths) {
       // the same name in mods/ (ON or OFF): the very same file is just "already there"
       const have = [name, name + '.disabled'].map(n => path.join(dir, n)).filter(f => fs.existsSync(f));
       if (have.some(f => sameFile(p, f))) { skipped.push({ name, why: 'there' }); continue; }
-      if (/optifine/i.test(name)) { await optifine.addJar(p, dir); added++; continue; }   // replaces the OptiFine there
+      if (fz && /optifine/i.test(name)) { await optifine.addJar(p, dir); added++; continue; }   // replaces the OptiFine there
       let to = name;
       if (have.length) {
         const how = await askModConflict(name);
@@ -437,20 +451,27 @@ ipcMain.handle('mods:addPaths', async (e, paths) => {
 // ---------------------------------------------------------------- Modrinth
 const plainFile = f => typeof f === 'string' && f === path.basename(f) && /\.jar(\.disabled)?$/i.test(f);
 const SOURCES = { modrinth, curseforge };
-const source = s => SOURCES[s] || modrinth;
+// CurseForge is for 1.8.9 only (another version's mods come from Modrinth)
+const source = s => (otherVersion() ? modrinth : SOURCES[s] || modrinth);
 /** "modrinth:<id>" / "curseforge:<id>": a mod's key in settings.modPins (stays the same across versions). */
-const pinKey = m => (m.project ? `${m.source === 'curseforge' ? 'curseforge' : 'modrinth'}:${m.project.id}` : null);
+const pinKey = m => (m.project ? `${m.source === 'curseforge' ? 'curseforge' : 'modrinth'}:${m.project.id}${otherVersion() ? '@' + otherVersion() : ''}` : null);
 async function installedMods(checkUpdates) {
   const opts = { checkUpdates: !!checkUpdates };
-  const list = await curseforge.annotate(await modrinth.installed(modsDir(), opts), modsDir(), opts);
+  const dir = modDir();
+  const other = otherVersion();
+  const found = await modrinth.installed(dir, opts);
+  const list = other ? found : await curseforge.annotate(found, dir, opts);
   const pins = settings.get().modPins || {};
+  const auto = other ? managedMods(dir) : new Set();
   // no picture from a site (added by hand, or the site has none): the one inside the jar
   const need = list.filter(m => !(m.project && m.project.icon));
-  const pics = await jarIcons(need.map(m => path.join(modsDir(), m.file)));
+  const pics = await jarIcons(need.map(m => path.join(dir, m.file)));
   const own = new Map(need.map((m, i) => [m.file, pics[i]]));
   return list.map(m => {
     const p = own.get(m.file);
+    const managed = auto.has(m.file.replace(/\.disabled$/i, ''));
     return { ...m, source: m.source || (m.project ? 'modrinth' : null), pinned: !!pins[pinKey(m)],
+      managed, update: managed ? null : m.update,   // the launcher keeps those current itself
       icon: p ? p.icon : '', iconPixel: !!(p && p.pixel) };
   });
 }
@@ -467,18 +488,26 @@ ipcMain.handle('mods:versions', async (e, file) => {
   return { current: m.version && m.version.id, list: await source(m.source).versions(m.project.id) };
 });
 /** Installs the chosen version of one mod. An older one is pinned, or the next update would undo it. */
-ipcMain.handle('mods:setVersion', async (e, file, versionId, pin) => {
+/** Mods being installed / updated / changed: the version picked stays until they are done. */
+let modWork = 0;
+async function modJob(fn) {
+  modWork++;
+  try { return await fn(); } finally { modWork--; }
+}
+ipcMain.handle('mods:setVersion', (e, file, versionId, pin) => modJob(async () => {
   if (running) throw new Error('Minecraft を閉じてから変更してください');
   const m = await installedMod(file);
   if (!m.project) throw new Error('手動で追加した MOD はバージョンを選べません');
-  const name = await source(m.source).setVersion(modsDir(), file, String(versionId));
-  if (typeof pin === 'boolean') setPin(m, pin);
+  if (m.managed) throw new Error('自動で入る軽量化 MOD はランチャーが最新にします');
+  const key = pinKey(m);
+  const name = await source(m.source).setVersion(modDir(), file, String(versionId));
+  if (typeof pin === 'boolean') setPin(m, pin, key);
   return name;
-});
-function setPin(m, on) {
+}));
+function setPin(m, on, key = pinKey(m)) {
   const pins = { ...(settings.get().modPins || {}) };
-  if (on) pins[pinKey(m)] = true;
-  else delete pins[pinKey(m)];
+  if (on) pins[key] = true;
+  else delete pins[key];
   settings.set({ modPins: pins });
 }
 ipcMain.handle('mods:pin', async (e, file, on) => {
@@ -486,22 +515,25 @@ ipcMain.handle('mods:pin', async (e, file, on) => {
   if (!m.project) throw new Error('手動で追加した MOD は自動で更新されません');
   setPin(m, !!on);
 });
-ipcMain.handle('mods:search', (e, query, offset, src) => source(src).search(String(query || '').slice(0, 100), offset));
-ipcMain.handle('mods:installedProjects', (e, src) => source(src).installedProjects(modsDir()));
+ipcMain.handle('mods:search', (e, query, offset, src) => { modDir(); return source(src).search(String(query || '').slice(0, 100), offset); });
+ipcMain.handle('mods:installedProjects', (e, src) => source(src).installedProjects(modDir()));
 ipcMain.handle('mods:install', (e, projectId, src) => {
   checkModsFree();
-  const ok = src === 'curseforge' ? /^\d{1,10}$/ : /^[A-Za-z0-9]{6,12}$/;
+  const cf = src === 'curseforge' && !otherVersion();
+  const ok = cf ? /^\d{1,10}$/ : /^[A-Za-z0-9]{6,12}$/;
   if (!ok.test(String(projectId))) throw new Error('bad project');
-  return source(src).install(String(projectId), modsDir());
+  return modJob(() => source(src).install(String(projectId), modDir()));
 });
 /** Modrinth first, then CurseForge for the jars Modrinth does not know. No list = every mod that is not pinned. */
 async function updateMods(files) {
   if (!files) files = (await installedMods(false)).filter(m => !m.pinned).map(m => m.file);
+  const dir = modDir();
+  if (otherVersion()) { const auto = managedMods(dir); files = files.filter(x => !auto.has(x.replace(/\.disabled$/i, ''))); }
   if (!files.length) return 0;
-  const n = await modrinth.update(modsDir(), files);
+  const n = await modrinth.update(dir, files);
   let m = 0;
   try {
-    m = await curseforge.update(modsDir(), files, modrinth.knownFiles(modsDir()));
+    if (!otherVersion()) m = await curseforge.update(dir, files, modrinth.knownFiles(dir));
   } catch (e) {
     log('[mods] CurseForge update skipped: ' + e.message);
   }
@@ -511,12 +543,15 @@ ipcMain.handle('mods:update', (e, files) => {
   if (running) throw new Error('Minecraft を閉じてから更新してください');
   if (launching) throw new Error('Minecraft の起動が終わるまで待ってください');
   const list = Array.isArray(files) ? files.filter(plainFile) : null;
-  return updateMods(list);
+  return modJob(() => updateMods(list));
 });
 ipcMain.handle('mods:remove', async (e, file) => {
   checkModsFree();
   if (!plainFile(file) || /^fzclient/i.test(file)) throw new Error('bad file');
-  await shell.trashItem(path.join(modsDir(), file));   // Recycle Bin: can be restored
+  const dir = modDir();
+  // the launcher would only put it back on the next start: turning it OFF keeps it out
+  if (otherVersion() && managedMods(dir).has(file.replace(/\.disabled$/i, ''))) throw new Error('自動で入る軽量化 MOD は削除できません。OFF にすると使われません');
+  await shell.trashItem(path.join(dir, file));   // Recycle Bin: can be restored
 });
 
 // ---------------------------------------------------------------- OptiFine (installed through optifine.net only)
@@ -1168,7 +1203,7 @@ async function launchGame() {
   const other = otherVersion();
   if (!other) sendProgress({ stage: 'FzClient の更新を確認中', done: 0, total: 1 });
   const mod = other ? null : await updater.checkMod(bundledJar(), log, send);
-  if (s.autoUpdateMods && !other) {
+  if (s.autoUpdateMods) {
     sendProgress({ stage: 'MOD を更新中', done: 0, total: 1 });
     try {
       const n = await updateMods(null);
@@ -1298,6 +1333,7 @@ ipcMain.handle('versions:select', (e, id) => {
   id = String(id || '');
   if (launching || running) throw new Error('ゲームを閉じてから切り替えてください');
   if (installingVersion) throw new Error('ほかのバージョンをダウンロード中です');
+  if (modWork) throw new Error('MOD の追加・更新が終わるまで待ってください');
   if (id !== MC_VERSION && !(VERSION_RE.test(id) && ModernGame.installed(dirs()).includes(id))) throw new Error('先にダウンロードしてください');
   settings.set({ mcVersion: id });
   send('versions:changed', { current: id });
@@ -1308,6 +1344,7 @@ ipcMain.handle('versions:install', async (e, id) => {
   if (!VERSION_RE.test(id) || id === MC_VERSION) throw new Error('バージョンが正しくありません');
   if (installingVersion) throw new Error('ほかのバージョンをダウンロード中です');
   if (launching || running) throw new Error('ゲームを閉じてからダウンロードしてください');
+  if (modWork) throw new Error('MOD の追加・更新が終わるまで待ってください');
   installingVersion = id;
   let lastSent = 0;
   try {

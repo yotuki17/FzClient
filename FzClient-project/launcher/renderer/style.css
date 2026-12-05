@@ -141,7 +141,8 @@ h1 { font-size: 26px; margin: 4px 0 6px; font-weight: 600; }
 .verlist .card small { display: block; color: var(--muted); font-size: 11px; }
 .verlist .card div { flex: 1; }
 #verProg { margin-top: 10px; }
-body.other-ver .nav[data-page="mods"], html.mac body.other-ver .nav[data-page="opt"] { opacity: .4; }
+html.mac body.other-ver .nav[data-page="opt"] { opacity: .4; }
+body.other-ver .fz-only { display: none !important; }
 .of-other { display: none; }
 body.other-ver .of-other { display: block; }
 body.other-ver .of-card, body.other-ver .of-credit { display: none; }

@@ -42,7 +42,7 @@ function fileFits(f) {
   if (!f || f.isAvailable === false) return false;
   const all = (f.gameVersions || []).map(String);
   const loaders = all.filter(v => !/^\d/.test(v) && !/^(client|server|java)/i.test(v));
-  return fits118(all.filter(v => /^\d/.test(v)), loaders.length ? loaders : null);
+  return fits118(all.filter(v => /^\d/.test(v)), loaders.length ? loaders : null, { mc: '1.8.9', loader: 'forge' });   // CurseForge is 1.8.9 only
 }
 
 // in search results: latestFilesIndexes says which files exist for which version + loader (1 = Forge)

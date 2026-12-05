@@ -144,8 +144,6 @@ function navDrop() {
 addEventListener('resize', navDrop);
 document.body.dataset.page = 'home';
 document.querySelectorAll('.nav').forEach(b => b.onclick = () => {
-  // the MOD page is for 1.8.9 (Forge): another version has its performance mods put in by the launcher
-  if (b.dataset.page === 'mods' && document.body.classList.contains('other-ver')) { toast(t('MOD ページは 1.8.9 だけです（ほかのバージョンは軽量化 MOD が自動で入ります）')); return; }
   // a Mac's 最適化 tab is the OptiFine part only, which is for 1.8.9 as well
   if (b.dataset.page === 'opt' && IS_MAC && document.body.classList.contains('other-ver')) { toast(t('OptiFine は 1.8.9 だけです')); return; }
   document.querySelectorAll('.nav').forEach(x => x.classList.toggle('on', x === b));
@@ -153,6 +151,7 @@ document.querySelectorAll('.nav').forEach(b => b.onclick = () => {
   document.body.dataset.page = b.dataset.page;
   navDrop();
   homeSkinPause();
+  if (b.dataset.page === 'mods' && $('tab-find').classList.contains('on') && !$('mrList').children.length) mrSearch(true);
   if (b.dataset.page === 'mods') { loadMods(true); fz.settings.get().then(st => { $('modAuto').checked = st.autoUpdateMods !== false; }); }
   if (b.dataset.page === 'shots') loadShots();
   if (b.dataset.page === 'settings' && !IS_MAC) loadRecorder();
@@ -396,7 +395,19 @@ function showVersion() {
   $('bigNum').textContent = v;
   $('eyebrow').textContent = fz ? '1.8.9 PVP CLIENT' : 'FABRIC · ' + v;
   document.body.classList.toggle('other-ver', !fz);
+  // the MOD page follows: its search is for this version (CurseForge only for 1.8.9)
+  $('mrQuery').placeholder = fz ? t('MOD を検索（Forge 1.8.9 対応のものだけ表示）') : t('MOD を検索（Fabric {0} 対応のものだけ表示）', v);
+  if (shownVer !== v) {
+    shownVer = v;
+    mrToken++;
+    $('mrList').innerHTML = '';
+    $('mrMore').parentElement.hidden = true;
+    if (!fz && mrSrc === 'curseforge') document.querySelector('#mrSource button[data-src="modrinth"]').click();
+    else if ($('tab-find').classList.contains('on') && document.body.dataset.page === 'mods') mrSearch(true);
+    if ($('page-mods').classList.contains('on')) loadMods();
+  }
 }
+var shownVer = null;
 async function loadVersions() {
   try { versions = await fz.versions.list(); } catch (e) { /* keep the last */ }
   showVersion();
@@ -633,14 +644,19 @@ const MOD_NOTES = [
   [/optifine/i, 'OptiFine の入れ直しと設定は「最適化」ページでできます'],
 ];
 function modNote(m) {
+  if (m.managed) return t('ランチャーが自動で入れる軽量化 MOD です（OFF にすると使われません）');
+  if (document.body.classList.contains('other-ver')) return '';   // the notes are about 1.8.9 and FzClient
   const hit = MOD_NOTES.find(([re]) => re.test(m.file) || re.test(m.name));
   return hit ? t(hit[1]) : '';
 }
 
+let modsToken = 0;
 async function loadMods(checkUpdates) {
+  const token = ++modsToken;
   const list = $('modList');
   let mods;
-  try { mods = await fz.mods.installed(!!checkUpdates); } catch (e) { toast(errText(e), true); return; }
+  try { mods = await fz.mods.installed(!!checkUpdates); } catch (e) { if (token === modsToken) toast(errText(e), true); return; }
+  if (token !== modsToken) return;   // a newer list (the version was switched) is on its way or shown
   list.innerHTML = '';
   if (!mods.length) list.appendChild(el('div', 'empty', t('ほかの MOD はまだありません。「MOD を探す」から入れられます。')));
   const updatable = mods.filter(m => m.update && !m.pinned);
@@ -655,7 +671,7 @@ async function loadMods(checkUpdates) {
     row.appendChild(icon(modIcon(m), m.name, !(m.project && m.project.icon) && m.iconPixel));
     const ver = m.version ? m.version.number : t('手動で追加');
     const src = m.source === 'curseforge' ? '<span class="src">CurseForge</span>' : '';
-    const pin = m.pinned ? `<span class="pin">${esc(t('固定'))}</span>` : '';
+    const pin = m.pinned ? `<span class="pin">${esc(t('固定'))}</span>` : m.managed ? `<span class="pin">${esc(t('自動'))}</span>` : '';
     const note = modNote(m);
     row.appendChild(el('div', null, `<b>${esc(m.name)}${src}${pin}</b><small>${esc(ver)} · ${(m.size / 1024).toFixed(0)} KB</small>`
       + (note ? `<small class="warn">⚠ ${esc(note)}</small>` : '')));
@@ -676,6 +692,7 @@ async function loadMods(checkUpdates) {
       } catch (e) { toast(errText(e), true); }
     };
     row.appendChild(sw);
+    if (m.managed) { list.appendChild(row); continue; }   // put back by the launcher: OFF instead of deleting
     const del = el('button', 'iconbtn', '🗑');
     del.title = t('削除（ごみ箱へ）');
     del.onclick = async () => {
@@ -717,13 +734,14 @@ function fillModDetails(m) {
   $('mdWarn').textContent = note ? '⚠ ' + note : '';
   $('mdWarn').style.display = note ? '' : 'none';
   $('mdOn').classList.toggle('on', m.enabled);
-  const site = !!m.project;
+  const site = !!m.project && !m.managed;   // managed: the launcher picks its version
   $('mdAutoRow').style.display = site ? '' : 'none';
   $('mdVerSec').style.display = site ? '' : 'none';
   $('mdAuto').classList.toggle('on', !m.pinned);
   $('mdPage').style.display = modPage(m) ? '' : 'none';
   $('mdDel').classList.remove('sure');
   $('mdDel').textContent = t('削除');
+  $('mdDel').style.display = m.managed ? 'none' : '';
 }
 
 async function loadModVersions(m) {
@@ -945,7 +963,7 @@ async function mrSearch(reset) {
     grid.appendChild(c);
   }
   $('mrMore').parentElement.hidden = mrOffset >= mrTotal;
-  // every result on this page was dropped (no Forge 1.8.9 build): read the next page by itself
+  // every result on this page was dropped (no build for this version): read the next page by itself
   if (!r.hits.length && mrOffset < mrTotal && grid.children.length < 6) mrSearch(false);
 }
 $('mrQuery').oninput = () => { clearTimeout(mrTimer); mrTimer = setTimeout(() => mrSearch(true), 350); };
@@ -1272,6 +1290,7 @@ $('recRemove').onclick = async () => {
   setLang(pref === 'auto' ? (/^ja/i.test(info.locale || '') ? 'ja' : 'en') : pref);
   newsCards();   // before translateDom: it reads the Japanese tags
   translateDom();
+  if (versions.current) showVersion();   // texts made before the language was known
   document.body.style.visibility = 'visible';
   navDrop();
   // the tab labels change width once the font is in (and in English)
