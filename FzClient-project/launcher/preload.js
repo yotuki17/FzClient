@@ -106,6 +106,16 @@ contextBridge.exposeInMainWorld('fz', {
     onLauncher: cb => ipcRenderer.on('update:launcher', (e, d) => cb(d)),
     onMod: cb => ipcRenderer.on('update:mod', (e, d) => cb(d)),
   },
+  versions: {
+    /** { current, fzVersion, installed: [id], available: [id] | null (offline), installing } */
+    list: () => ipcRenderer.invoke('versions:list'),
+    available: () => ipcRenderer.invoke('versions:available'),
+    /** a version picked or downloaded (also from another page of the launcher, before a reload) */
+    onChanged: cb => ipcRenderer.on('versions:changed', (e, d) => cb(d)),
+    select: id => ipcRenderer.invoke('versions:select', String(id)),
+    install: id => ipcRenderer.invoke('versions:install', String(id)),
+    onProgress: cb => ipcRenderer.on('versions:progress', (e, d) => cb(d)),
+  },
   game: {
     launch: () => ipcRenderer.invoke('game:launch'),
     kill: () => ipcRenderer.invoke('game:kill'),

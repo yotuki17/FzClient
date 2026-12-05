@@ -42,12 +42,12 @@
   <section class="page on" id="page-home">
     <div class="home-hero">
       <div class="home-left">
-        <div class="eyebrow">1.8.9 PVP CLIENT</div>
+        <div class="eyebrow" id="eyebrow">1.8.9 PVP CLIENT</div>
         <img class="wordmark" src="assets/title.png" alt="FzClient">
         <p class="tagline">軽くて、見やすくて、なめらか。いつものサーバーへ、ワンクリックで。</p>
         <div class="launch glass">
           <button class="play" id="play"><span class="label" id="playLabel">プレイ</span><span class="arrow"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z"/></svg></span></button>
-          <div class="meta"><i></i><span id="who">アカウント未設定</span> · Minecraft 1.8.9 · Forge</div>
+          <div class="meta"><i></i><span id="who">アカウント未設定</span> · <button class="verbtn" id="verBtn" title="バージョンを選ぶ"><span id="verText">Minecraft 1.8.9 · Forge</span><svg viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3"/></svg></button></div>
           <div class="progress" id="progress"><div class="bar" id="bar"></div></div>
           <div class="status" id="status"></div>
         </div>
@@ -63,7 +63,7 @@
         </div>
       </div>
       <div class="home-right">
-        <div class="big-num">1.8.9</div>
+        <div class="big-num" id="bigNum">1.8.9</div>
         <div class="stage3d" id="homeStage">
           <canvas id="homeSkin"></canvas>
           <!-- shown until the 3D skin is ready (or when there is no skin to show) -->
@@ -85,14 +85,14 @@
     </div>
     <div class="news glass">
       <b class="news-l">お知らせ</b>
-      <div class="news-h">FzClient 1.6.9</div>
+      <div class="news-h">FzClient 1.7.0</div>
       <ul>
+        <li>NEW：ほかのバージョン（26.3 など）も Fabric + 軽量化 MOD で遊べるように</li>
         <li>NEW：Hypixel 機能（ボスバー・AFK のタイトル・ロビーの通知などを消す）</li>
         <li>修正：again にロビーや待機中の人が入ることがあった問題</li>
         <li>変更：ボスバーを消す設定を Hurt Cam から Hypixel に移動</li>
         <li>修正：チャットのクリック位置がずれることがあった問題</li>
         <li>NEW：ウォッチリストの人がチャットで発言したら警告（テスター以上）</li>
-        <li>修正：テスターが MOD メニューを開くと落ちることがあった問題</li>
       </ul>
     </div>
   </section>
@@ -188,6 +188,7 @@
     </details>
 
     <h2 class="opt-h">OptiFine</h2>
+    <p class="note of-other">OptiFine は 1.8.9 だけです（ほかのバージョンは Sodium などの軽量化 MOD が自動で入ります）</p>
     <div class="card of-card">
       <img src="assets/icon.png" alt="" class="of-ico">
       <div><b id="ofState">確認中…</b><small id="ofNote">FPS を大きく上げる定番の MOD です</small></div>
@@ -200,7 +201,7 @@
       <button class="btn" id="ofFps">最大 FPS</button>
       <button class="btn" id="ofRevert">元に戻す</button>
     </div>
-    <p class="credit">OptiFine は作者（sp614x）のライセンスで optifine.net からしか配れないため、公式ページを開いてダウンロードしてもらい、ダウンロードフォルダに来たものをランチャーが mods に入れます。</p>
+    <p class="credit of-credit">OptiFine は作者（sp614x）のライセンスで optifine.net からしか配れないため、公式ページを開いてダウンロードしてもらい、ダウンロードフォルダに来たものをランチャーが mods に入れます。</p>
 
     <h2 class="opt-h win-only">FPS を計測</h2>
     <div class="card measure win-only">
@@ -337,6 +338,23 @@
     <div class="d-sec dc-join">
       <span class="note">まだサーバーに入っていなければ</span>
       <button class="btn" id="dlJoin">サーバーに参加</button>
+    </div>
+  </div>
+</div>
+
+<!-- VERSION DIALOG (the version button on the Play card) -->
+<div class="modal" id="verModal">
+  <div class="dialog">
+    <div class="d-h">バージョン<button class="x" id="verClose" title="閉じる">×</button></div>
+    <div class="note">1.8.9 以外は Fabric と軽量化 MOD（Sodium など）で起動します。FzClient の機能（HUD・統計・コスメ・録画）と MOD ページは 1.8.9 だけです。</div>
+    <div id="verList" class="list verlist"></div>
+    <div class="note">MOD はバージョンごとに別のフォルダに入っていて、混ざりません。切り替えると、そのバージョンの MOD がそのまま使われます。</div>
+    <div class="inline"><button class="btn" id="verMods">選択中のバージョンの MOD フォルダを開く</button></div>
+    <div class="d-sec">
+      <div class="note">ほかのバージョンをダウンロード</div>
+      <div class="inline"><select id="verAvail"></select><button class="btn primary" id="verGet">ダウンロード</button></div>
+      <div class="progress" id="verProg"><div class="bar" id="verBar"></div></div>
+      <div class="note" id="verStatus"></div>
     </div>
   </div>
 </div>

@@ -133,6 +133,18 @@ h1 { font-size: 26px; margin: 4px 0 6px; font-weight: 600; }
 .play .arrow svg { width: 18px; height: 18px; fill: currentColor; }
 :root[data-theme="neon"] .play, :root[data-theme="sakura"] .play, :root[data-theme="ocean"] .play, :root[data-theme="casual"] .play { color: var(--on-accent); text-shadow: none; }
 .meta { margin: 11px 4px 0; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.verbtn { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px 1px 7px; margin: 0; border-radius: 7px; border: 1px solid var(--line);
+  background: transparent; color: inherit; font: inherit; cursor: pointer; transition: border-color .2s, color .2s; }
+.verbtn:hover { border-color: var(--cyan); color: var(--cyan); }
+.verbtn svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.verlist .card { cursor: pointer; }
+.verlist .card small { display: block; color: var(--muted); font-size: 11px; }
+.verlist .card div { flex: 1; }
+#verProg { margin-top: 10px; }
+body.other-ver .nav[data-page="mods"], html.mac body.other-ver .nav[data-page="opt"] { opacity: .4; }
+.of-other { display: none; }
+body.other-ver .of-other { display: block; }
+body.other-ver .of-card, body.other-ver .of-credit { display: none; }
 .meta i { width: 6px; height: 6px; border-radius: 50%; background: #3ddc84; box-shadow: 0 0 8px #3ddc84; margin-right: 2px; }
 .progress { margin: 10px 4px 0; height: 6px; border-radius: 6px; background: rgba(0,0,0,.25); box-shadow: inset 0 1px 2px rgba(0,0,0,.4); overflow: hidden; visibility: hidden; }
 .progress.on { visibility: visible; }
@@ -488,8 +500,8 @@ input[type=range] { flex: 1; accent-color: var(--cyan); }
 .md-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
 .md-row > div { flex: 1; display: flex; flex-direction: column; }
 .md-row small { color: var(--muted); font-size: 11px; }
-#mdVer { flex: 1; min-width: 0; height: 34px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--input); color: var(--text); outline: none; }
-#mdVer:focus { border-color: var(--cyan); }
+#mdVer, #verAvail { flex: 1; min-width: 0; height: 34px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--input); color: var(--text); outline: none; }
+#mdVer:focus, #verAvail:focus { border-color: var(--cyan); }
 .md-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
 /* ---------- OptiFine (最適化 page) */

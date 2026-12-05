@@ -41,9 +41,23 @@ const { Capture } = require('./src/core/capture');
 const cleanup = require('./src/core/cleanup');
 const discordLink = require('./src/core/discordlink');
 const logview = require('./src/core/logview');
+const { ModernGame } = require('./src/core/modern');
 
 shots.registerScheme();   // fzshot: pictures for the screenshot page (must happen before "ready")
 const modsDir = () => path.join(dirs().gameDir, 'mods');
+const VERSION_RE = /^[0-9A-Za-z._+-]{1,40}$/;
+/** The version picked on the home screen when it is not 1.8.9 (Fabric, no FzClient), else null. */
+function otherVersion() {
+  const v = settings.get().mcVersion;
+  return v && v !== MC_VERSION && VERSION_RE.test(v) ? v : null;
+}
+/** The game folder of the version picked (1.8.9: the usual one; others have their own under instances/). */
+function playDir() {
+  const v = otherVersion();
+  return v ? ModernGame.gameDirOf(dirs(), v) : dirs().gameDir;
+}
+/** The game folder of the game running / run last (its logs and crash reports, whatever is picked now). */
+let runDir = null;
 
 let win;
 let running = null;      // the Minecraft process while it runs
@@ -282,7 +296,9 @@ ipcMain.handle('info', () => ({
 ipcMain.handle('open:folder', (e, which) => {
   const d = dirs();
   const target = which === 'mods' ? path.join(d.gameDir, 'mods')
-    : which === 'logs' ? path.join(d.gameDir, 'logs')
+    : which === 'logs' ? path.join(playDir(), 'logs')
+    : which === 'play' ? playDir()
+    : which === 'playmods' ? path.join(playDir(), 'mods')
     : which === 'screenshots' ? path.join(d.gameDir, 'screenshots')
     : which === 'config' ? path.join(d.gameDir, 'config')
     : which === 'recordings' ? path.join(d.gameDir, 'recordings') : d.gameDir;
@@ -1015,7 +1031,7 @@ ipcMain.handle('logwin:init', e => {
 ipcMain.handle('logwin:load', async (e, source) => {
   if (!fromLog(e)) throw new Error('not the log window');
   if (LOG_SOURCES.includes(source)) logShown = source;
-  const gameDir = dirs().gameDir;
+  const gameDir = runDir || playDir();
   const fromFile = async (file, name) => {
     try {
       const r = await logview.readTail(file, gameOut.secrets);   // the last start's exact secrets too
@@ -1041,7 +1057,7 @@ ipcMain.handle('logwin:copy', (e, text) => {
 });
 ipcMain.handle('logwin:folder', (e, source) => {
   if (!fromLog(e)) return;
-  const gameDir = dirs().gameDir;
+  const gameDir = runDir || playDir();
   const reveal = (file, dir) => {
     if (file && fs.existsSync(file)) shell.showItemInFolder(file);
     else shell.openPath(fs.existsSync(dir) ? dir : gameDir);
@@ -1140,6 +1156,7 @@ function readStart(file, max) {
 
 async function launchGame() {
   if (running) throw new Error('もう起動しています');
+  if (installingVersion) throw new Error('バージョンのダウンロードが終わるまで待ってください');
   const s = settings.get();
   let acc = accounts.list().find(a => a.uuid === s.selected) || accounts.list()[0];
   if (!acc) throw new Error('先にアカウントを追加してください');
@@ -1148,9 +1165,10 @@ async function launchGame() {
     acc = await auth.refresh(acc);
     accounts.upsert(acc);
   }
-  sendProgress({ stage: 'FzClient の更新を確認中', done: 0, total: 1 });
-  const mod = await updater.checkMod(bundledJar(), log, send);
-  if (s.autoUpdateMods) {
+  const other = otherVersion();
+  if (!other) sendProgress({ stage: 'FzClient の更新を確認中', done: 0, total: 1 });
+  const mod = other ? null : await updater.checkMod(bundledJar(), log, send);
+  if (s.autoUpdateMods && !other) {
     sendProgress({ stage: 'MOD を更新中', done: 0, total: 1 });
     try {
       const n = await updateMods(null);
@@ -1160,16 +1178,19 @@ async function launchGame() {
     }
   }
   // the launch command and the Java lines go to the log window too (masked there, see logview.js)
-  const game = new Game(dirs(), line => { log(line); if (/^\[(launch|java)\]/.test(line)) gameOut.line('[launcher] ' + line); });
-  const gameDir = dirs().gameDir;
+  const gameLine = line => { log(line); if (/^\[(launch|java|mods)\]/.test(line)) gameOut.line('[launcher] ' + line); };
+  // another version: vanilla + Fabric + performance mods in a folder of its own, none of FzClient's parts
+  const game = other ? new ModernGame(dirs(), other, gameLine) : new Game(dirs(), gameLine);
+  const gameDir = other ? game.gameDir : dirs().gameDir;
+  runDir = gameDir;
   let lastSent = 0;
-  const tools = MAC ? null : await recorder.forLaunch(log);   // ffmpeg + helper for recording, when they are prepared (Windows)
+  const tools = MAC || other ? null : await recorder.forLaunch(log);   // ffmpeg + helper for recording, when they are prepared (Windows)
   // the link to FzClient in the game (overlay keys, numbers, switches)
   const link = new Link(log);
   let linkProp = null;
-  try { linkProp = await link.start(); } catch (e) { log('[link] ' + e.message); }
+  if (!other) { try { linkProp = await link.start(); } catch (e) { log('[link] ' + e.message); } }
   // the launch ticket: FzClient only runs when this launcher started the game (mod: boot/LaunchGuard.java)
-  const ticket = writeTicket();
+  const ticket = other ? null : writeTicket();
   const output = gameLog();
   // the log window: a new run, with this start's secrets hidden wherever they show up
   gameOut.start([ticket, linkProp ? linkProp.split(':').pop() : '', acc.accessToken]);
@@ -1181,7 +1202,7 @@ async function launchGame() {
   try {
     child = await game.launch({
       account: acc, memoryMb: gameMemMb(s.memoryMb), width: winDim(s.width, 640, 7680, 1280), height: winDim(s.height, 360, 4320, 720), fullscreen: s.fullscreen,
-      jvmArgs: s.jvmArgs, bundledJar: mod.jar, launcherVersion: app.getVersion(),
+      jvmArgs: s.jvmArgs, bundledJar: mod && mod.jar, launcherVersion: app.getVersion(),
       optimizeJvm: !!s.optimizeJvm, jvmExtras: [...(s.optimizeJvm ? optimize.jvmExtras() : []), ...(linkProp ? [linkProp] : []), ...(ticket ? ['-Dfzclient.ticket=' + ticket] : [])],
       highPriority: s.gamePriority === 'high',
       affinityMask: !MAC && s.gameX3d && optimize.cacheCores() ? optimize.cacheCores().mask : 0,
@@ -1204,7 +1225,8 @@ async function launchGame() {
     throw e;
   }
   running = child;
-  startPlay(child, link, tools);
+  if (!other) startPlay(child, link, tools);   // the overlay, Alt+X and recording are FzClient's (1.8.9)
+  else link.close();
   send('game:state', { running: true });
   sendLog('logwin:state', { running: true });
   child.on('exit', (code, signal) => {
@@ -1260,6 +1282,58 @@ async function launchGame() {
   }, 4000);
   return true;
 }
+// ---------------------------------------------------------------- other versions (Fabric)
+let installingVersion = null;   // the version being downloaded from the version dialog
+let installingStage = null;   // its last progress (a reloaded page shows it again)
+/** What is picked and downloaded: no internet needed (the home screen shows it at once). */
+ipcMain.handle('versions:list', () => ({
+  current: otherVersion() || MC_VERSION, fzVersion: MC_VERSION, installed: ModernGame.installed(dirs()),
+  installing: installingVersion, progress: installingVersion ? installingStage : null,
+}));
+/** The versions that can be downloaded (null offline). */
+ipcMain.handle('versions:available', async () => {
+  try { return await ModernGame.available(); } catch (e) { log('[versions] ' + e.message); return null; }
+});
+ipcMain.handle('versions:select', (e, id) => {
+  id = String(id || '');
+  if (launching || running) throw new Error('ゲームを閉じてから切り替えてください');
+  if (installingVersion) throw new Error('ほかのバージョンをダウンロード中です');
+  if (id !== MC_VERSION && !(VERSION_RE.test(id) && ModernGame.installed(dirs()).includes(id))) throw new Error('先にダウンロードしてください');
+  settings.set({ mcVersion: id });
+  send('versions:changed', { current: id });
+  return id;
+});
+ipcMain.handle('versions:install', async (e, id) => {
+  id = String(id || '');
+  if (!VERSION_RE.test(id) || id === MC_VERSION) throw new Error('バージョンが正しくありません');
+  if (installingVersion) throw new Error('ほかのバージョンをダウンロード中です');
+  if (launching || running) throw new Error('ゲームを閉じてからダウンロードしてください');
+  installingVersion = id;
+  let lastSent = 0;
+  try {
+    const game = new ModernGame(dirs(), id, log);
+    await game.install((stage, done, total, bytesDone, bytesTotal) => {
+      const now = Date.now();
+      if (now - lastSent < 100 && done < total) return;
+      lastSent = now;
+      installingStage = { id, stage, done, total, bytesDone, bytesTotal };
+      send('versions:progress', installingStage);
+    });
+    settings.set({ mcVersion: id });
+    log('[versions] ' + id + ' ready');
+    send('versions:changed', { current: id, installed: id });
+    return id;
+  } catch (err) {
+    log('[versions] ' + id + ' failed: ' + (err && err.stack || err));
+    const shown = friendlyLaunchError(err, '');
+    send('versions:changed', { failed: id, error: String((shown && shown.message) || shown) });
+    throw shown;
+  } finally {
+    installingVersion = null;
+    installingStage = null;
+  }
+});
+
 ipcMain.handle('game:kill', () => {
   if (!running) return false;
   running.fzStopped = true;

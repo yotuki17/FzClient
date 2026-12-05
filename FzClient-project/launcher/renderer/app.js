@@ -144,6 +144,10 @@ function navDrop() {
 addEventListener('resize', navDrop);
 document.body.dataset.page = 'home';
 document.querySelectorAll('.nav').forEach(b => b.onclick = () => {
+  // the MOD page is for 1.8.9 (Forge): another version has its performance mods put in by the launcher
+  if (b.dataset.page === 'mods' && document.body.classList.contains('other-ver')) { toast(t('MOD ページは 1.8.9 だけです（ほかのバージョンは軽量化 MOD が自動で入ります）')); return; }
+  // a Mac's 最適化 tab is the OptiFine part only, which is for 1.8.9 as well
+  if (b.dataset.page === 'opt' && IS_MAC && document.body.classList.contains('other-ver')) { toast(t('OptiFine は 1.8.9 だけです')); return; }
   document.querySelectorAll('.nav').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('.page').forEach(p => p.classList.toggle('on', p.id === 'page-' + b.dataset.page));
   document.body.dataset.page = b.dataset.page;
@@ -380,6 +384,114 @@ fz.accounts.onMsaDone(d => {
   if (d.ok) { toast(t('{0} でログインしました', d.account.name)); loadAccounts(); $('acctModal').classList.remove('on'); }
   else if (!d.cancelled && !isCancel(d.error)) toast(errText(d.error), true);
 });
+
+// ---------------------------------------------------------------- version (1.8.9 with FzClient, or another one with Fabric)
+let versions = { current: '1.8.9', fzVersion: '1.8.9', installed: [], installing: null };
+let available = null;      // downloadable versions (asked when the dialog opens; null = not known / offline)
+let verError = '';         // why the last download failed (stays until the next try)
+/** The Play card, the big number and the MOD page for the version picked. */
+function showVersion() {
+  const v = versions.current, fz = v === versions.fzVersion;
+  $('verText').textContent = 'Minecraft ' + v + (fz ? ' · Forge' : ' · Fabric');
+  $('bigNum').textContent = v;
+  $('eyebrow').textContent = fz ? '1.8.9 PVP CLIENT' : 'FABRIC · ' + v;
+  document.body.classList.toggle('other-ver', !fz);
+}
+async function loadVersions() {
+  try { versions = await fz.versions.list(); } catch (e) { /* keep the last */ }
+  showVersion();
+  // a download going on (also one started before this page was reloaded): its bar
+  if (versions.installing) {
+    $('verProg').classList.add('on');
+    if (versions.progress) showVerProgress(versions.progress);
+    else $('verStatus').textContent = t('{0} をダウンロード中…', versions.installing);
+  } else $('verProg').classList.remove('on');
+  renderVersions();
+}
+async function loadAvailable() {
+  try { available = await fz.versions.available(); } catch { available = null; }
+  renderVersions();
+}
+function renderVersions() {
+  const list = $('verList');
+  list.innerHTML = '';
+  const row = (id, sub) => {
+    const c = el('div', 'card clickable' + (id === versions.current ? ' sel' : ''));
+    c.appendChild(el('div', '', '<b>Minecraft ' + esc(id) + '</b><small>' + esc(sub) + '</small>'));
+    if (id === versions.current) c.appendChild(el('span', 'pill', esc(t('選択中'))));
+    c.onclick = async () => {
+      if (busy) { toast(t('ゲームを閉じてから切り替えてください'), true); return; }
+      if (versions.installing) { toast(t('ほかのバージョンをダウンロード中です'), true); return; }
+      try {
+        await fz.versions.select(id);
+        versions.current = id;
+        showVersion();
+        renderVersions();
+      } catch (e) { toast(errText(e), true); }
+    };
+    list.appendChild(c);
+  };
+  row(versions.fzVersion, t('FzClient（Forge）'));
+  for (const id of versions.installed.slice().sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))) row(id, t('Fabric + 軽量化 MOD'));
+  const sel = $('verAvail');
+  const keep = sel.value;
+  sel.innerHTML = '';
+  const avail = (available || []).filter(id => !versions.installed.includes(id));
+  for (const id of avail) { const o = el('option'); o.value = id; o.textContent = id; sel.appendChild(o); }
+  if (keep && avail.includes(keep)) sel.value = keep;
+  $('verGet').disabled = !avail.length || !!versions.installing;
+  if (versions.installing) return;
+  if (verError) $('verStatus').textContent = verError;
+  else if (available === null) $('verStatus').textContent = $('verModal').classList.contains('on') ? t('バージョンの一覧を取得中…') : '';
+  else if (!available.length) $('verStatus').textContent = t('バージョンの一覧を取得できませんでした。インターネット接続を確認してね');
+  else $('verStatus').textContent = '';
+}
+$('verBtn').onclick = () => { $('verModal').classList.add('on'); loadVersions(); loadAvailable(); };
+$('verClose').onclick = () => $('verModal').classList.remove('on');
+$('verMods').onclick = () => fz.open.folder('playmods');
+$('verModal').onclick = e => { if (e.target === $('verModal')) $('verClose').onclick(); };
+$('verGet').onclick = async () => {
+  const id = $('verAvail').value;
+  if (!id) return;
+  if (busy) { toast(t('ゲームを閉じてからダウンロードしてください'), true); return; }
+  $('verGet').disabled = true;
+  versions.installing = id;
+  verError = '';
+  ownInstall = true;
+  $('verProg').classList.add('on');
+  $('verBar').style.width = '0%';
+  $('verStatus').textContent = t('{0} をダウンロード中…', id);
+  try {
+    await fz.versions.install(id);
+    toast(t('Minecraft {0} を入れました', id));
+    $('verStatus').textContent = '';
+  } catch (e) {
+    verError = errText(e);
+    toast(verError, true);
+  } finally {
+    ownInstall = false;
+    versions.installing = null;
+    loadVersions();
+  }
+};
+function showVerProgress(p) {
+  const frac = p.bytesTotal ? p.bytesDone / p.bytesTotal : p.total ? p.done / p.total : 0;
+  $('verBar').style.width = Math.round(Math.min(1, frac) * 100) + '%';
+  $('verStatus').textContent = t(p.stage) + (p.bytesTotal ? ' · ' + fmtMb(p.bytesDone) + ' / ' + fmtMb(p.bytesTotal) : p.total > 1 ? ' · ' + p.done + ' / ' + p.total : '');
+}
+fz.versions.onProgress(p => {
+  $('verProg').classList.add('on');
+  showVerProgress(p);
+});
+// picked / downloaded (also a download started before this page was reloaded)
+fz.versions.onChanged(d => {
+  if (d && d.failed && !launchingVer()) verError = errText(d.error || '');
+  loadVersions();
+});
+/** This page is waiting for its own download (its catch shows the error itself). */
+function launchingVer() { return ownInstall; }
+let ownInstall = false;
+loadVersions();
 
 // ---------------------------------------------------------------- play
 const fmtMb = b => (b / 1048576).toFixed(1) + ' MB';
@@ -1187,7 +1299,7 @@ $('recRemove').onclick = async () => {
   // no OptiFine: offer it (again a few days after "あとで"; × and "もう聞かない" end it)
   try {
     const of = await fz.optifine.status();
-    if (!of.installed && !st.ofAsked && !(Number(st.ofAskAfter) > Date.now())) $('ofModal').classList.add('on');
+    if (!of.installed && !st.ofAsked && !(Number(st.ofAskAfter) > Date.now()) && !document.body.classList.contains('other-ver')) $('ofModal').classList.add('on');
   } catch { /* fine */ }
 })();
 
