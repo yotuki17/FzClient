@@ -42,6 +42,7 @@ const cleanup = require('./src/core/cleanup');
 const discordLink = require('./src/core/discordlink');
 const logview = require('./src/core/logview');
 const { ModernGame } = require('./src/core/modern');
+const { VcClient } = require('./src/core/vc');
 
 shots.registerScheme();   // fzshot: pictures for the screenshot page (must happen before "ready")
 const modsDir = () => path.join(dirs().gameDir, 'mods');
@@ -248,6 +249,7 @@ function shutdown(event) {
   shuttingDown = true;
   event.preventDefault();
   try { endPlay(); } catch { /* already gone */ }
+  try { vc.setEnabled(false); } catch { /* the others see us gone after 30 s anyway */ }
   if (badgeTimer) { clearInterval(badgeTimer); badgeTimer = null; }
   for (const w of BrowserWindow.getAllWindows()) { try { w.destroy(); } catch { /* gone */ } }
   // the recorder needs about 2 seconds to finish the file; anything still running after that is ended
@@ -727,8 +729,10 @@ function updateShortcuts() {
 
 function gameMessage(m) {
   if (!play) return;
+  if (m.t === 'vc') { gameVc(m); return; }
   if (m.t === 'key') {
-    if (m.k === 'overlay') toggleOverlay();
+    if (m.k === 'ptt') vcPttKey(!!m.down);
+    else if (m.k === 'overlay') toggleOverlay();
     else if (m.k === 'record') { if (play.capture) play.capture.toggleRecording(); else recNotPrepared(); }
     else if (m.k === 'save') { if (play.capture) play.capture.saveReplay(); else recNotPrepared(); }
   } else if (m.t === 'state') {
@@ -768,13 +772,15 @@ function startPlay(child, link, tools) {
   }) : null;
   play = { child, link, capture, active: false };
   link.on('message', gameMessage);
-  link.on('connected', () => { updateShortcuts(); pushOverlay(); });
-  link.on('disconnected', () => { updateShortcuts(); pushOverlay(); });
+  link.on('connected', () => { updateShortcuts(); pushOverlay(); pushVc(); });
+  link.on('disconnected', () => { updateShortcuts(); pushOverlay(); vcGameOpen = false; vcPttKey(false); });
   updateShortcuts();
 }
 
 function endPlay() {
   if (!play) return;
+  vcGameOpen = false;
+  vcPttKey(false);
   hideOverlay();
   if (play.capture) play.capture.close();
   play.link.close();
@@ -841,16 +847,25 @@ function publicAccount(a) {
   return { type: a.type, name: a.name, uuid: a.uuid };
 }
 ipcMain.handle('accounts:list', () => ({ list: accounts.list().map(publicAccount), selected: settings.get().selected }));
-ipcMain.handle('accounts:select', (e, uuid) => settings.set({ selected: uuid }));
+ipcMain.handle('accounts:select', (e, uuid) => {
+  return selectAccount(uuid);
+});
+/** Every change of the selected account goes here: VC's room and session belong to the account they were made with. */
+function selectAccount(uuid) {
+  const before = settings.get().selected;
+  const r = settings.set({ selected: uuid });
+  if (before !== uuid) vc.accountChanged();
+  return r;
+}
 ipcMain.handle('accounts:remove', (e, uuid) => {
   accounts.remove(uuid);
-  if (settings.get().selected === uuid) settings.set({ selected: (accounts.list()[0] || {}).uuid || '' });
+  if (settings.get().selected === uuid) selectAccount((accounts.list()[0] || {}).uuid || '');
 });
 ipcMain.handle('accounts:offline', (e, name) => {
   if (!/^[A-Za-z0-9_]{3,16}$/.test(name || '')) throw new Error('名前は英数字と _ の3〜16文字にしてください');
   const acc = auth.offline(name);
   accounts.upsert(acc);
-  settings.set({ selected: acc.uuid });
+  selectAccount(acc.uuid);
   return publicAccount(acc);
 });
 ipcMain.handle('accounts:msaStart', async () => {
@@ -869,7 +884,7 @@ ipcMain.handle('accounts:msaStart', async () => {
   auth.pollDeviceCode(dc, () => id !== loginId).then(acc => {
     if (id === loginId) msaPending = null;
     accounts.upsert(acc);
-    settings.set({ selected: acc.uuid });
+    selectAccount(acc.uuid);
     send('accounts:msaDone', { ok: true, account: publicAccount(acc) });
   }).catch(err => {
     if (id !== loginId) return;   // cancelled (the dialog was closed) or replaced by a newer sign-in: nothing to say
@@ -932,6 +947,223 @@ ipcMain.handle('skins:reset', async () => {
 });
 ipcMain.handle('skins:of', (e, uuid) => skins.skinOf(uuid));
 ipcMain.handle('skins:cape', async (e, id) => skins.cape((await msaAccount()).accessToken, id || null));
+
+// ---------------------------------------------------------------- FzClient VC (voice chat in rooms)
+// The rooms and requests: src/core/vc.js (the server). The voice: a hidden window (renderer/voice/voice.js) while in
+// a room. The launcher's VC page and the game's VC screen (1.8.9, over the link) both show the same state and
+// send the same actions.
+const vc = new VcClient({ account: vcAccount, log });
+let voiceWin = null, voiceReady = false, voiceQueue = [];
+let vcTalking = [], vcPeerStates = {}, vcPtt = false, vcGameOpen = false, vcGameHadRoom = false;
+
+async function vcAccount() {
+  const s = settings.get();
+  const acc = accounts.list().find(a => a.uuid === s.selected) || accounts.list()[0];
+  if (!acc) throw new Error('先にアカウントを追加してください');
+  if (acc.type !== 'msa') throw new Error('VC は Microsoft アカウントだけで使えます');
+  return msaAccount();
+}
+
+/** Push-to-talk needs the game's key (FzClient, 1.8.9): other versions send when you speak. */
+function vcMode() {
+  return settings.get().vcMode === 'ptt' && !otherVersion() ? 'ptt' : 'voice';
+}
+
+function vcConfig() {
+  const s = settings.get();
+  return {
+    mode: vcMode(), mic: String(s.vcMic || ''), speaker: String(s.vcSpeaker || ''),
+    threshold: Math.max(0, Math.min(100, Number(s.vcThreshold) || 0)), muted: !!s.vcMuted, ptt: vcPtt,
+    volumes: s.vcVolumes || {}, mutes: s.vcMutes || {},
+  };
+}
+
+/** Everything the VC page / screen shows. */
+function vcState() {
+  const s = settings.get();
+  const peers = {};
+  for (const m of (vc.room ? vc.room.members : [])) {
+    peers[m.uuid] = {
+      state: vcPeerStates[m.uuid] || (vc.me && m.uuid === vc.me.uuid ? 'self' : 'connecting'),
+      mute: !!(s.vcMutes || {})[m.uuid], volume: (s.vcVolumes || {})[m.uuid] != null ? s.vcVolumes[m.uuid] : 100,
+    };
+  }
+  return { ...vc.state(), mode: vcMode(), muted: !!s.vcMuted, talking: vcTalking, peers, other: !!otherVersion() };
+}
+
+function pushVc() {
+  const st = vcState();
+  send('vc:state', st);
+  // the game: while its VC screen is open, and while in a room (its HUD shows who is talking)
+  // (and once more after leaving, so its HUD clears)
+  const toGame = vcGameOpen || !!st.room || vcGameHadRoom;
+  vcGameHadRoom = !!st.room;
+  if (toGame && play && play.link.connected) play.link.send({ t: 'vc', ...st });
+}
+
+function voiceSend(channel, data) {
+  if (!voiceWin || voiceWin.isDestroyed()) return;
+  if (!voiceReady) { voiceQueue.push([channel, data]); return; }
+  voiceWin.webContents.send(channel, data);
+}
+
+function voiceWindow() {
+  if (voiceWin && !voiceWin.isDestroyed()) return voiceWin;
+  voiceReady = false;
+  voiceQueue = [];
+  voiceWin = new BrowserWindow({
+    show: false, width: 200, height: 100, skipTaskbar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'src', 'voice', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true,
+      backgroundThrottling: false,   // hidden all the time: it must keep running at full speed
+      autoplayPolicy: 'no-user-gesture-required',   // nobody ever clicks in it: its sound must play anyway
+    },
+  });
+  voiceWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  voiceWin.webContents.on('will-navigate', e => e.preventDefault());
+  voiceWin.webContents.once('did-finish-load', () => {
+    voiceReady = true;
+    voiceWin.webContents.send('vc:cfg', vcConfig());
+    for (const [c, d] of voiceQueue) voiceWin.webContents.send(c, d);
+    voiceQueue = [];
+  });
+  voiceWin.on('closed', () => { voiceWin = null; voiceReady = false; });
+  voiceWin.loadFile(path.join(__dirname, 'renderer', 'voice', 'voice.html'));
+  return voiceWin;
+}
+
+function closeVoice() {
+  if (voiceWin && !voiceWin.isDestroyed()) voiceWin.destroy();
+  voiceWin = null;
+  voiceReady = false;
+  voiceQueue = [];
+}
+
+function vcPeers(room) {
+  voiceSend('vc:peers', { me: vc.me, members: room ? room.members : [] });
+}
+
+/** A line in the game's chat, else a Windows notification when the launcher is not in front. */
+function vcNotify(text, arg = '') {
+  if (play && play.link.connected) { play.link.send({ t: 'chat', text, arg }); return; }
+  if (win && !win.isDestroyed() && win.isFocused()) { send('vc:notice', { text, arg }); return; }   // a toast on whatever page
+  try { new Notification({ title: 'FzClient VC', body: (uiLang() === 'en' ? vcEn(text) : text) + arg }).show(); } catch { /* none */ }
+}
+const VC_EN = {
+  'VC: 参加の申請:': 'VC: join request:',
+  'VC: 部屋に入りました:': 'VC: joined the room:',
+  'VC: 参加の申請が断られました': 'VC: your join request was declined',
+  'VC: 部屋が閉じられました': 'VC: the room was closed',
+};
+const vcEn = t => VC_EN[t] || t;
+
+vc.on('state', pushVc);
+vc.on('room', room => {
+  vcTalking = [];
+  vcPeerStates = {};
+  if (room) { voiceWindow(); vcPeers(room); } else closeVoice();
+  pushVc();
+});
+vc.on('members', vcPeers);
+vc.on('signal', s => voiceSend('vc:signal', s));
+vc.on('requested', q => vcNotify('VC: 参加の申請:', ' ' + q.name));
+vc.on('approved', room => vcNotify('VC: 部屋に入りました:', ' ' + room.title));
+vc.on('denied', () => vcNotify('VC: 参加の申請が断られました'));
+vc.on('closed', () => vcNotify('VC: 部屋が閉じられました'));
+vc.setEnabled(!!settings.get().vcEnabled);
+
+const fromVoice = e => voiceWin && !voiceWin.isDestroyed() && e.sender === voiceWin.webContents;
+ipcMain.on('vc:out', (e, to, kind, body) => {
+  if (!fromVoice(e) || !['offer', 'answer', 'bye'].includes(kind) || String(body).length > 16000) return;
+  vc.signal(to, kind, body);
+});
+ipcMain.on('vc:talking', (e, list) => {
+  if (!fromVoice(e)) return;
+  vcTalking = Array.isArray(list) ? list.slice(0, 8).map(String) : [];
+  pushVc();
+});
+ipcMain.on('vc:peerstate', (e, map) => {
+  if (!fromVoice(e)) return;
+  vcPeerStates = map && typeof map === 'object' ? map : {};
+  pushVc();
+});
+ipcMain.on('vc:level', (e, n, sending) => { if (fromVoice(e)) send('vc:level', { level: Number(n) || 0, sending: !!sending }); });
+ipcMain.on('vc:error', (e, text) => {
+  if (!fromVoice(e)) return;
+  vc.voiceError(String(text || '').slice(0, 200));   // (its 'state' event pushes it)
+});
+
+/** The settings the voice window needs changed: send them along (and to whoever shows the state). */
+function vcConfigChanged() {
+  voiceSend('vc:cfg', vcConfig());
+  pushVc();
+}
+
+/** One action from the page or the game. Errors stay in the state (shown in red) and are thrown to the page. */
+function vcAction(a, m) {
+  switch (a) {
+    case 'enable': {
+      const on = !!m.on;
+      settings.set({ vcEnabled: on });
+      vc.setEnabled(on);
+      if (on && (vcGameOpen || m.list)) vc.listRooms();
+      return Promise.resolve(vcState());
+    }
+    case 'create': return vc.create(m.title, m.public);
+    case 'join': return vc.join(m.code);
+    case 'request': return vc.ask(m.room);
+    case 'cancel': return vc.cancel();
+    case 'answer': return vc.answer(String(m.uuid), !!m.ok);
+    case 'kick': return vc.kick(String(m.uuid));
+    case 'leave': return vc.leave();
+    case 'rooms': return vc.listRooms();
+    case 'mute': settings.set({ vcMuted: !!m.on }); vcConfigChanged(); return Promise.resolve();
+    case 'peer': {
+      const uuid = String(m.uuid || '');
+      if (!/^[0-9a-f]{32}$/.test(uuid)) return Promise.reject(new Error('bad uuid'));
+      const s = settings.get();
+      const mutes = { ...(s.vcMutes || {}) }, volumes = { ...(s.vcVolumes || {}) };
+      if (typeof m.mute === 'boolean') { if (m.mute) mutes[uuid] = true; else delete mutes[uuid]; }
+      if (m.volume != null) volumes[uuid] = Math.max(0, Math.min(200, Math.round(Number(m.volume) || 0)));
+      settings.set({ vcMutes: mutes, vcVolumes: volumes });
+      vcConfigChanged();
+      return Promise.resolve();
+    }
+    case 'settings': {
+      const patch = {};
+      if (m.mode === 'ptt' || m.mode === 'voice') patch.vcMode = m.mode;
+      if (typeof m.mic === 'string') patch.vcMic = m.mic.slice(0, 200);
+      if (typeof m.speaker === 'string') patch.vcSpeaker = m.speaker.slice(0, 200);
+      if (m.threshold != null) patch.vcThreshold = Math.max(0, Math.min(100, Math.round(Number(m.threshold) || 0)));
+      settings.set(patch);
+      vcConfigChanged();
+      return Promise.resolve();
+    }
+    default: return Promise.reject(new Error('bad action'));
+  }
+}
+
+ipcMain.handle('vc:get', () => vcState());
+ipcMain.handle('vc:act', (e, a, m) => vcAction(String(a), m && typeof m === 'object' ? m : {}).then(() => vcState()));
+
+/** From the game's VC screen (feature/LauncherLink.java). */
+function gameVc(m) {
+  const a = String(m.a || '');
+  if (a === 'open') {
+    vcGameOpen = true;
+    if (vc.enabled && !vc.room) vc.listRooms();
+    pushVc();
+    return;
+  }
+  if (a === 'close') { vcGameOpen = false; return; }
+  vcAction(a, m).then(pushVc, () => pushVc());   // the error is in the state
+}
+
+function vcPttKey(down) {
+  if (vcPtt === !!down) return;
+  vcPtt = !!down;
+  voiceSend('vc:ptt', vcPtt);
+}
 
 // ---------------------------------------------------------------- Discord link (same as /fzlink in the game)
 ipcMain.handle('discord:link', async (e, code) => {
@@ -1337,6 +1569,7 @@ ipcMain.handle('versions:select', (e, id) => {
   if (id !== MC_VERSION && !(VERSION_RE.test(id) && ModernGame.installed(dirs()).includes(id))) throw new Error('先にダウンロードしてください');
   settings.set({ mcVersion: id });
   send('versions:changed', { current: id });
+  vcConfigChanged();   // push-to-talk is 1.8.9's (the game's key)
   return id;
 });
 ipcMain.handle('versions:install', async (e, id) => {

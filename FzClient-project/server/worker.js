@@ -46,6 +46,16 @@
 //   POST /dvc/id {}                             -> {id} the Discord application of the voice chat HUD
 //   POST /dvc/token {grant_type, code | refresh_token} -> Discord's OAuth2 token answer. The application's
 //        secrets DISCORD_CLIENT_ID and DISCORD_SECRET stay here, so they are never inside the game.
+//   POST /vc/...                                -> FzClient voice chat rooms (signaling only: the voice goes peer to
+//        peer between the launchers). Errors are {error: bad | auth | proof | full | gone | notowner | limit}.
+//        /vc/hello {name, serverId} -> {sid, uuid, name} (proven like /unlink; the sid works 12 h after its last use).
+//        Every other route takes that sid:
+//        /vc/create {title, public} -> {room}       /vc/rooms -> {rooms: [{id, title, owner, count}]} (public ones)
+//        /vc/join {code} -> {room}                  /vc/request {room} -> {ok} (asks the owner of a public room)
+//        /vc/cancel -> {ok}                         /vc/answer {uuid, ok} -> {ok} (owner: approve / deny a request)
+//        /vc/kick {uuid} -> {ok} (owner)            /vc/leave -> {ok} (the owner leaving closes the room)
+//        /vc/signal {to, kind: offer|answer|ice|bye, body} -> {ok} (WebRTC signaling between members of one room)
+//        /vc/poll -> {me, room, requests, request, signals} (keeps me in the room; 30 s without a poll = out)
 
 const ONLINE_MS = 15 * 60 * 1000;
 
@@ -579,6 +589,374 @@ async function dnApply(env, it, id, now) {
       .bind(it.k, it.real, it.rl, it.how, it.skin, at, now, id),
   ]);
   return 'new';
+}
+
+// ------------------------------------------------------------------ FzClient voice chat rooms
+
+// Only signaling and the room list: the voice itself goes peer to peer between the launchers (WebRTC).
+// A user is in at most one room and has at most one request. Members who stop polling for 30 s are dropped,
+// and a room whose owner is gone is closed, so rooms never outlive the people in them.
+const VC_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // 32 characters: a random byte maps evenly
+const VC_CODE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/;
+const VC_SID = /^[0-9a-f]{32}$/;
+const VC_ROOM_ID = /^[0-9a-f]{16}$/;
+const VC_MAX = 8;                        // a full mesh: every member sends their voice to every other one
+const VC_SESSION_MS = 12 * 3600 * 1000;  // a sid works for 12 h after its last use
+const VC_STALE_MS = 30 * 1000;           // members not seen for this long are dropped
+const VC_SEEN_MS = 10 * 1000;            // seen is written at most this often (polls come every 1-4 s)
+const VC_TOUCH_MS = 10 * 60 * 1000;      // the session's seen only needs to be rough
+const VC_REQ_MS = 10 * 60 * 1000;        // requests nobody answered are dropped after this
+const VC_SIG_MS = 2 * 60 * 1000;         // signals nobody picked up are dropped after this
+const VC_SIG_QUEUE = 200;                // signals waiting for one person (a stuck client cannot fill the table)
+const VC_KINDS = new Set(['offer', 'answer', 'ice', 'bye']);
+const VC_TRIES = 10, VC_TRIES_MS = 10 * 60 * 1000;   // wrong codes per user (guessing a private room's code)
+const vcTries = new Map();               // uuid -> {n, since}; per worker instance, a light brake like DVC_LAST
+let vcSwept = 0;                         // per worker instance: when old rows were last cleared
+
+let vcReady = false;
+async function vcTables(env) {
+  if (vcReady) return;
+  await env.DB.batch([
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS vc_sessions (sid TEXT PRIMARY KEY, uuid TEXT NOT NULL, name TEXT NOT NULL, seen INTEGER NOT NULL)'),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS vc_sessions_uuid ON vc_sessions (uuid)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS vc_rooms (id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, owner TEXT NOT NULL UNIQUE, title TEXT NOT NULL, public INTEGER NOT NULL, created INTEGER NOT NULL)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS vc_members (uuid TEXT PRIMARY KEY, room TEXT NOT NULL, name TEXT NOT NULL, seen INTEGER NOT NULL)'),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS vc_members_room ON vc_members (room)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS vc_requests (uuid TEXT PRIMARY KEY, room TEXT NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL, at INTEGER NOT NULL)'),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS vc_requests_room ON vc_requests (room)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS vc_signals (id INTEGER PRIMARY KEY AUTOINCREMENT, room TEXT NOT NULL, to_uuid TEXT NOT NULL, from_uuid TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, at INTEGER NOT NULL)'),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS vc_signals_to ON vc_signals (to_uuid)'),
+    // kicked: not back in by code or request while the room lasts
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS vc_bans (room TEXT NOT NULL, uuid TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (room, uuid))'),
+  ]);
+  vcReady = true;
+}
+
+const vcErr = (code, status) => json({ error: code }, status);
+
+function vcHex(bytes) {
+  return [...crypto.getRandomValues(new Uint8Array(bytes))].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
+function vcCode() {
+  let s = '';
+  for (const x of crypto.getRandomValues(new Uint8Array(6))) s += VC_CODE_CHARS[x % 32];
+  return s;
+}
+
+/** Room title: trimmed, 1-32 characters, no control characters. null when not allowed. */
+function vcTitle(v) {
+  if (typeof v !== 'string') return null;
+  const t = v.trim();
+  const n = [...t].length;
+  // no control characters, and no § (the game would draw it as a colour / formatting code in other players' lists)
+  return n >= 1 && n <= 32 && !/[\u0000-\u001f\u007f\u00a7]/.test(t) ? t : null;
+}
+
+/** The session behind a sid: {uuid, name, seen}, or null (unknown or expired = 'auth'). */
+async function vcAuth(env, body, now) {
+  const sid = typeof body.sid === 'string' && VC_SID.test(body.sid) ? body.sid : null;
+  if (!sid) return null;
+  const s = await env.DB.prepare('SELECT uuid, name, seen FROM vc_sessions WHERE sid = ?1').bind(sid).first();
+  if (!s || s.seen < now - VC_SESSION_MS) return null;
+  return { sid, uuid: s.uuid, name: s.name, seen: s.seen };
+}
+
+/** Writes that close a room: everyone is out and nothing of it is left. */
+function vcCloseStmts(env, id) {
+  return [
+    env.DB.prepare('DELETE FROM vc_rooms WHERE id = ?1').bind(id),
+    env.DB.prepare('DELETE FROM vc_members WHERE room = ?1').bind(id),
+    env.DB.prepare('DELETE FROM vc_requests WHERE room = ?1').bind(id),
+    env.DB.prepare('DELETE FROM vc_signals WHERE room = ?1').bind(id),
+    env.DB.prepare('DELETE FROM vc_bans WHERE room = ?1').bind(id),
+  ];
+}
+
+/** Writes that take one member out of a room (kick, stale) with the signals to and from them. */
+function vcDropStmts(env, room, uuid) {
+  return [
+    env.DB.prepare('DELETE FROM vc_members WHERE uuid = ?1 AND room = ?2').bind(uuid, room),
+    env.DB.prepare('DELETE FROM vc_signals WHERE room = ?1 AND (to_uuid = ?2 OR from_uuid = ?2)').bind(room, uuid),
+  ];
+}
+
+/** Writes that take this user out of whatever room they are in; a room they own is closed. */
+async function vcLeaveStmts(env, uuid) {
+  const own = await env.DB.prepare('SELECT id FROM vc_rooms WHERE owner = ?1').bind(uuid).first();
+  return [
+    ...(own ? vcCloseStmts(env, own.id) : []),
+    env.DB.prepare('DELETE FROM vc_members WHERE uuid = ?1').bind(uuid),
+    env.DB.prepare('DELETE FROM vc_signals WHERE to_uuid = ?1 OR from_uuid = ?1').bind(uuid),
+  ];
+}
+
+/** Adds a member only while the room has room (checked inside the write: two joins at once can not make 9). */
+function vcAddStmt(env, room, uuid, name, now) {
+  return env.DB.prepare('INSERT INTO vc_members (uuid, room, name, seen) SELECT ?1, ?2, ?3, ?4 '
+    + 'WHERE (SELECT COUNT(*) FROM vc_members WHERE room = ?2 AND seen > ?5) < ?6')
+    .bind(uuid, room, name, now, now - VC_STALE_MS, VC_MAX);
+}
+
+async function vcFreshCount(env, room, now) {
+  const r = await env.DB.prepare('SELECT COUNT(*) AS n FROM vc_members WHERE room = ?1 AND seen > ?2').bind(room, now - VC_STALE_MS).first();
+  return r ? r.n : 0;
+}
+
+const VC_ROOM_SQL = 'SELECT r.id, r.code, r.title, r.public, r.owner, m.uuid, m.name, m.seen FROM vc_rooms r '
+  + 'JOIN vc_members m ON m.room = r.id WHERE r.id = ?1 ORDER BY m.name';
+
+/**
+ * The room object from rows of VC_ROOM_SQL (or the poll's query): null when there is no owner in it any more.
+ * The code only for the owner (viewer): it lets anyone in without asking, so only the owner hands it out.
+ */
+function vcRoomFrom(rows, viewer) {
+  if (!rows.length) return null;
+  const r = rows[0];
+  const owner = rows.find(m => m.uuid === r.owner);
+  if (!owner) return null;
+  return {
+    id: r.id, code: viewer === r.owner ? r.code : '', title: r.title, public: !!r.public,
+    owner: { uuid: owner.uuid, name: owner.name },
+    members: rows.map(m => ({ uuid: m.uuid, name: m.name })),
+  };
+}
+
+async function vcRoom(env, id, viewer) {
+  return vcRoomFrom((await env.DB.prepare(VC_ROOM_SQL).bind(id).all()).results || [], viewer);
+}
+
+/** In a room already (any room): joining, asking or making another one is refused (no room is closed by surprise). */
+async function vcInRoom(env, uuid) {
+  return !!(await env.DB.prepare('SELECT room FROM vc_members WHERE uuid = ?1').bind(uuid).first());
+}
+
+async function vcBanned(env, room, uuid) {
+  return !!(await env.DB.prepare('SELECT 1 AS x FROM vc_bans WHERE room = ?1 AND uuid = ?2').bind(room, uuid).first());
+}
+
+/** Old sessions, requests and signals, and rooms nobody is in, are cleared now and then (at most once a minute). */
+function vcSweep(env, ctx, now) {
+  if (now - vcSwept < 60000) return;
+  vcSwept = now;
+  const stale = now - VC_STALE_MS;
+  ctx.waitUntil(env.DB.batch([
+    env.DB.prepare('DELETE FROM vc_sessions WHERE seen < ?1').bind(now - VC_SESSION_MS),
+    // the owner gone = the room is closed (the same as the owner leaving)
+    env.DB.prepare('DELETE FROM vc_rooms WHERE NOT EXISTS (SELECT 1 FROM vc_members m WHERE m.uuid = vc_rooms.owner AND m.room = vc_rooms.id AND m.seen > ?1)').bind(stale),
+    env.DB.prepare('DELETE FROM vc_members WHERE seen < ?1 OR room NOT IN (SELECT id FROM vc_rooms)').bind(stale),
+    env.DB.prepare('DELETE FROM vc_requests WHERE at < ?1 OR room NOT IN (SELECT id FROM vc_rooms)').bind(now - VC_REQ_MS),
+    env.DB.prepare('DELETE FROM vc_signals WHERE at < ?1 OR room NOT IN (SELECT id FROM vc_rooms)').bind(now - VC_SIG_MS),
+    env.DB.prepare('DELETE FROM vc_bans WHERE room NOT IN (SELECT id FROM vc_rooms)'),
+  ]).catch(() => {}));
+  for (const [k, v] of vcTries) if (v.since < now - VC_TRIES_MS) vcTries.delete(k);
+}
+
+async function voiceChat(req, env, ctx, url) {
+  if (req.method !== 'POST') return vcErr('bad', 400);
+  let body;
+  try { body = await req.json(); } catch { return vcErr('bad', 400); }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return vcErr('bad', 400);
+  await vcTables(env);
+  const now = Date.now();
+  const path = url.pathname;
+
+  if (path === '/vc/hello') {
+    // proven like /unlink: the launcher did a Mojang session join with serverId
+    const v = await verify(env, body.name, body.serverId);
+    if (!v.id) return vcErr('proof', 403);
+    const name = String(body.name);
+    const sid = vcHex(16);
+    // one session per account: an older one (the launcher restarted) is not needed any more
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM vc_sessions WHERE uuid = ?1').bind(v.id),
+      env.DB.prepare('INSERT INTO vc_sessions (sid, uuid, name, seen) VALUES (?1, ?2, ?3, ?4)').bind(sid, v.id, name, now),
+    ]);
+    vcSweep(env, ctx, now);
+    return json({ sid, uuid: v.id, name });
+  }
+
+  const me = await vcAuth(env, body, now);
+  if (!me) return vcErr('auth', 403);
+  // the session's seen is written rarely; poll does it in its own batch below
+  const touch = me.seen < now - VC_TOUCH_MS
+    ? env.DB.prepare('UPDATE vc_sessions SET seen = ?2 WHERE sid = ?1').bind(me.sid, now) : null;
+  if (touch && path !== '/vc/poll') await touch.run();
+
+  if (path === '/vc/poll') {
+    const r = await env.DB.batch([
+      env.DB.prepare('SELECT r.id, r.code, r.title, r.public, r.owner, m.uuid, m.name, m.seen FROM vc_members me '
+        + 'JOIN vc_rooms r ON r.id = me.room JOIN vc_members m ON m.room = r.id WHERE me.uuid = ?1 ORDER BY m.name').bind(me.uuid),
+      env.DB.prepare('SELECT q.room, q.status, r.title FROM vc_requests q JOIN vc_rooms r ON r.id = q.room WHERE q.uuid = ?1 AND q.at > ?2')
+        .bind(me.uuid, now - VC_REQ_MS),
+      env.DB.prepare("SELECT q.uuid, q.name FROM vc_requests q JOIN vc_rooms r ON r.id = q.room WHERE r.owner = ?1 AND q.status = 'pending' AND q.at > ?2 ORDER BY q.at LIMIT 20")
+        .bind(me.uuid, now - VC_REQ_MS),
+      // read and delete in one transaction: a signal arriving in between is neither lost nor given twice
+      env.DB.prepare('SELECT room, from_uuid, kind, body FROM vc_signals WHERE to_uuid = ?1 ORDER BY id').bind(me.uuid),
+      env.DB.prepare('DELETE FROM vc_signals WHERE to_uuid = ?1').bind(me.uuid),
+    ]);
+    const rows = r[0].results || [];
+    const writes = touch ? [touch] : [];
+    let room = null;
+    if (rows.length) {
+      const id = rows[0].id;
+      const mine = rows.find(m => m.uuid === me.uuid);
+      if (mine && mine.seen < now - VC_SEEN_MS) {
+        writes.push(env.DB.prepare('UPDATE vc_members SET seen = ?2 WHERE uuid = ?1').bind(me.uuid, now));
+      }
+      // I am here now, whatever my seen says; the others must have polled in the last 30 s
+      const fresh = rows.filter(m => m.uuid === me.uuid || m.seen > now - VC_STALE_MS);
+      room = vcRoomFrom(fresh, me.uuid);
+      if (!room) writes.push(...vcCloseStmts(env, id));   // the owner is gone: the room is closed
+      else for (const m of rows) if (!fresh.includes(m)) writes.push(...vcDropStmts(env, id, m.uuid));
+    }
+    if (writes.length) await env.DB.batch(writes);
+    const q = (r[1].results || [])[0];
+    const signals = (r[3].results || []).filter(s => room && s.room === room.id)
+      .map(s => ({ from: s.from_uuid, kind: s.kind, body: s.body }));
+    return json({
+      me: { uuid: me.uuid, name: me.name },
+      room,
+      requests: room && room.owner.uuid === me.uuid ? (r[2].results || []).map(x => ({ uuid: x.uuid, name: x.name })) : [],
+      request: q ? { room: q.room, title: q.title, status: q.status === 'denied' ? 'denied' : 'pending' } : null,
+      signals,
+    });
+  }
+
+  if (path === '/vc/rooms') {
+    vcSweep(env, ctx, now);
+    const r = await env.DB.prepare('SELECT r.id, r.title, o.name AS owner, COUNT(m.uuid) AS count FROM vc_rooms r '
+      + 'JOIN vc_members o ON o.uuid = r.owner AND o.room = r.id JOIN vc_members m ON m.room = r.id AND m.seen > ?1 '
+      + 'WHERE r.public = 1 GROUP BY r.id ORDER BY r.created DESC LIMIT 50').bind(now - VC_STALE_MS).all();
+    return json({ rooms: (r.results || []).map(x => ({ id: x.id, title: x.title, owner: x.owner, count: x.count })) });
+  }
+
+  if (path === '/vc/create') {
+    const title = vcTitle(body.title);
+    if (!title || typeof body.public !== 'boolean') return vcErr('bad', 400);
+    vcSweep(env, ctx, now);
+    if (await vcInRoom(env, me.uuid)) return vcErr('inroom', 409);
+    const id = vcHex(8);
+    for (let i = 0; ; i++) {
+      try {
+        // all or nothing: a code someone else has makes the room insert fail and the whole batch roll back
+        await env.DB.batch([
+          env.DB.prepare('INSERT INTO vc_rooms (id, code, owner, title, public, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6)')
+            .bind(id, vcCode(), me.uuid, title, body.public ? 1 : 0, now),
+          env.DB.prepare('INSERT INTO vc_members (uuid, room, name, seen) VALUES (?1, ?2, ?3, ?4)').bind(me.uuid, id, me.name, now),
+          env.DB.prepare('DELETE FROM vc_requests WHERE uuid = ?1').bind(me.uuid),
+        ]);
+        break;
+      } catch (e) {
+        if (i >= 5) throw e;
+      }
+    }
+    return json({ room: await vcRoom(env, id, me.uuid) });
+  }
+
+  if (path === '/vc/join') {
+    const code = typeof body.code === 'string' ? body.code.trim().toUpperCase() : '';
+    if (!VC_CODE.test(code)) return vcErr('bad', 400);
+    const tries = vcTries.get(me.uuid);
+    if (tries && tries.since > now - VC_TRIES_MS && tries.n >= VC_TRIES) return vcErr('limit', 429);
+    const target = await env.DB.prepare('SELECT id FROM vc_rooms WHERE code = ?1').bind(code).first();
+    if (!target) {
+      const t = tries && tries.since > now - VC_TRIES_MS ? tries : { n: 0, since: now };
+      t.n++;
+      vcTries.set(me.uuid, t);
+      return vcErr('gone', 404);
+    }
+    const cur = await env.DB.prepare('SELECT room FROM vc_members WHERE uuid = ?1').bind(me.uuid).first();
+    if (cur && cur.room === target.id) return json({ room: await vcRoom(env, target.id, me.uuid) });
+    if (cur) return vcErr('inroom', 409);
+    if (await vcBanned(env, target.id, me.uuid)) return vcErr('banned', 403);
+    if (await vcFreshCount(env, target.id, now) >= VC_MAX) return vcErr('full', 409);
+    const r = await env.DB.batch([
+      env.DB.prepare('DELETE FROM vc_requests WHERE uuid = ?1').bind(me.uuid),
+      vcAddStmt(env, target.id, me.uuid, me.name, now),
+    ]);
+    if (!r[r.length - 1].meta.changes) return vcErr('full', 409);   // filled up at the same moment
+    const room = await vcRoom(env, target.id, me.uuid);
+    return room ? json({ room }) : vcErr('gone', 404);
+  }
+
+  if (path === '/vc/request') {
+    const id = typeof body.room === 'string' && VC_ROOM_ID.test(body.room) ? body.room : null;
+    if (!id) return vcErr('bad', 400);
+    const target = await env.DB.prepare('SELECT id FROM vc_rooms WHERE id = ?1 AND public = 1').bind(id).first();
+    if (!target) return vcErr('gone', 404);
+    const cur = await env.DB.prepare('SELECT room FROM vc_members WHERE uuid = ?1').bind(me.uuid).first();
+    if (cur && cur.room === id) return json({ room: await vcRoom(env, id, me.uuid) });
+    if (cur) return vcErr('inroom', 409);
+    if (await vcBanned(env, id, me.uuid)) return vcErr('banned', 403);
+    // declined here: not asked again until that answer runs out (no request spam at the owner)
+    const prev = await env.DB.prepare('SELECT room, status, at FROM vc_requests WHERE uuid = ?1').bind(me.uuid).first();
+    if (prev && prev.room === id && prev.status === 'denied' && prev.at > now - VC_REQ_MS) return vcErr('limit', 429);
+    // one request per user: asking again (here or elsewhere) replaces the old one
+    await env.DB.prepare("INSERT OR REPLACE INTO vc_requests (uuid, room, name, status, at) VALUES (?1, ?2, ?3, 'pending', ?4)")
+      .bind(me.uuid, id, me.name, now).run();
+    return json({ ok: true });
+  }
+
+  if (path === '/vc/cancel') {
+    await env.DB.prepare('DELETE FROM vc_requests WHERE uuid = ?1').bind(me.uuid).run();
+    return json({ ok: true });
+  }
+
+  if (path === '/vc/answer' || path === '/vc/kick') {
+    const who = clean(body.uuid);
+    if (!who || who === me.uuid || (path === '/vc/answer' && typeof body.ok !== 'boolean')) return vcErr('bad', 400);
+    const own = await env.DB.prepare('SELECT id FROM vc_rooms WHERE owner = ?1').bind(me.uuid).first();
+    if (!own) return vcErr('notowner', 403);
+    if (path === '/vc/kick') {
+      await env.DB.batch([
+        ...vcDropStmts(env, own.id, who),
+        env.DB.prepare('INSERT OR REPLACE INTO vc_bans (room, uuid, at) VALUES (?1, ?2, ?3)').bind(own.id, who, now),
+      ]);
+      return json({ ok: true });
+    }
+    const q = await env.DB.prepare('SELECT name FROM vc_requests WHERE uuid = ?1 AND room = ?2 AND at > ?3').bind(who, own.id, now - VC_REQ_MS).first();
+    if (!q) return vcErr('gone', 404);
+    if (!body.ok) {
+      // kept for a while so the one asking sees the answer (at is moved: it is dropped 10 min after the answer)
+      await env.DB.prepare("UPDATE vc_requests SET status = 'denied', at = ?3 WHERE uuid = ?1 AND room = ?2").bind(who, own.id, now).run();
+      return json({ ok: true });
+    }
+    // they went into another room meanwhile: the request is over (nobody's room is closed by an approval)
+    if (await vcInRoom(env, who)) {
+      await env.DB.prepare('DELETE FROM vc_requests WHERE uuid = ?1').bind(who).run();
+      return vcErr('gone', 404);
+    }
+    if (await vcFreshCount(env, own.id, now) >= VC_MAX) return vcErr('full', 409);
+    const r = await env.DB.batch([
+      env.DB.prepare('DELETE FROM vc_requests WHERE uuid = ?1').bind(who),
+      vcAddStmt(env, own.id, who, q.name, now),
+    ]);
+    if (!r[r.length - 1].meta.changes) return vcErr('full', 409);
+    return json({ ok: true });
+  }
+
+  if (path === '/vc/leave') {
+    await env.DB.batch(await vcLeaveStmts(env, me.uuid));
+    return json({ ok: true });
+  }
+
+  if (path === '/vc/signal') {
+    const to = clean(body.to);
+    const kind = typeof body.kind === 'string' && VC_KINDS.has(body.kind) ? body.kind : null;
+    if (!to || to === me.uuid || !kind || typeof body.body !== 'string' || body.body.length > 16000) return vcErr('bad', 400);
+    // only between two members of the same room, and only while the receiver's queue is not full
+    const r = await env.DB.prepare('INSERT INTO vc_signals (room, to_uuid, from_uuid, kind, body, at) '
+      + 'SELECT a.room, ?2, ?1, ?3, ?4, ?5 FROM vc_members a JOIN vc_members b ON b.room = a.room '
+      + 'WHERE a.uuid = ?1 AND b.uuid = ?2 AND (SELECT COUNT(*) FROM vc_signals WHERE to_uuid = ?2) < ?6')
+      .bind(me.uuid, to, kind, body.body, now, VC_SIG_QUEUE).run();
+    if (r.meta.changes) return json({ ok: true });
+    const same = await env.DB.prepare('SELECT 1 AS x FROM vc_members a JOIN vc_members b ON b.room = a.room WHERE a.uuid = ?1 AND b.uuid = ?2')
+      .bind(me.uuid, to).first();
+    return same ? vcErr('limit', 429) : vcErr('gone', 404);
+  }
+
+  return vcErr('bad', 404);
 }
 
 // ------------------------------------------------------------------ Discord voice chat HUD
@@ -1676,6 +2054,7 @@ export default {
     if (url.pathname.startsWith('/hl/')) return heightLimits(req, env, url);
     if (url.pathname.startsWith('/dvc/')) return discordVc(req, env, url);
     if (url.pathname.startsWith('/dn/')) return denicks(req, env, ctx, url);
+    if (url.pathname.startsWith('/vc/')) return voiceChat(req, env, ctx, url);
     if (req.method !== 'POST') return new Response('FzClient users', { status: 200 });
     let body;
     try {

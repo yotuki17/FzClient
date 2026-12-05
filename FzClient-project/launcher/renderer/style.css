@@ -143,6 +143,34 @@ h1 { font-size: 26px; margin: 4px 0 6px; font-weight: 600; }
 #verProg { margin-top: 10px; }
 html.mac body.other-ver .nav[data-page="opt"] { opacity: .4; }
 body.other-ver .fz-only { display: none !important; }
+
+/* FzClient VC */
+#vcBody.off { opacity: .45; pointer-events: none; }
+.vc-error { color: #ff8a8a; margin: 6px 0; min-height: 0; }
+.vc-error:empty { display: none; }
+.vc-room { display: block; padding: 14px; margin: 10px 0; }
+.vc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-bottom: 10px; }
+.vc-title { display: flex; align-items: center; gap: 8px; font-size: 16px; }
+.vc-code { display: flex; align-items: center; gap: 8px; }
+.vc-code .code { font-family: Consolas, monospace; letter-spacing: 2px; font-size: 15px; }
+.vc-actions { margin-left: auto; display: flex; gap: 8px; }
+.vc-member { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; }
+.vc-member img { width: 24px; height: 24px; border-radius: 4px; image-rendering: pixelated; box-shadow: 0 0 0 2px transparent; transition: box-shadow .1s; }
+.vc-member.talking img { box-shadow: 0 0 0 2px #3ddc84; }
+.vc-member .vc-name { flex: 1; }
+.vc-member .vc-st { font-size: 12px; opacity: .7; }
+.vc-member .vc-st.bad { color: #ff8a8a; opacity: 1; }
+.vc-member input[type=range] { width: 110px; }
+.vc-req { display: flex; align-items: center; gap: 10px; padding: 8px; margin-bottom: 8px; border-radius: 8px; background: rgba(255, 200, 60, .12); }
+.vc-req span { flex: 1; }
+.vc-listhead { display: flex; align-items: center; justify-content: space-between; margin: 16px 0 6px; }
+.vc-roomrow { display: flex; align-items: center; gap: 10px; padding: 8px 10px; }
+.vc-roomrow .vc-name { flex: 1; }
+.vc-roomrow small { opacity: .7; }
+.vc-meter { position: relative; width: 160px; height: 10px; border-radius: 5px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.vc-meter i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #6b7a80; transition: width .08s; }
+.vc-meter i.on { background: #3ddc84; }
+.vc-meter b { position: absolute; top: 0; bottom: 0; width: 2px; background: #ffd84a; }
 .of-other { display: none; }
 body.other-ver .of-other { display: block; }
 body.other-ver .of-card, body.other-ver .of-credit { display: none; }

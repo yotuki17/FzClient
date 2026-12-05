@@ -149,6 +149,7 @@ public class FzHud {
         elements.add(new dev.fzkc.fzhud.hud.TeamUpgrades(0.002f, 0.13f));   // Bed Wars: team upgrades and traps
         elements.add(new TargetHud(0.54f, 0.55f));
         if (dev.fzkc.fzhud.util.Os.WIN) elements.add(new DiscordVcHud(0.002f, 0.60f));   // Discord's Windows pipe
+        elements.add(new dev.fzkc.fzhud.hud.FzVcHud(0.002f, 0.40f));   // FzClient VC: who talks in my room
         StatPanel reach = new StatPanel("reach", "Reach Display", "最後に殴った時の距離", 0.5f, 0.62f, 40f, HudValues::reach, false);
         HudValues.reachUnit = reach.add(new dev.fzkc.fzhud.config.BoolSetting("unit", "「blocks」の文字を表示", true));
         HudValues.reachHideIdle = reach.add(new dev.fzkc.fzhud.config.BoolSetting("hideidle", "殴っていない時（--）は隠す", false));
@@ -177,6 +178,7 @@ public class FzHud {
         ClientRegistry.registerKeyBinding(dev.fzkc.fzhud.feature.Snaplook.KEY);
         ClientRegistry.registerKeyBinding(dev.fzkc.fzhud.feature.WinKeyLock.KEY);
         ClientRegistry.registerKeyBinding(dev.fzkc.fzhud.feature.LauncherLink.KEY_OVERLAY);
+        ClientRegistry.registerKeyBinding(dev.fzkc.fzhud.feature.LauncherLink.KEY_PTT);   // FzClient VC (the launcher's voice chat)
         if (dev.fzkc.fzhud.util.Os.WIN) {   // the launcher's recorder is Windows only
             ClientRegistry.registerKeyBinding(dev.fzkc.fzhud.feature.LauncherLink.KEY_RECORD);
             ClientRegistry.registerKeyBinding(dev.fzkc.fzhud.feature.LauncherLink.KEY_SAVE);
@@ -239,7 +241,7 @@ public class FzHud {
         MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.cosmetic.HaloFx());      // halos, drawn after the world
         MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.cosmetic.PetFx());       // pets floating next to the player
         MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.stats.Denick());   // real names for found nicks (nametags)
-        MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.gui.PauseButtons());     // FzClient Settings / Cosmetics in the game menu
+        MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.gui.PauseButtons());     // FzClient Settings / Cosmetics / Voice Chat in the game menu
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new PartyRelay.TestCommand());
         if (dev.fzkc.fzhud.util.Os.WIN) net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new DiscordVoice.CodeCommand());
         // player stats: tab list columns, /fzstats, Watcher / Xadia tags

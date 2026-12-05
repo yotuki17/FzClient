@@ -106,6 +106,17 @@ contextBridge.exposeInMainWorld('fz', {
     onLauncher: cb => ipcRenderer.on('update:launcher', (e, d) => cb(d)),
     onMod: cb => ipcRenderer.on('update:mod', (e, d) => cb(d)),
   },
+  vc: {
+    /** { enabled, me, room, requests, request, rooms, error, busy, mode, muted, talking, peers, other } */
+    get: () => ipcRenderer.invoke('vc:get'),
+    /** a: enable | create | join | request | cancel | answer | kick | leave | rooms | mute | peer | settings; resolves to the new state */
+    act: (a, m) => ipcRenderer.invoke('vc:act', String(a), m && typeof m === 'object' ? m : {}),
+    onState: cb => ipcRenderer.on('vc:state', (e, s) => cb(s)),
+    /** the microphone level while in a room: { level 0-100, sending } */
+    onLevel: cb => ipcRenderer.on('vc:level', (e, l) => cb(l)),
+    /** a join request / approval / room closed while the launcher is in front: { text, arg } */
+    onNotice: cb => ipcRenderer.on('vc:notice', (e, n) => cb(n)),
+  },
   versions: {
     /** { current, fzVersion, installed: [id], available: [id] | null (offline), installing } */
     list: () => ipcRenderer.invoke('versions:list'),

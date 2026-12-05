@@ -24,6 +24,15 @@ const DEFAULTS = {
   recFps: 60,
   recBadge: true,         // the small mark in the corner while recording
   recSound: true,         // a sound when a recording starts / stops and when the last seconds are saved
+  // FzClient VC (voice chat in rooms, src/core/vc.js): off until the player turns it on
+  vcEnabled: false,
+  vcMode: 'ptt',          // ptt (push-to-talk, the game's key) | voice (on when you speak); other versions: voice
+  vcMic: '',              // microphone deviceId ('' = the default one)
+  vcSpeaker: '',          // speaker deviceId ('' = the default one)
+  vcThreshold: 30,        // voice mode: how loud before it sends (0-100)
+  vcMuted: false,         // my microphone muted
+  vcVolumes: {},          // uuid -> 0-200 (%), this PC only
+  vcMutes: {},            // uuid -> true: not heard here
 };
 
 function file(name) {

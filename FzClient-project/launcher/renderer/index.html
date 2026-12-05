@@ -24,6 +24,7 @@
     <button class="nav" data-page="skins">スキン</button>
     <button class="nav" data-page="opt">最適化</button>
     <button class="nav" data-page="shots">ギャラリー</button>
+    <button class="nav" data-page="vc">VC</button>
     <button class="nav" data-page="settings">設定</button>
   </nav>
   <div class="tb-right">
@@ -85,14 +86,14 @@
     </div>
     <div class="news glass">
       <b class="news-l">お知らせ</b>
-      <div class="news-h">FzClient 1.7.1</div>
+      <div class="news-h">FzClient 1.8.0</div>
       <ul>
+        <li>NEW：FzClient VC（FzClient ユーザー同士で部屋に入って話せる、最大 8 人）</li>
+        <li>NEW：VC の部屋は部屋コードで参加、公開部屋は一覧から申請して承諾で参加</li>
+        <li>NEW：VC はタイトル画面と ESC メニューから開ける、話すのは V キーか声で自動</li>
+        <li>NEW：VC の人ごとの音量（200% まで）とミュート、ゲーム内に話している人を表示</li>
         <li>NEW：ほかのバージョンでも MOD ページで Fabric の MOD を探して入れられるように</li>
         <li>NEW：ほかのバージョン（26.3 など）も Fabric + 軽量化 MOD で遊べるように</li>
-        <li>NEW：Hypixel 機能（ボスバー・AFK のタイトル・ロビーの通知などを消す）</li>
-        <li>修正：again にロビーや待機中の人が入ることがあった問題</li>
-        <li>変更：ボスバーを消す設定を Hurt Cam から Hypixel に移動</li>
-        <li>修正：チャットのクリック位置がずれることがあった問題</li>
       </ul>
     </div>
   </section>
@@ -229,6 +230,58 @@
   </section>
 
   <!-- SETTINGS -->
+  <section class="page" id="page-vc">
+    <h1>ボイスチャット <span class="pill">β</span></h1>
+    <p class="note">FzClient を使っている人同士で、部屋に入って話せます。ゲーム中はタイトル画面や ESC メニューの「ボイスチャット」からも使えます（1.8.9）。</p>
+    <div class="set">
+      <label>ボイスチャットを使う<small>最初は OFF です。ON の間だけ部屋を作ったり入ったりできます（Microsoft アカウントが必要）</small></label>
+      <div class="ctl"><label class="chk"><input type="checkbox" id="vcOn"> 使う</label></div>
+    </div>
+    <div id="vcBody">
+      <div class="vc-error" id="vcError"></div>
+      <div class="card vc-room" id="vcRoom">
+        <div class="vc-head">
+          <div class="vc-title"><b id="vcTitle"></b><span class="pill" id="vcPub"></span></div>
+          <div class="vc-code">コード <span class="code" id="vcCode"></span><button class="btn" id="vcCopy">コピー</button></div>
+          <div class="vc-actions"><button class="btn" id="vcMute"></button><button class="btn danger" id="vcLeave">退出</button></div>
+        </div>
+        <div id="vcReqs"></div>
+        <div class="list" id="vcMembers"></div>
+      </div>
+      <div id="vcLobby">
+        <div class="set">
+          <label>部屋を作る<small>公開すると、FzClient を使っている全員の一覧に出ます。入るには部屋主の承諾が必要です</small></label>
+          <div class="ctl"><input type="text" id="vcNewTitle" maxlength="32" placeholder="部屋の名前"><label class="chk"><input type="checkbox" id="vcNewPub"> 公開する</label><button class="btn primary" id="vcCreate">作る</button></div>
+        </div>
+        <div class="set">
+          <label>コードで入る<small>部屋のコード（6 文字）を知っていれば、承諾なしで入れます</small></label>
+          <div class="ctl"><input type="text" id="vcCodeIn" maxlength="6" placeholder="ABC234"><button class="btn" id="vcJoin">入る</button></div>
+        </div>
+        <div id="vcMyReq"></div>
+        <div class="vc-listhead"><b>公開されている部屋</b><button class="btn" id="vcRefresh">一覧を更新</button></div>
+        <div class="list" id="vcRooms"></div>
+      </div>
+      <h2 class="opt-h">マイクとスピーカー</h2>
+      <div class="set">
+        <label>話し方<small id="vcModeNote">押して話す: ゲームの「操作設定」→ FzClient の「VC 押して話す」（最初は V）を押している間だけ聞こえます</small></label>
+        <div class="ctl"><select id="vcMode"><option value="ptt">押して話す（ゲームのキー）</option><option value="voice">声で自動</option></select></div>
+      </div>
+      <div class="set">
+        <label>声で自動の感度<small>バーが線を超えると相手に聞こえます。「テスト」で今のマイクの大きさを見られます</small></label>
+        <div class="ctl"><input type="range" id="vcThr" min="0" max="100"><div class="vc-meter"><i id="vcLevel"></i><b id="vcThrMark"></b></div><button class="btn" id="vcTest">テスト</button></div>
+      </div>
+      <div class="set">
+        <label>マイク</label>
+        <div class="ctl"><select id="vcMic"></select></div>
+      </div>
+      <div class="set">
+        <label>スピーカー</label>
+        <div class="ctl"><select id="vcSpk"></select></div>
+      </div>
+      <p class="note">直接つながるため、同じ部屋の人にはあなたの IP アドレスが伝わります。知らない人の部屋に入るときは気をつけてください。音量とミュートはこの PC だけの設定です。</p>
+    </div>
+  </section>
+
   <section class="page" id="page-settings">
     <h1>設定</h1>
     <div class="set">

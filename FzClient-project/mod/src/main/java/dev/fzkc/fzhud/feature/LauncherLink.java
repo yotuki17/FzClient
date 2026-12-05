@@ -34,6 +34,7 @@ import java.util.concurrent.TimeUnit;
  *  - the keys: Alt+X (overlay), record, save the last seconds (they only reach us while the game has the focus)
  *  - whether the game has the focus
  *  - while the overlay is open: the numbers (FPS, 1% low, frame times, CPU, memory, ping...) and the quick switches
+ *  - FzClient VC: the clicks in the VC screen and push to talk (the launcher does the voice and sends its state, {@link Vc})
  * and it can switch those and show a line in the chat ("saved"). One JSON object per line both ways.
  */
 public final class LauncherLink {
@@ -43,6 +44,8 @@ public final class LauncherLink {
     public static final KeyBinding KEY_OVERLAY = new KeyBinding("オーバーレイ（Alt と一緒に押す）", Keyboard.KEY_X, "FzClient");
     public static final KeyBinding KEY_RECORD = new KeyBinding("録画 開始 / 停止", 0, "FzClient");
     public static final KeyBinding KEY_SAVE = new KeyBinding("録画 直前を保存", 0, "FzClient");
+    /** FzClient VC: held = the launcher sends my voice (when VC talks by key; it decides that itself). */
+    public static final KeyBinding KEY_PTT = new KeyBinding("VC 押して話す", Keyboard.KEY_V, "FzClient");
 
     private static final String ADDRESS = dev.fzkc.fzhud.boot.LaunchGuard.launchValue("link");
     private static final LinkedBlockingQueue<String> out = new LinkedBlockingQueue<>(256);
@@ -51,6 +54,8 @@ public final class LauncherLink {
     private static volatile boolean watching;
     private static boolean pauseSetting, pauseSaved;
     private static boolean lastActive, lastFs;
+    /** The push-to-talk state the launcher was last told. */
+    private static boolean pttSent;
     private static int ticks;
     private static boolean started;
 
@@ -109,7 +114,11 @@ public final class LauncherLink {
             } finally {
                 connected = false;
                 watching = false;
-                Minecraft.getMinecraft().addScheduledTask(LauncherLink::restorePause);
+                Minecraft.getMinecraft().addScheduledTask(() -> {
+                    restorePause();
+                    Vc.clear();
+                    pttSent = false;   // a new connection starts with the key up
+                });
             }
             try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
         }
@@ -181,6 +190,9 @@ public final class LauncherLink {
             case "menu":
                 mc.displayGuiScreen(new dev.fzkc.fzhud.gui.ModsScreen(mc.currentScreen));
                 break;
+            case "vc":       // FzClient VC: the whole state (the VC screen and the HUD show it)
+                Vc.receive(o);
+                break;
             case "recent":   // the newest screenshots / clips (the title menu)
                 dev.fzkc.fzhud.util.RecentShots.fromLauncher(o);
                 break;
@@ -211,6 +223,8 @@ public final class LauncherLink {
         while (KEY_OVERLAY.isPressed()) { }
         while (KEY_RECORD.isPressed()) { }
         while (KEY_SAVE.isPressed()) { }
+        while (KEY_PTT.isPressed()) { }
+        ptt(mc);
         if (watching && ++ticks % 5 == 0) send(stats());
     }
 
@@ -222,7 +236,31 @@ public final class LauncherLink {
             lastFs = fs;
             send(state());
         }
+        // push to talk also every frame: at 20 ticks a second the first word could be cut by up to 50 ms
+        ptt(Minecraft.getMinecraft());
         if (watching) FrameStats.sampleCpu();
+    }
+
+    /**
+     * Push to talk, sent only when it changes. It only counts in the game itself: a screen opening (chat, where V is
+     * a letter) or the game losing the focus lets go of it, so the launcher never keeps sending a voice by mistake.
+     * Read straight from the keyboard / mouse, since key bindings are cleared and refilled around screens.
+     */
+    private static void ptt(Minecraft mc) {
+        if (!connected) { pttSent = false; return; }
+        int code = KEY_PTT.getKeyCode();
+        boolean down = false;
+        if (code != 0 && mc.currentScreen == null && Display.isActive()) {
+            try {
+                down = code < 0 ? org.lwjgl.input.Mouse.isButtonDown(code + 100) : Keyboard.isKeyDown(code);
+            } catch (Exception ignored) { }   // a key code out of range: never held
+        }
+        if (down == pttSent) return;
+        pttSent = down;
+        JsonObject o = msg("key");
+        o.addProperty("k", "ptt");
+        o.addProperty("down", down);
+        send(o);
     }
 
     private static final String[] IDS = {"overlay", "record", "save"};
@@ -302,6 +340,92 @@ public final class LauncherLink {
     public static void openGallery(String file) {
         JsonObject o = msg("gallery");
         if (file != null) o.addProperty("file", file);
+        send(o);
+    }
+
+    // ---------------------------------------------------------------- FzClient VC (the launcher does the rest)
+
+    private static JsonObject vc(String action) {
+        JsonObject o = msg("vc");
+        o.addProperty("a", action);
+        return o;
+    }
+
+    /** The VC screen opened: the launcher sends the state now and on every change while it stays open. */
+    public static void vcOpen() { send(vc("open")); }
+
+    public static void vcClose() { send(vc("close")); }
+
+    /** Turn VC on or off (a launcher setting, off at first). */
+    public static void vcEnable(boolean on) {
+        JsonObject o = vc("enable");
+        o.addProperty("on", on);
+        send(o);
+    }
+
+    public static void vcCreate(String title, boolean pub) {
+        JsonObject o = vc("create");
+        o.addProperty("title", title);
+        o.addProperty("public", pub);
+        send(o);
+    }
+
+    /** A room code is an invite: straight in. */
+    public static void vcJoin(String code) {
+        JsonObject o = vc("join");
+        o.addProperty("code", code);
+        send(o);
+    }
+
+    /** Ask the owner of a public room to let me in. */
+    public static void vcRequest(String room) {
+        JsonObject o = vc("request");
+        o.addProperty("room", room);
+        send(o);
+    }
+
+    /** Drop my request (the pending one, or the denied one still shown). */
+    public static void vcCancel() { send(vc("cancel")); }
+
+    /** Owner: let someone in (true) or not. */
+    public static void vcAnswer(String uuid, boolean ok) {
+        JsonObject o = vc("answer");
+        o.addProperty("uuid", uuid);
+        o.addProperty("ok", ok);
+        send(o);
+    }
+
+    public static void vcKick(String uuid) {
+        JsonObject o = vc("kick");
+        o.addProperty("uuid", uuid);
+        send(o);
+    }
+
+    public static void vcLeave() { send(vc("leave")); }
+
+    /** Fetch the public room list again. */
+    public static void vcRooms() { send(vc("rooms")); }
+
+    /** My own microphone. */
+    public static void vcMute(boolean on) {
+        JsonObject o = vc("mute");
+        o.addProperty("on", on);
+        send(o);
+    }
+
+    /** Silence one person for me only. */
+    public static void vcPeerMute(String uuid, boolean mute) {
+        JsonObject o = vc("peer");
+        o.addProperty("uuid", uuid);
+        o.addProperty("mute", mute);
+        send(o);
+    }
+
+    /** How loud I hear one person, 0-200 %, for me only. */
+    public static void vcPeerVolume(String uuid, int volume) {
+        JsonObject o = vc("peer");
+        o.addProperty("uuid", uuid);
+        o.addProperty("volume", Math.max(0, Math.min(200, volume)));
         send(o);
     }
 

@@ -37,7 +37,7 @@ public class FzMainMenu extends FzScreen {
     private static final float INTRO_LEN = 1.15f;
     private static final ResourceLocation TITLE = new ResourceLocation("fzclient", "textures/title.png"); // 512x191
 
-    private static final int CYAN = 0x5CE1E6, MAGENTA = 0xE83ECE;
+    private static final int CYAN = 0x5CE1E6, MAGENTA = 0xE83ECE, VC_GREEN = 0x5CE68A;
     private static final int PARTICLES = 70;
     private static final float[] PX = new float[PARTICLES], PY = new float[PARTICLES], PS = new float[PARTICLES],
             PV = new float[PARTICLES], PP = new float[PARTICLES];
@@ -80,9 +80,10 @@ public class FzMainMenu extends FzScreen {
             // id, icon, title, subtitle
             {"quick_fz", "menu_fz", "設定・MOD", "FzClient の機能"},
             {"quick_cos", "cosmetics", "コスメティック", "マント・オーラ"},
-            // (the account switcher is the face + name in the bottom left: the third row is the gallery)
+            {"quick_vc", "discordvc", "ボイスチャット", "部屋で話す"},
+            // (the account switcher is the face + name in the bottom left: the row after these is the gallery)
     };
-    private static final int[] QUICK_TINT = {CYAN, MAGENTA};
+    private static final int[] QUICK_TINT = {CYAN, MAGENTA, VC_GREEN};
     private static final int GALLERY_TINT = 0xFFD84A;
     private static final float QH = 18, QGAP = 3;
     private float quickX() { return vw - favX() - FAV_W; }
@@ -871,6 +872,8 @@ public class FzMainMenu extends FzScreen {
             mc.displayGuiScreen(new ModsScreen(this));
         } else if (Ui.inside(mx, my, quickX() - 2, quickY(1), FAV_W + 2, QH)) {
             mc.displayGuiScreen(new CosmeticsScreen(this));
+        } else if (Ui.inside(mx, my, quickX() - 2, quickY(2), FAV_W + 2, QH)) {
+            mc.displayGuiScreen(new VcScreen(this));
         } else if (clickGallery(mx, my)) {
             return;
         } else if (overSkin(mx, my)) {

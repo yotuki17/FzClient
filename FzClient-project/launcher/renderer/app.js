@@ -154,6 +154,8 @@ document.querySelectorAll('.nav').forEach(b => b.onclick = () => {
   if (b.dataset.page === 'mods' && $('tab-find').classList.contains('on') && !$('mrList').children.length) mrSearch(true);
   if (b.dataset.page === 'mods') { loadMods(true); fz.settings.get().then(st => { $('modAuto').checked = st.autoUpdateMods !== false; }); }
   if (b.dataset.page === 'shots') loadShots();
+  if (b.dataset.page === 'vc') openVc();
+  else stopVcTest();
   if (b.dataset.page === 'settings' && !IS_MAC) loadRecorder();
   if (b.dataset.page === 'skins') loadSkins();
   if (b.dataset.page === 'opt') { if (!IS_MAC) loadOpt(); loadOptiFine(); }
@@ -976,6 +978,226 @@ document.querySelectorAll('#mrSource button').forEach(b => b.onclick = () => {
   $('mrCredit').innerHTML = t('MOD の情報とファイルは {0} から取得しています', `<a href="${S.site}" target="_blank">${S.name}</a>`);
   mrSearch(true);
 });
+
+// ---------------------------------------------------------------- FzClient VC (voice chat in rooms)
+let vc = null;
+function vcName(uuid) {
+  const m = vc && vc.room && vc.room.members.find(x => x.uuid === uuid);
+  return m ? m.name : '';
+}
+async function vcAct(a, m) {
+  try { renderVc(await fz.vc.act(a, m)); return true; } catch (e) { toast(errText(e), true); return false; }
+}
+/** The red line: the server's / microphone's messages in the language shown. */
+function vcErrText(s) {
+  const mic = 'マイクを使えません: ';
+  return s.startsWith(mic) ? t(mic) + s.slice(mic.length) : errText(s);
+}
+const VC_STATE = { connecting: '接続中…', connected: '接続済み', failed: 'つながりません', self: 'あなた' };
+function renderVc(s) {
+  if (!s) return;
+  vc = s;
+  $('vcOn').checked = !!s.enabled;
+  $('vcBody').classList.toggle('off', !s.enabled);
+  $('vcError').textContent = s.error ? vcErrText(s.error) : '';
+  if (!s.enabled) stopVcTest();   // turned off: the microphone is closed too
+  const room = s.room;
+  $('vcRoom').style.display = room ? '' : 'none';
+  $('vcLobby').style.display = room ? 'none' : '';
+  $('vcMode').value = s.mode;
+  $('vcMode').disabled = !!s.other;
+  $('vcModeNote').textContent = s.other ? t('1.8.9 以外のバージョンでは「声で自動」になります（押して話すはゲームのキーを使うため）')
+    : t('押して話す: ゲームの「操作設定」→ FzClient の「VC 押して話す」（最初は V）を押している間だけ聞こえます');
+  if (room) {
+    $('vcTitle').textContent = room.title;
+    $('vcPub').textContent = room.public ? t('公開') : t('非公開');
+    $('vcCode').textContent = room.code;
+    $('vcCode').parentElement.style.display = room.code ? '' : 'none';   // the owner's to hand out
+    $('vcMute').textContent = s.muted ? t('マイク: OFF') : t('マイク: ON');
+    $('vcMute').classList.toggle('danger', !!s.muted);
+    const owner = s.me && room.owner.uuid === s.me.uuid;
+    // talking and connection changes come many times a second: the rows are only made again when who is in the
+    // room (or a mute) changes, so a slider being dragged or a button being pressed is not replaced under the mouse
+    const reqKey = owner ? (s.requests || []).map(q => q.uuid).join() : '';
+    const memKey = JSON.stringify([room.id, room.owner.uuid, s.me && s.me.uuid, room.members, Object.entries(s.peers || {}).map(([u, p]) => u + (p.mute ? 'm' : ''))]);
+    const reqs = $('vcReqs');
+    if (reqs.dataset.key !== reqKey) { reqs.dataset.key = reqKey; reqs.innerHTML = ''; }
+    if (owner && !reqs.children.length) for (const q of s.requests || []) {
+      const row = el('div', 'vc-req', `<span>${esc(t('{0} が参加を申請しています', q.name))}</span>`);
+      const ok = el('button', 'btn primary', esc(t('承諾')));
+      const no = el('button', 'btn', esc(t('拒否')));
+      ok.onclick = () => vcAct('answer', { uuid: q.uuid, ok: true });
+      no.onclick = () => vcAct('answer', { uuid: q.uuid, ok: false });
+      row.append(ok, no);
+      reqs.appendChild(row);
+    }
+    const list = $('vcMembers');
+    if (list.dataset.key === memKey) {
+      for (const row of list.children) {
+        const uuid = row.dataset.uuid;
+        const me = s.me && uuid === s.me.uuid;
+        const st = me ? 'self' : ((s.peers || {})[uuid] || {}).state || 'connecting';
+        row.classList.toggle('talking', (s.talking || []).includes(uuid));
+        const tag = row.querySelector('.vc-st');
+        tag.textContent = t(VC_STATE[st] || st);
+        tag.classList.toggle('bad', st === 'failed');
+      }
+    } else {
+    list.dataset.key = memKey;
+    list.innerHTML = '';
+    for (const m of room.members) {
+      const me = s.me && m.uuid === s.me.uuid;
+      const p = (s.peers || {})[m.uuid] || {};
+      const row = el('div', 'vc-member' + ((s.talking || []).includes(m.uuid) ? ' talking' : ''));
+      row.dataset.uuid = m.uuid;
+      const st = me ? 'self' : p.state || 'connecting';
+      row.innerHTML = `<img src="https://mc-heads.net/avatar/${esc(m.uuid)}/24" alt=""><span class="vc-name">${esc(m.name)}${m.uuid === room.owner.uuid ? ' 👑' : ''}</span>`
+        + `<span class="vc-st${st === 'failed' ? ' bad' : ''}">${esc(t(VC_STATE[st] || st))}</span>`;
+      if (!me) {
+        const vol = el('input');
+        vol.type = 'range'; vol.min = 0; vol.max = 200; vol.step = 10; vol.value = p.volume != null ? p.volume : 100;
+        vol.title = t('音量（この PC だけ）');
+        vol.onchange = () => vcAct('peer', { uuid: m.uuid, volume: Number(vol.value) });
+        const mute = el('button', 'btn' + (p.mute ? ' danger' : ''), esc(p.mute ? t('ミュート中') : t('ミュート')));
+        mute.onclick = () => vcAct('peer', { uuid: m.uuid, mute: !((vc.peers || {})[m.uuid] || {}).mute });
+        row.append(vol, mute);
+        if (owner) {
+          const kick = el('button', 'btn', esc(t('退出させる')));
+          kick.onclick = () => vcAct('kick', { uuid: m.uuid });
+          row.appendChild(kick);
+        }
+      }
+      list.appendChild(row);
+    }
+    }
+  } else {
+    $('vcMembers').dataset.key = '';
+    $('vcReqs').dataset.key = '';
+    const mine = $('vcMyReq');
+    mine.innerHTML = '';
+    if (s.request) {
+      const pending = s.request.status === 'pending';
+      const row = el('div', 'vc-req', `<span>${esc(pending ? t('「{0}」に参加を申請中…（部屋主の承諾を待っています）', s.request.title || '') : t('「{0}」への参加は断られました', s.request.title || ''))}</span>`);
+      const b = el('button', 'btn', esc(pending ? t('取り消す') : t('閉じる')));
+      b.onclick = () => vcAct('cancel');
+      row.appendChild(b);
+      mine.appendChild(row);
+    }
+    const rooms = $('vcRooms');
+    rooms.innerHTML = '';
+    if (!s.rooms) rooms.appendChild(el('div', 'empty', esc(s.enabled ? t('「更新」で一覧を読み込みます') : t('ボイスチャットを ON にすると見られます'))));
+    else if (!s.rooms.length) rooms.appendChild(el('div', 'empty', esc(t('公開されている部屋はまだありません'))));
+    else for (const r of s.rooms) {
+      const row = el('div', 'card vc-roomrow', `<span class="vc-name"><b>${esc(r.title)}</b> <small>${esc(r.owner)}</small></span><small>${r.count} / 8</small>`);
+      const asked = s.request && s.request.room === r.id && s.request.status === 'pending';
+      const b = el('button', 'btn primary', esc(asked ? t('申請中') : t('参加申請')));
+      b.disabled = asked || r.count >= 8 || !!s.busy;
+      b.onclick = () => vcAct('request', { room: r.id });
+      row.appendChild(b);
+      rooms.appendChild(row);
+    }
+  }
+  for (const id of ['vcCreate', 'vcJoin', 'vcRefresh', 'vcLeave']) $(id).disabled = !!s.busy;
+}
+async function openVc() {
+  renderVc(await fz.vc.get());
+  if (vc.enabled && !vc.room) vcAct('rooms');
+  vcDevices();
+  fz.settings.get().then(st => { $('vcThr').value = st.vcThreshold != null ? st.vcThreshold : 30; vcThrMark(); });
+}
+fz.vc.onNotice(n => toast(t(n.text) + (n.arg || '')));
+fz.vc.onState(s => { if (document.body.dataset.page === 'vc' || !vc || !!vc.room !== !!s.room) renderVc(s); else vc = s; });
+$('vcOn').onchange = async () => {
+  if (!(await vcAct('enable', { on: $('vcOn').checked, list: true }))) $('vcOn').checked = !$('vcOn').checked;
+  else if ($('vcOn').checked) vcDevices();
+};
+$('vcCreate').onclick = () => vcAct('create', { title: $('vcNewTitle').value, public: $('vcNewPub').checked });
+$('vcJoin').onclick = () => vcAct('join', { code: $('vcCodeIn').value });
+$('vcCodeIn').oninput = () => { $('vcCodeIn').value = $('vcCodeIn').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+$('vcCodeIn').onkeydown = e => { if (e.key === 'Enter') $('vcJoin').click(); };
+$('vcRefresh').onclick = () => vcAct('rooms');
+$('vcLeave').onclick = () => vcAct('leave');
+$('vcMute').onclick = () => vcAct('mute', { on: !(vc && vc.muted) });
+$('vcCopy').onclick = () => { navigator.clipboard.writeText($('vcCode').textContent).then(() => toast(t('コードをコピーしました'))); };
+$('vcMode').onchange = () => vcAct('settings', { mode: $('vcMode').value });
+$('vcMic').onchange = () => { vcAct('settings', { mic: $('vcMic').value }); if (vcTest) { stopVcTest(); startVcTest(); } };
+$('vcSpk').onchange = () => vcAct('settings', { speaker: $('vcSpk').value });
+$('vcThr').oninput = vcThrMark;
+$('vcThr').onchange = () => vcAct('settings', { threshold: Number($('vcThr').value) });
+function vcThrMark() { $('vcThrMark').style.left = $('vcThr').value + '%'; }
+function vcMeter(level, sending) {
+  $('vcLevel').style.width = Math.max(0, Math.min(100, level)) + '%';
+  $('vcLevel').classList.toggle('on', !!sending);
+}
+fz.vc.onLevel(l => { if (!vcTest) vcMeter(l.level, l.sending); });
+
+/** The microphones and speakers (their names need the microphone allowed once: asked when VC is on). */
+async function vcDevices() {
+  if (!vc || !vc.enabled || !navigator.mediaDevices) return;
+  let list = await navigator.mediaDevices.enumerateDevices();
+  if (list.some(d => d.kind === 'audioinput' && !d.label)) {
+    try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach(tr => tr.stop()); } catch { /* no microphone */ }
+    list = await navigator.mediaDevices.enumerateDevices();
+  }
+  const st = await fz.settings.get();
+  const fill = (sel, kind, cur) => {
+    sel.innerHTML = '';
+    sel.appendChild(el('option', null, esc(t('既定のデバイス'))));
+    sel.lastChild.value = '';
+    for (const d of list.filter(x => x.kind === kind && x.deviceId !== 'default' && x.deviceId !== 'communications')) {
+      const o = el('option', null, esc(d.label || d.deviceId.slice(0, 8)));
+      o.value = d.deviceId;
+      sel.appendChild(o);
+    }
+    sel.value = [...sel.options].some(o => o.value === cur) ? cur : '';
+  };
+  fill($('vcMic'), 'audioinput', st.vcMic || '');
+  fill($('vcSpk'), 'audiooutput', st.vcSpeaker || '');
+}
+
+// the level test outside a room (in a room the voice window reports the level)
+let vcTest = null, vcTestGen = 0;
+async function startVcTest() {
+  if (vcTest) return;
+  // a start that is stopped (or started again) while the microphone is still opening closes what it opened
+  const gen = ++vcTestGen;
+  vcTest = { pending: true };
+  $('vcTest').textContent = t('テストを止める');
+  try {
+    const mic = $('vcMic').value;
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: mic ? { exact: mic } : undefined, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    if (gen !== vcTestGen) { stream.getTracks().forEach(tr => tr.stop()); return; }
+    const ctx = new AudioContext();
+    const an = ctx.createAnalyser();
+    an.fftSize = 512;
+    ctx.createMediaStreamSource(stream).connect(an);
+    const buf = new Float32Array(an.fftSize);
+    const timer = setInterval(() => {
+      an.getFloatTimeDomainData(buf);
+      let sum = 0;
+      for (const v of buf) sum += v * v;
+      const level = Math.max(0, Math.min(100, Math.round(Math.sqrt(Math.sqrt(sum / buf.length)) * 160)));
+      vcMeter(level, level >= Number($('vcThr').value));
+    }, 60);
+    vcTest = { stream, ctx, timer };
+  } catch (e) {
+    if (gen === vcTestGen) { vcTest = null; $('vcTest').textContent = t('テスト'); }
+    toast(t('マイクを使えません: ') + (e.message || e.name), true);
+  }
+}
+function stopVcTest() {
+  vcTestGen++;
+  if (!vcTest) return;
+  if (!vcTest.pending) {
+    clearInterval(vcTest.timer);
+    vcTest.stream.getTracks().forEach(tr => tr.stop());
+    vcTest.ctx.close();
+  }
+  vcTest = null;
+  $('vcTest').textContent = t('テスト');
+  vcMeter(0, false);
+}
+$('vcTest').onclick = () => (vcTest ? stopVcTest() : startVcTest());
 
 // ---------------------------------------------------------------- screenshots and clips
 let shotList = [], shotIdx = -1, galKind = 'all';
