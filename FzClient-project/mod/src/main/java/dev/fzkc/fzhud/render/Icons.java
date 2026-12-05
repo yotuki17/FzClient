@@ -20,7 +20,7 @@ public final class Icons {
 
     private static final ResourceLocation ATLAS = new ResourceLocation("fzclient", "textures/icons.png");
     private static final int CELL = 48, COLS = 16, W = 768, H = 288;
-    private static final String[] KEYS = {
+    private static final String[] KEYS = {   // (mic / mic_off are the last two cells, 86 and 87)
             "cat_all",
             "cat_hud",
             "cat_pvp",
@@ -106,7 +106,9 @@ public final class Icons {
             "launcherkeys",
             "language",
             "menusound",
-            "clientsettings"
+            "clientsettings",
+            "mic",
+            "mic_off"
     };
     private static final Map<String, Integer> INDEX = new HashMap<String, Integer>();
 

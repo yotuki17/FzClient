@@ -58,6 +58,8 @@ public final class Vc {
 
     public static final class State {
         public boolean enabled, muted, busy;
+        /** "toggle" mode: the microphone is switched on. */
+        public boolean talkOn;
         public String mode = "ptt";
         public Person me;
         public Room room;
@@ -102,6 +104,7 @@ public final class Vc {
             s.enabled = bool(o, "enabled");
             s.muted = bool(o, "muted");
             s.busy = bool(o, "busy");
+            s.talkOn = bool(o, "talkOn");
             s.mode = str(o, "mode", "ptt");
             s.error = str(o, "error", "");
             s.me = person(obj(o, "me"));

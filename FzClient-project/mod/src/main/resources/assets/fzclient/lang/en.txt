@@ -1418,3 +1418,9 @@ VC がオフです	Voice chat is off
 先にアカウントを追加してください	Add an account first
 先に今の部屋から出てください	Leave your room first
 この部屋からは退出させられたので戻れません	You were removed from this room and cannot come back
+切り替え ({0})	Toggle ({0})
+VC: マイク オン	VC: microphone on
+VC: マイク オフ	VC: microphone off
+マイクはミュート中	Microphone muted
+ランチャーを更新してください	Please update the launcher
+ランチャーの「再起動して更新」を押すか、ランチャーを開き直すと使えるようになります	Press Restart to update in the launcher, or close and reopen the launcher

@@ -100,7 +100,8 @@ public final class Encounters {
             "^(?:players: *\\d+ */ *\\d+|starting in\\b.*|waiting\\b.*)$");
 
     /** True in a game's waiting lobby: its sidebar shows "Players: 3/8", "Starting in 10s" or "Waiting...". */
-    private static boolean waiting(Minecraft mc) {
+    public static boolean waiting(Minecraft mc) {
+        if (mc.theWorld == null) return false;
         net.minecraft.scoreboard.Scoreboard sb = mc.theWorld.getScoreboard();
         net.minecraft.scoreboard.ScoreObjective obj = sb.getObjectiveInDisplaySlot(1);
         if (obj == null) return false;

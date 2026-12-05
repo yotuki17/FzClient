@@ -32,6 +32,8 @@ public class VcScreen extends FzScreen {
     private final GuiTextField titleField, codeField;
     private boolean pub;
     private boolean opened, askedRooms;
+    /** When the launcher was asked (a launcher from before VC never answers). */
+    private long openedAt;
     private float scroll, contentH;
     private long copiedAt;
 
@@ -66,6 +68,7 @@ public class VcScreen extends FzScreen {
         Keyboard.enableRepeatEvents(true);
         if (!opened) {   // initGui comes again on every resize: tell the launcher once
             opened = true;
+            openedAt = System.currentTimeMillis();
             LauncherLink.vcOpen();
         }
     }
@@ -137,6 +140,10 @@ public class VcScreen extends FzScreen {
         if (!LauncherLink.connected()) {
             notice("ボイスチャットには FzClient ランチャーが必要です",
                     "FzClient ランチャーからゲームを起動すると、ここで部屋を作ったり参加したりできます", o);
+        } else if (s == null && System.currentTimeMillis() - openedAt > 4000L) {
+            // the mod updates itself, the launcher only when restarted: an old one does not know VC yet
+            notice("ランチャーを更新してください",
+                    "ランチャーの「再起動して更新」を押すか、ランチャーを開き直すと使えるようになります", o);
         } else if (s == null) {
             notice("ランチャーとやり取りしています…", "", o);
         } else if (!s.enabled) {
@@ -274,7 +281,7 @@ public class VcScreen extends FzScreen {
         float x = x0(), y = top();
         R.textScaled(Ui.trim(room.title, LW / 1.3f), x, y, 1.3f, R.alpha(Ui.text, o));
         y += 14;
-        R.text(Ui.trim(Lang.t(room.pub ? "公開" : "非公開") + " · " + Lang.t("オーナー") + ": " + room.owner.name, LW), x, y, R.alpha(Ui.MUTED, o));
+        R.text(Ui.trim(Lang.t(room.pub ? "公開" : "非公開") + " · HOST: " + room.owner.name, LW), x, y, R.alpha(Ui.MUTED, o));
         y += 16;
 
         // the code: anyone who has it comes straight in, so it is what you share
@@ -295,15 +302,17 @@ public class VcScreen extends FzScreen {
         y += 18;
 
         // how I talk, and my microphone
+        String key = keyName(LauncherLink.KEY_PTT.getKeyCode());
         String mode = "voice".equals(s.mode) ? Lang.t("声で自動")
-                : Lang.f("押して話す ({0})", keyName(LauncherLink.KEY_PTT.getKeyCode()));
+                : "toggle".equals(s.mode) ? Lang.f("切り替え ({0})", key) + " · " + (s.talkOn ? "ON" : "OFF")
+                : Lang.f("押して話す ({0})", key);
         R.text(Ui.trim(Lang.t("話し方") + ": " + mode, LW), x, y, R.alpha(Ui.text, o));
         y += 14;
-        float t = anim("mute").update(s.muted ? 1 : 0);
-        Ui.toggle(x, y, t, o);
-        R.text(Lang.t("マイクをミュート"), x + 30, y + 2, R.alpha(s.muted ? 0xFFFF8A5A : Ui.text, o));
+        // my microphone: a mic button, red with a slash while muted (as in Discord)
         final boolean muted = s.muted;
-        hits.add(new Hit(x, y - 2, LW, 16, false, () -> LauncherLink.vcMute(!muted)));
+        micButton("mute", x, y - 1, 18, muted, mx, my, o, false, () -> LauncherLink.vcMute(!muted));
+        R.text(Lang.t(muted ? "マイクはミュート中" : "マイクをミュート"), x + 24, y + 4, R.alpha(muted ? FzVcHudRed() : Ui.text, o));
+        hits.add(new Hit(x + 18, y - 2, LW - 18, 18, false, () -> LauncherLink.vcMute(!muted)));
         y += 22;
         button("leave", x, y, LW, 18, owner ? "部屋を閉じる" : "部屋を出る", false, mx, my, o, false, LauncherLink::vcLeave);
         y += 22;
@@ -362,17 +371,15 @@ public class VcScreen extends FzScreen {
             button("vd" + p.uuid, cx, y + 1.5f, 14, 14, "-", false, mx, my, o, true,
                     () -> LauncherLink.vcPeerVolume(p.uuid, Math.max(0, peer.volume - 10)));
             cx -= 4;
-            String ml = peer.mute ? "ミュート解除" : "ミュート";
-            float mw = R.width(Lang.t(ml)) + 12;
-            cx -= mw;
-            button("pm" + p.uuid, cx, y + 1.5f, mw, 14, ml, peer.mute, mx, my, o, true, () -> LauncherLink.vcPeerMute(p.uuid, !peer.mute));
+            cx -= 14;
+            micButton("pm" + p.uuid, cx, y + 1.5f, 14, peer.mute, mx, my, o, true, () -> LauncherLink.vcPeerMute(p.uuid, !peer.mute));
             cx -= 6;
         }
 
         String tag;
         int tagColor = Ui.MUTED;
         if (self) {
-            tag = Lang.t(s.muted ? "あなた · ミュート中" : "あなた");
+            tag = Lang.t("あなた");
         } else if ("connected".equals(peer.state)) {
             tag = "";
         } else if ("failed".equals(peer.state)) {
@@ -382,12 +389,31 @@ public class VcScreen extends FzScreen {
             tag = Lang.t("接続中…");
             tagColor = 0xFFFFC857;
         }
-        if (p.uuid.equals(s.room.owner.uuid)) tag = Lang.t("オーナー") + (tag.isEmpty() ? "" : " · " + tag);
+        if (p.uuid.equals(s.room.owner.uuid)) tag = "HOST" + (tag.isEmpty() ? "" : " · " + tag);
         float nameX = x + 15, space = cx - nameX;
         float tagW = tag.isEmpty() ? 0 : Math.min(R.width(tag), space * 0.5f);
         String name = Ui.trim(p.name, space - tagW - 6);
         R.text(name, nameX, y + 5, R.alpha(talking ? 0xFFFFFFFF : Ui.text, o));
-        if (!tag.isEmpty()) R.text(Ui.trim(tag, tagW + 1), nameX + R.width(name) + 6, y + 5, R.alpha(tagColor, o));
+        float after = nameX + R.width(name) + 4;
+        // muted (me, or someone I silenced): the red mic with a slash right after the name
+        if (self ? s.muted : peer.mute) {
+            dev.fzkc.fzhud.render.Icons.draw("mic_off", after, y + 3, 10, R.alpha(FzVcHudRed(), o));
+            after += 12;
+        }
+        if (!tag.isEmpty()) R.text(Ui.trim(tag, tagW + 1), after + 2, y + 5, R.alpha(tagColor, o));
+    }
+
+    private static int FzVcHudRed() { return dev.fzkc.fzhud.hud.FzVcHud.MUTE_RED; }
+
+    /** A square button with a microphone: red with a slash when muted. */
+    private void micButton(String key, float x, float y, float size, boolean muted, int mx, int my, float o, boolean inList, Runnable run) {
+        boolean over = Ui.within(mx, my, x, y, size, size) && (!inList || my >= listTop && my < listBot);
+        float hv = anim(key).update(over ? 1 : 0);
+        Ui.button(x, y, size, size, "", hv, o);
+        float pad = size * 0.18f;
+        dev.fzkc.fzhud.render.Icons.draw(muted ? "mic_off" : "mic", x + pad, y + pad, size - pad * 2,
+                R.alpha(muted ? FzVcHudRed() : Ui.text, o));
+        hits.add(new Hit(x, y, size, size, inList, run));
     }
 
     private static String keyName(int code) {

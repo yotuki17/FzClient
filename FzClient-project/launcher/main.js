@@ -955,6 +955,7 @@ ipcMain.handle('skins:cape', async (e, id) => skins.cape((await msaAccount()).ac
 const vc = new VcClient({ account: vcAccount, log });
 let voiceWin = null, voiceReady = false, voiceQueue = [];
 let vcTalking = [], vcPeerStates = {}, vcPtt = false, vcGameOpen = false, vcGameHadRoom = false;
+let vcTalkOn = false;   // "toggle": the microphone switched on with the game key (off again with the next press)
 
 async function vcAccount() {
   const s = settings.get();
@@ -964,16 +965,24 @@ async function vcAccount() {
   return msaAccount();
 }
 
-/** Push-to-talk needs the game's key (FzClient, 1.8.9): other versions send when you speak. */
+/** Push-to-talk and toggle need the game's key (FzClient, 1.8.9): other versions send when you speak. */
 function vcMode() {
-  return settings.get().vcMode === 'ptt' && !otherVersion() ? 'ptt' : 'voice';
+  const m = settings.get().vcMode;
+  return (m === 'ptt' || m === 'toggle') && !otherVersion() ? m : 'voice';
+}
+
+/** Whether the key says "send" now: held (push to talk) or switched on (toggle). */
+function vcKeySends() {
+  const m = vcMode();
+  return m === 'toggle' ? vcTalkOn : m === 'ptt' ? vcPtt : false;
 }
 
 function vcConfig() {
   const s = settings.get();
   return {
-    mode: vcMode(), mic: String(s.vcMic || ''), speaker: String(s.vcSpeaker || ''),
-    threshold: Math.max(0, Math.min(100, Number(s.vcThreshold) || 0)), muted: !!s.vcMuted, ptt: vcPtt,
+    // the voice window knows two ways: by the key (push to talk and toggle alike) or by the voice
+    mode: vcMode() === 'voice' ? 'voice' : 'ptt', mic: String(s.vcMic || ''), speaker: String(s.vcSpeaker || ''),
+    threshold: Math.max(0, Math.min(100, Number(s.vcThreshold) || 0)), muted: !!s.vcMuted, ptt: vcKeySends(),
     volumes: s.vcVolumes || {}, mutes: s.vcMutes || {},
   };
 }
@@ -988,7 +997,7 @@ function vcState() {
       mute: !!(s.vcMutes || {})[m.uuid], volume: (s.vcVolumes || {})[m.uuid] != null ? s.vcVolumes[m.uuid] : 100,
     };
   }
-  return { ...vc.state(), mode: vcMode(), muted: !!s.vcMuted, talking: vcTalking, peers, other: !!otherVersion() };
+  return { ...vc.state(), mode: vcMode(), talkOn: vcTalkOn, muted: !!s.vcMuted, talking: vcTalking, peers, other: !!otherVersion() };
 }
 
 function pushVc() {
@@ -1061,6 +1070,7 @@ vc.on('state', pushVc);
 vc.on('room', room => {
   vcTalking = [];
   vcPeerStates = {};
+  vcTalkOn = false;
   if (room) { voiceWindow(); vcPeers(room); } else closeVoice();
   pushVc();
 });
@@ -1131,7 +1141,7 @@ function vcAction(a, m) {
     }
     case 'settings': {
       const patch = {};
-      if (m.mode === 'ptt' || m.mode === 'voice') patch.vcMode = m.mode;
+      if (m.mode === 'ptt' || m.mode === 'voice' || m.mode === 'toggle') { patch.vcMode = m.mode; vcTalkOn = false; }
       if (typeof m.mic === 'string') patch.vcMic = m.mic.slice(0, 200);
       if (typeof m.speaker === 'string') patch.vcSpeaker = m.speaker.slice(0, 200);
       if (m.threshold != null) patch.vcThreshold = Math.max(0, Math.min(100, Math.round(Number(m.threshold) || 0)));
@@ -1162,7 +1172,13 @@ function gameVc(m) {
 function vcPttKey(down) {
   if (vcPtt === !!down) return;
   vcPtt = !!down;
-  voiceSend('vc:ptt', vcPtt);
+  // toggle: each press switches (letting go, or a screen opening in the game, changes nothing); only in a room
+  if (vcPtt && vcMode() === 'toggle' && vc.room) {
+    vcTalkOn = !vcTalkOn;
+    if (play && play.link.connected) play.link.send({ t: 'chat', text: vcTalkOn ? 'VC: マイク オン' : 'VC: マイク オフ', arg: '' });
+    pushVc();
+  }
+  voiceSend('vc:ptt', vcKeySends());
 }
 
 // ---------------------------------------------------------------- Discord link (same as /fzlink in the game)

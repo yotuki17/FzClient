@@ -67,6 +67,9 @@ public class FzVcHud extends HudElement {
     @Override public float width() { return lastW; }
     @Override public float height() { return lastH; }
 
+    /** Discord's red for "muted". */
+    public static final int MUTE_RED = 0xFFED4245;
+
     @Override
     public void draw(float alpha, boolean preview) {
         List<Row> list = rows(preview);
@@ -75,17 +78,21 @@ public class FzVcHud extends HudElement {
         final int pill = ((int) (Math.max(0f, Math.min(1f, (float) pillAlpha.get())) * 255f) << 24) | 0x101A1E;
         float rowH = 12f, gap = 2f, y = 0f, w = 20f;
         for (Row r : list) {
-            String name = r.muted ? r.name + " ×" : r.name;
-            float pw = 14f + R.width(name) + 5f;
+            String name = r.name;
+            // muted: a red microphone with a slash after the name (as in Discord)
+            float pw = 14f + R.width(name) + (r.muted ? 12f : 0f) + 5f;
             R.rounded(0f, y, pw, rowH, rowH / 2f, R.alpha(pill, alpha));
             // the dot: green while they talk, a dim grey otherwise
             R.rounded(4f, y + 3.5f, 5f, 5f, 2.5f, R.alpha(r.talking ? 0xFF3BD16F : 0x60FFFFFF, alpha));
             R.text(name, 13f, y + 2.5f, R.alpha(r.talking ? 0xFFFFFFFF : 0x99FFFFFF, alpha));
+            if (r.muted) dev.fzkc.fzhud.render.Icons.draw("mic_off", 13f + R.width(name) + 2f, y + 1.5f, 9f, R.alpha(MUTE_RED, alpha));
             w = Math.max(w, pw);
             y += rowH + gap;
         }
         if (showHeader.get() && !title.isEmpty()) {
             String head = "VC: " + title;
+            // toggle: whether my microphone is switched on
+            if (s != null && "toggle".equals(s.mode)) head += s.talkOn ? "  [ON]" : "  [OFF]";
             float pw = R.width(head) + 10f;
             R.rounded(0f, y, pw, rowH, rowH / 2f, R.alpha(pill, alpha));
             R.text(head, 5f, y + 2.5f, R.alpha(0xFF7FD8DC, alpha));

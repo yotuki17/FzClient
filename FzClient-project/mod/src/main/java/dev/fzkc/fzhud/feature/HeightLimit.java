@@ -59,12 +59,16 @@ public class HeightLimit {
     private static long pokedAt;
     private static boolean loaded;
 
+    /** In a game's waiting lobby (checked twice a second): no limit shown or learned there. */
+    private static volatile boolean waiting;
+    private int tick;
+
     /** Y of the last block you tried to place, and when. */
     private int lastPlaceY;
     private long lastPlaceAt;
 
     private static String key() {
-        if (Stats.lobby || Stats.map == null) return null;
+        if (Stats.lobby || Stats.map == null || waiting) return null;
         return (Stats.current != null ? Stats.current.name() : "?") + ":" + Stats.map;
     }
 
@@ -88,6 +92,9 @@ public class HeightLimit {
     public void onTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END || !Modules.heightLimit.enabled) return;
         Minecraft mc = Minecraft.getMinecraft();
+        if (++tick % 10 == 0) {
+            try { waiting = dev.fzkc.fzhud.stats.Encounters.waiting(mc); } catch (Throwable e) { waiting = false; }
+        }
         if (mc.thePlayer == null || mc.currentScreen != null || !mc.gameSettings.keyBindUseItem.isKeyDown()) return;
         MovingObjectPosition hit = mc.objectMouseOver;
         if (hit == null || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK || hit.getBlockPos() == null) return;

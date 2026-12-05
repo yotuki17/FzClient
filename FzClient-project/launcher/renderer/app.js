@@ -993,6 +993,8 @@ function vcErrText(s) {
   const mic = 'マイクを使えません: ';
   return s.startsWith(mic) ? t(mic) + s.slice(mic.length) : errText(s);
 }
+/** The microphone icon (index.html symbols, Lucide). */
+function vcMicIcon(off) { return `<svg class="vc-ic"><use href="#${off ? 'icMicOff' : 'icMic'}"/></svg>`; }
 const VC_STATE = { connecting: '接続中…', connected: '接続済み', failed: 'つながりません', self: 'あなた' };
 function renderVc(s) {
   if (!s) return;
@@ -1007,19 +1009,22 @@ function renderVc(s) {
   $('vcMode').value = s.mode;
   $('vcMode').disabled = !!s.other;
   $('vcModeNote').textContent = s.other ? t('1.8.9 以外のバージョンでは「声で自動」になります（押して話すはゲームのキーを使うため）')
+    : s.mode === 'toggle' ? t('切り替え: ゲームの「VC 押して話す」のキー（最初は V）を押すとマイクがオン、もう一度押すとオフになります')
     : t('押して話す: ゲームの「操作設定」→ FzClient の「VC 押して話す」（最初は V）を押している間だけ聞こえます');
   if (room) {
     $('vcTitle').textContent = room.title;
     $('vcPub').textContent = room.public ? t('公開') : t('非公開');
     $('vcCode').textContent = room.code;
     $('vcCode').parentElement.style.display = room.code ? '' : 'none';   // the owner's to hand out
-    $('vcMute').textContent = s.muted ? t('マイク: OFF') : t('マイク: ON');
-    $('vcMute').classList.toggle('danger', !!s.muted);
+    // like Discord: a microphone, red with a slash while muted
+    $('vcMute').innerHTML = vcMicIcon(s.muted) + esc(s.muted ? t('ミュート中') : t('マイク'));
+    $('vcMute').title = s.muted ? t('ミュートを解除') : t('マイクをミュート');
+    $('vcMute').classList.toggle('vc-muted', !!s.muted);
     const owner = s.me && room.owner.uuid === s.me.uuid;
     // talking and connection changes come many times a second: the rows are only made again when who is in the
     // room (or a mute) changes, so a slider being dragged or a button being pressed is not replaced under the mouse
     const reqKey = owner ? (s.requests || []).map(q => q.uuid).join() : '';
-    const memKey = JSON.stringify([room.id, room.owner.uuid, s.me && s.me.uuid, room.members, Object.entries(s.peers || {}).map(([u, p]) => u + (p.mute ? 'm' : ''))]);
+    const memKey = JSON.stringify([room.id, room.owner.uuid, s.me && s.me.uuid, !!s.muted, room.members, Object.entries(s.peers || {}).map(([u, p]) => u + (p.mute ? 'm' : ''))]);
     const reqs = $('vcReqs');
     if (reqs.dataset.key !== reqKey) { reqs.dataset.key = reqKey; reqs.innerHTML = ''; }
     if (owner && !reqs.children.length) for (const q of s.requests || []) {
@@ -1051,14 +1056,16 @@ function renderVc(s) {
       const row = el('div', 'vc-member' + ((s.talking || []).includes(m.uuid) ? ' talking' : ''));
       row.dataset.uuid = m.uuid;
       const st = me ? 'self' : p.state || 'connecting';
-      row.innerHTML = `<img src="https://mc-heads.net/avatar/${esc(m.uuid)}/24" alt=""><span class="vc-name">${esc(m.name)}${m.uuid === room.owner.uuid ? ' 👑' : ''}</span>`
+      const silenced = me ? s.muted : p.mute;   // shown after the name, as in Discord
+      row.innerHTML = `<img src="https://mc-heads.net/avatar/${esc(m.uuid)}/24" alt=""><span class="vc-name">${esc(m.name)}${m.uuid === room.owner.uuid ? ' <span class="vc-host">HOST</span>' : ''}${silenced ? ' <span class="vc-off">' + vcMicIcon(true) + '</span>' : ''}</span>`
         + `<span class="vc-st${st === 'failed' ? ' bad' : ''}">${esc(t(VC_STATE[st] || st))}</span>`;
       if (!me) {
         const vol = el('input');
         vol.type = 'range'; vol.min = 0; vol.max = 200; vol.step = 10; vol.value = p.volume != null ? p.volume : 100;
         vol.title = t('音量（この PC だけ）');
         vol.onchange = () => vcAct('peer', { uuid: m.uuid, volume: Number(vol.value) });
-        const mute = el('button', 'btn' + (p.mute ? ' danger' : ''), esc(p.mute ? t('ミュート中') : t('ミュート')));
+        const mute = el('button', 'btn vc-mic' + (p.mute ? ' vc-muted' : ''), vcMicIcon(p.mute));
+        mute.title = p.mute ? t('ミュートを解除（この PC だけ）') : t('ミュート（この PC だけ）');
         mute.onclick = () => vcAct('peer', { uuid: m.uuid, mute: !((vc.peers || {})[m.uuid] || {}).mute });
         row.append(vol, mute);
         if (owner) {
