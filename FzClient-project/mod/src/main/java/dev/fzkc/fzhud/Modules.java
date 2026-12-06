@@ -234,7 +234,8 @@ public final class Modules {
             "星降る夜", "黒バラ", "ホタルの森", "雪夜", "流れ星", "スカイランタン", "雷雨", "鯉の池", "ゴースト"));
     public static final ChoiceSetting cosAura = cosmetics.add(new ChoiceSetting("aura", "オーラ", 0, "なし", "ハート", "炎", "魔法", "音符", "雪", "虹", "星", "花びら", "泡", "ソウル",
             "エンダー", "ホタル", "落ち葉", "電撃", "ギャラクシー", "ラブ", "シャドウ", "エメラルド",
-            "きらめき", "吹雪", "桜吹雪", "溶岩"));
+            "きらめき", "吹雪", "桜吹雪", "溶岩",
+            "エンチャント", "魔法陣", "クリティカル", "経験値", "トーテム", "雨雲", "煙"));
     public static final ChoiceSetting cosHalo = cosmetics.add(new ChoiceSetting("halo", "ヘイロー", 0, "なし", "ゴールド", "虹", "ダーク", "アイス", "サクラ", "星空", "ファイア"));
     public static final ChoiceSetting cosPet = cosmetics.add(new ChoiceSetting("pet", "ペット", 0, "なし", "子犬", "子猫", "ヒヨコ", "子ブタ", "子ヒツジ", "スライム", "ブレイズ", "ガスト", "スノーゴーレム", "クリーパー",
             "ウーパールーパー", "金のウーパー", "青のウーパー", "オウム", "青いオウム",

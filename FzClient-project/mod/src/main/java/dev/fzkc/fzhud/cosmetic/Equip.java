@@ -12,7 +12,8 @@ public final class Equip {
             "starry", "rose", "fireflies", "snow", "meteor", "lantern", "storm", "koi", "ghost"};
     public static final String[] AURAS = {"", "hearts", "flame", "magic", "notes", "snow", "rainbow", "stars", "petals", "bubbles", "souls",
             "ender", "fireflies", "leaves", "electric", "galaxy", "love", "shadow", "emerald",
-            "twinkle", "blizzard", "sakura", "lava"};
+            "twinkle", "blizzard", "sakura", "lava",
+            "enchant", "runes", "crit", "xp", "totem", "raincloud", "smoke"};
     public static final String[] HALOS = {"", "gold", "rainbow", "dark", "ice", "pink", "starry", "fire"};
     public static final String[] PETS = {"", "dog", "cat", "chick", "pig", "sheep", "slime", "blaze", "ghast", "snowman", "creeper",
             "axolotl", "axolotl_gold", "axolotl_blue", "parrot", "parrot_blue",

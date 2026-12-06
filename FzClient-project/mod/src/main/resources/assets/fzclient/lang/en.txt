@@ -1452,3 +1452,10 @@ VC: マイク オフ	VC: microphone off
 雷雨	Thunderstorm
 鯉の池	Koi Pond
 ゴースト	Ghost
+エンチャント	Enchant
+魔法陣	Rune Circle
+クリティカル	Critical
+経験値	Experience
+トーテム	Totem
+雨雲	Rain Cloud
+煙	Smoke

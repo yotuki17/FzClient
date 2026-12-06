@@ -34,7 +34,8 @@ public class CosmeticsScreen extends FzScreen {
             "星降る夜", "黒バラ", "ホタルの森", "雪夜", "流れ星", "スカイランタン", "雷雨", "鯉の池", "ゴースト"};
     private static final String[] AURA_NAMES = {"なし", "ハート", "炎", "魔法", "音符", "雪", "虹", "星", "花びら", "泡", "ソウル",
             "エンダー", "ホタル", "落ち葉", "電撃", "ギャラクシー", "ラブ", "シャドウ", "エメラルド",
-            "きらめき", "吹雪", "桜吹雪", "溶岩"};
+            "きらめき", "吹雪", "桜吹雪", "溶岩",
+            "エンチャント", "魔法陣", "クリティカル", "経験値", "トーテム", "雨雲", "煙"};
     private static final String[] HALO_NAMES = {"なし", "ゴールド", "虹", "ダーク", "アイス", "サクラ", "星空", "ファイア"};
     private static final String[] PET_NAMES = {"なし", "子犬", "子猫", "ヒヨコ", "子ブタ", "子ヒツジ", "スライム", "ブレイズ", "ガスト", "スノーゴーレム", "クリーパー",
             "ウーパールーパー", "金のウーパー", "青のウーパー", "オウム", "青いオウム",
@@ -46,7 +47,8 @@ public class CosmeticsScreen extends FzScreen {
     private static final int[][] AURA_ICON = {{-1, 0}, {0, 0xFF4F7E}, {5, 0xFFA63C}, {2, 0xB07CFF}, {3, 0x5CE1E6}, {4, 0xEEF6FF}, {2, 0xFFD84A},
             {7, 0xFFE36B}, {6, 0xFFB7D5}, {1, 0x9FE6FF}, {5, 0x63E6FF},
             {2, 0xC27BFF}, {1, 0xD8FF6A}, {6, 0xE0782A}, {2, 0x7FE8FF}, {7, 0x8A7CFF}, {0, 0xFF8FB5}, {1, 0x47305C}, {2, 0x3CFF7A},
-            {7, 0xE07CF0}, {4, 0xBFE8FF}, {6, 0xFF9EC8}, {1, 0xFF6A2A}};
+            {7, 0xE07CF0}, {4, 0xBFE8FF}, {6, 0xFF9EC8}, {1, 0xFF6A2A},
+            {8, 0xE2D6FF}, {10, 0x4FE3D8}, {18, 0xFFF2B0}, {13, 0xB0FF3A}, {19, 0xFFE04A}, {14, 0xDDE2EA}, {20, 0x9A9AA2}};
     /** The open tab (0 capes, 1 auras, 2 halos, 3 pets), kept while the game runs. */
     private static int tab;
     private static final float PW = 170, CTW = 46, CTH = 66, ATW = 40, ATH = 50, GAP = 6;
@@ -58,6 +60,8 @@ public class CosmeticsScreen extends FzScreen {
     private final Random rnd = new Random();
     private long lastStep;
     private int fxTick;
+    /** The aura the preview last showed: when it changes (by a click or otherwise), the old sprites go. */
+    private String fxAura = "";
     private float yaw = 200f, dragX = Float.NaN;
     /** Last frame, for turning by time (by frame it spun faster the higher the FPS). */
     private long spinAt;
@@ -397,7 +401,7 @@ public class CosmeticsScreen extends FzScreen {
         GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0);
         if (rainbow) rgb = java.awt.Color.HSBtoRGB((System.currentTimeMillis() % 3000L) / 3000f, 0.8f, 1f);
         GlStateManager.color(((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f, o);
-        float u0 = cell / 8f, u1 = (cell + 1) / 8f;
+        float u0 = cell / (float) AuraFx.CELLS, u1 = (cell + 1) / (float) AuraFx.CELLS;
         WorldRenderer r = Tessellator.getInstance().getWorldRenderer();
         r.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_TEX);
         r.pos(x, y + s, 0).tex(u0, 1).endVertex();
@@ -418,6 +422,10 @@ public class CosmeticsScreen extends FzScreen {
             fxTick++;
             AuraFx.update(fx);
             String aura = Equip.AURAS[Math.max(0, Math.min(Equip.AURAS.length - 1, Modules.cosAura.get()))];
+            if (!aura.equals(fxAura)) {
+                fx.clear();
+                fxAura = aura;
+            }
             if (!aura.isEmpty()) AuraFx.emit(fx, aura, 0, 0, 0, fxTick, rnd);
         }
         if (now - lastStep > 1000L) lastStep = now;

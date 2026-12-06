@@ -148,6 +148,8 @@ const EN = {
   'キャンセル': 'Cancel',
   '{0} の Discord 連携を解除しました': 'Unlinked {0} from Discord',
   '解除できませんでした。少ししてからもう一度試してね': 'Could not unlink. Please try again in a moment',
+  'NEW：オーラ7種（エンチャント・魔法陣・クリティカル・経験値・トーテム・雨雲・煙）': 'NEW: 7 new auras (Enchant, Rune Circle, Critical, Experience, Totem, Rain Cloud, Smoke)',
+  '変更：ロイヤルのマントをドット絵で描き直し、動くように': 'Changed: The Royal cape is redrawn as pixel art and now moves',
   '変更：動くマントをドット絵で描き直し（FzClient のマントはグリッチのデザインに）': 'Changed: The animated capes are redrawn as pixel art (the FzClient cape now has a glitch design)',
   'NEW：ゴーストのマント（ふわふわ浮かんで、落ち葉が舞います）。クリスタル洞窟と入れ替え': 'NEW: Ghost cape (it floats while autumn leaves fall), replacing Crystal Cave',
   'NEW：Discord VC の表示にサーバーのプロフィール画像（FzClient のボットがいるサーバー）': 'NEW: The Discord VC overlay shows server profile pictures (in servers with the FzClient bot)',

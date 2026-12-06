@@ -282,6 +282,11 @@ public final class Cosmetics {
         if (t == 200) mc.displayGuiScreen(new dev.fzkc.fzhud.gui.CosmeticsScreen(null));
         if (t == 240 || t == 300 || t == 360) shot(mc, "costest_tab" + t);
         if (t == 250) dev.fzkc.fzhud.gui.CosmeticsScreen.devTab(1);
+        // the aura tab's preview with two of the newer auras (the picked one is put back)
+        if (t == 250) { testTabAuraBefore = Modules.cosAura.index; pickAura("raincloud"); }
+        if (t == 285) shot(mc, "costest_tab_raincloud");
+        if (t == 286) pickAura("runes");
+        if (t == 301 && testTabAuraBefore >= 0) Modules.cosAura.index = testTabAuraBefore;
         if (t == 310) dev.fzkc.fzhud.gui.CosmeticsScreen.devTab(3);
         if (t == 370) {
             mc.displayGuiScreen(null);
@@ -341,6 +346,21 @@ public final class Cosmetics {
             if (testSmoothBefore >= 0) Modules.cosCapeSmooth.value = testSmoothBefore == 1;
             net.minecraft.client.settings.KeyBinding.setKeyBindState(mc.gameSettings.keyBindSneak.getKeyCode(), false);
         }
+        // each of the newer auras from behind (the picked aura is put back afterwards)
+        int aw = sw - 80, na = TEST_AURAS.length;
+        if (aw >= 0 && aw < na * 40) {
+            int k = aw / 40, r = aw % 40;
+            if (r == 0) {
+                if (k == 0) {
+                    testAuraBefore = Modules.cosAura.index;
+                    mc.thePlayer.rotationYaw -= 90f;
+                    mc.thePlayer.rotationPitch = 12f;
+                }
+                pickAura(TEST_AURAS[k]);
+            }
+            if (r == 36) shot(mc, "costest_aura_" + TEST_AURAS[k]);
+        }
+        if (aw == na * 40 && testAuraBefore >= 0) Modules.cosAura.index = testAuraBefore;
         if (w == 5 && mc.thePlayer.getHealth() <= 0f) {   // the test world was saved with the player dead
             mc.thePlayer.respawnPlayer();
             mc.displayGuiScreen(null);
@@ -355,7 +375,13 @@ public final class Cosmetics {
         if (w == 90) mc.displayGuiScreen(null);
     }
 
-    private static int testWorldAt, testCapeBefore = -1, testSmoothBefore = -1;
+    private static int testWorldAt, testCapeBefore = -1, testSmoothBefore = -1, testAuraBefore = -1;
+    private static int testTabAuraBefore = -1;
+    private static final String[] TEST_AURAS = {"enchant", "runes", "crit", "xp", "totem", "raincloud", "smoke"};
+
+    private static void pickAura(String id) {
+        for (int i = 0; i < Equip.AURAS.length; i++) if (Equip.AURAS[i].equals(id)) Modules.cosAura.index = i;
+    }
 
     private static void shot(Minecraft mc, String name) {
         net.minecraft.util.ScreenShotHelper.saveScreenshot(mc.mcDataDir, name + ".png", mc.displayWidth, mc.displayHeight, mc.getFramebuffer());

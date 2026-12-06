@@ -26,7 +26,7 @@ public final class AnimatedCapes {
     private AnimatedCapes() {}
 
     /** The ids of the animated capes (also in Equip.CAPES). */
-    static final String[] IDS = {"starry", "fireflies", "snow", "meteor", "fzclient", "galaxy", "neon", "aurora", "midnight", "sakura", "ocean", "ember", "lantern", "storm", "koi", "ghost"};
+    static final String[] IDS = {"starry", "fireflies", "snow", "meteor", "fzclient", "galaxy", "neon", "aurora", "midnight", "sakura", "ocean", "ember", "lantern", "storm", "koi", "ghost", "royal"};
 
     private static final long FRAME_MS = 50L;
     private static final Map<String, Cape> capes = new HashMap<String, Cape>();
@@ -163,6 +163,7 @@ public final class AnimatedCapes {
         else if ("storm".equals(c.id)) storm(t);
         else if ("koi".equals(c.id)) koi(t);
         else if ("ghost".equals(c.id)) ghost(t);
+        else if ("royal".equals(c.id)) royal(t);
         c.tex.updateDynamicTexture();
         px = null;
         cur = null;
@@ -2637,6 +2638,157 @@ public final class AnimatedCapes {
         for (int y = ay * a; y < ay * a + a; y++) {
             int row = (c.s + y) * c.w + c.s;
             for (int x = ax * a; x < ax * a + a; x++) px[row + x] = 0xFF000000 | rgb;
+        }
+    }
+
+    // ------------------------------------------------------------------ royal (pixel art, 80 x 128 grid)
+    // Wine velvet, a gold frame, a gold lattice and a crowned shield are in the picture. Drawn here on its 80 x 128
+    // grid of flat logical pixels with the picture's palette only: a glint runs round the frame, a light sweeps over
+    // the crest now and then, the gems and pearls twinkle in turn and a lattice stud winks here and there.
+
+    /** The picture's gold ramp, dark to light (a glint lifts gold a step or two up it). */
+    private static final int[] royalG = {0x3a1f08, 0x6e4212, 0xa8701e, 0xd8a436, 0xf4d470, 0xfff6c8};
+    private static final int royalWhite = 0xffffff;
+    /** The frame's bottom row (the fringe hangs below it) and the length of the path round the frame. */
+    private static final int royalFB = 119, royalL = 400;
+    /** Highlights of the gems and pearls, in the order they twinkle: x, y (logical). */
+    private static final int[][] royalGems = {{39, 27}, {5, 5}, {39, 14}, {77, 58}, {72, 112}, {33, 27}, {39, 116},
+            {30, 18}, {5, 112}, {45, 27}, {2, 58}, {48, 18}, {72, 5}, {39, 1}};
+    /** Packed logical pixels (x | y << 8 | gold level << 16) of the frame and the crest, and the lattice studs. */
+    private static int[] royalTrim, royalTrimP, royalCrest, royalCrestKey, royalStuds;
+    private static int royalCrestMin, royalCrestMax;
+    private static int[] royalBaseOf;
+
+    /** Gold level 0..5 of a picture colour, -1 if it is not gold. */
+    private static int royalLevel(int rgb) {
+        rgb &= 0xFFFFFF;
+        for (int i = 0; i < royalG.length; i++) if (royalG[i] == rgb) return i;
+        return -1;
+    }
+
+    /** Reads the picture once: which logical pixels are the frame's and the crest's gold, and where the studs are. */
+    private static void royalInit() {
+        Cape c = cur;
+        int k = c.fw() / 80, fw = c.fw();
+        int[] trim = new int[80 * 128], trimP = new int[80 * 128], crest = new int[80 * 128], key = new int[80 * 128],
+                studs = new int[256];
+        int nt = 0, nc = 0, ns = 0, kmin = 9999, kmax = -9999;
+        for (int y = 0; y < 128; y++) {
+            for (int x = 0; x < 80; x++) {
+                int lv = royalLevel(c.base[(c.s + y * k) * c.w + c.s + x * k]);
+                if (lv < 1) continue;
+                boolean front = !c.sky[y * k * fw + x * k];
+                int p = x | y << 8 | lv << 16;
+                if (front) {
+                    crest[nc] = p;
+                    key[nc] = x + y;
+                    kmin = Math.min(kmin, x + y);
+                    kmax = Math.max(kmax, x + y);
+                    nc++;
+                    continue;
+                }
+                if (y > royalFB) continue;
+                int dt = y, db = royalFB - y, dl = x, dr = 79 - x;
+                int d = Math.min(Math.min(dt, db), Math.min(dl, dr));
+                int cx = x < 40 ? 6 : 73, cy = y < 60 ? 6 : royalFB - 6;
+                if (d <= 8 || Math.abs(x - cx) + Math.abs(y - cy) <= 8) {
+                    int pos = (d == dt ? x : d == dr ? 80 + y : d == db ? 200 + (79 - x) : 280 + (royalFB - y)) + Math.min(d, 9);
+                    trim[nt] = p;
+                    trimP[nt] = pos;
+                    nt++;
+                } else if (lv == 4 && ns < studs.length) {
+                    // a lattice stud: its crossing lies on both diagonals of the lattice (see the picture's Scene)
+                    int a = x - 39;
+                    if (Math.floorMod(a + y, 16) == 8 && Math.floorMod(a - y, 16) == 8) studs[ns++] = x | y << 8;
+                }
+            }
+        }
+        royalTrim = java.util.Arrays.copyOf(trim, nt);
+        royalTrimP = java.util.Arrays.copyOf(trimP, nt);
+        royalCrest = java.util.Arrays.copyOf(crest, nc);
+        royalCrestKey = java.util.Arrays.copyOf(key, nc);
+        royalStuds = java.util.Arrays.copyOf(studs, ns);
+        royalCrestMin = kmin;
+        royalCrestMax = kmax;
+        royalBaseOf = c.base;
+    }
+
+    private static void royal(double t) {
+        if (royalBaseOf != cur.base || cur.fw() / 80 < 1) royalInit();
+        // ---- two glints running round the frame, opposite each other: gold lifted one step, the head two
+        double head = (t / 16.0 % 1.0) * royalL;
+        for (int h = 0; h < 2; h++) {
+            int hd = (int) Math.floor(head + h * royalL / 2);
+            for (int i = 0; i < royalTrim.length; i++) {
+                int d = Math.floorMod(hd - royalTrimP[i], royalL);
+                if (d >= 6) continue;
+                int p = royalTrim[i], lv0 = p >> 16;
+                if (d >= 2 && lv0 < 3) continue;   // the tail lifts only the raised rope, the notches stay dark
+                int lv = lv0 + (d < 2 ? 2 : 1);
+                royalPx(p & 255, (p >> 8) & 255, royalG[Math.min(5, lv)]);
+            }
+        }
+        // ---- a slow light sweeping diagonally over the crest every 8 seconds
+        double ct = t % 8.0;
+        if (ct < 2.4 && royalCrest.length > 0) {
+            int span = royalCrestMax - royalCrestMin + 10;
+            int hk = royalCrestMin - 5 + (int) Math.floor(ct / 2.4 * span);
+            for (int i = 0; i < royalCrest.length; i++) {
+                int d = hk - royalCrestKey[i];
+                if (d < 0 || d > 7) continue;
+                int p = royalCrest[i], lv = (p >> 16) + (d < 2 ? 2 : 1);
+                royalPx(p & 255, (p >> 8) & 255, royalG[Math.min(5, lv)]);
+            }
+        }
+        // ---- the gems and pearls twinkle in turn: white glint, then a small cross that opens and closes
+        double gt = t % (royalGems.length * 0.75);
+        int gi = (int) Math.floor(gt / 0.75);
+        int f = (int) Math.floor((gt - gi * 0.75) * 20);
+        if (f < 10) {
+            int x = royalGems[gi][0], y = royalGems[gi][1];
+            int stage = f < 2 || f > 7 ? 0 : f < 4 || f > 5 ? 1 : 2;
+            royalTwinkle(x, y, stage, royalWhite, royalG[5], royalG[4]);
+        }
+        // ---- now and then a stud of the lattice winks
+        for (int j = 0; j < 2 && royalStuds.length > 0; j++) {
+            double u = t / 1.7 + j * 0.5;
+            int slot = (int) Math.floor(u);
+            int sf = (int) Math.floor((u - slot) * 34);
+            if (sf >= 8) continue;
+            int q = royalStuds[royalHash(slot, j * 7 + 3) % royalStuds.length];
+            royalTwinkle(q & 255, q >> 8, sf < 2 || sf > 5 ? 0 : 1, royalG[5], royalG[4], royalG[4]);
+        }
+    }
+
+    /** A twinkle at (x, y): stage 0 the centre only, 1 with short arms, 2 with longer arms. */
+    private static void royalTwinkle(int x, int y, int stage, int centre, int arm, int tip) {
+        royalPx(x, y, centre);
+        if (stage < 1) return;
+        royalPx(x - 1, y, arm);
+        royalPx(x + 1, y, arm);
+        royalPx(x, y - 1, arm);
+        royalPx(x, y + 1, arm);
+        if (stage < 2) return;
+        royalPx(x - 2, y, tip);
+        royalPx(x + 2, y, tip);
+        royalPx(x, y - 2, tip);
+        royalPx(x, y + 2, tip);
+    }
+
+    private static int royalHash(int a, int b) {
+        int h = a * 374761393 + b * 668265263;
+        h = (h ^ (h >>> 13)) * 1274126177;
+        return (h ^ (h >>> 16)) & 0x7fffffff;
+    }
+
+    /** Fills logical pixel (lx, ly) of the outside face (80 x 128) with rgb. */
+    private static void royalPx(int lx, int ly, int rgb) {
+        int k = cur.fw() / 80;
+        if (lx < 0 || ly < 0 || lx >= 80 || ly >= 128 || k < 1) return;
+        int x0 = lx * k, y0 = ly * k;
+        for (int y = y0; y < y0 + k; y++) {
+            int i = (cur.s + y) * cur.w + cur.s + x0;
+            for (int x = 0; x < k; x++) px[i + x] = 0xFF000000 | rgb;
         }
     }
 }
