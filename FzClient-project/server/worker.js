@@ -46,6 +46,8 @@
 //   POST /dvc/id {}                             -> {id} the Discord application of the voice chat HUD
 //   POST /dvc/token {grant_type, code | refresh_token} -> Discord's OAuth2 token answer. The application's
 //        secrets DISCORD_CLIENT_ID and DISCORD_SECRET stay here, so they are never inside the game.
+//   POST /dvc/avatars {guild, ids[<=12]}       -> {avatars: {id: server avatar hash | null}} for servers the bot is
+//        in (the bot asks Discord; cached 10 min). Servers without the bot answer {} (the HUD keeps normal pictures).
 //   POST /vc/...                                -> FzClient voice chat rooms (signaling only: the voice goes peer to
 //        peer between the launchers). Errors are {error: bad | auth | proof | full | gone | notowner | limit}.
 //        /vc/hello {name, serverId} -> {sid, uuid, name} (proven like /unlink; the sid works 12 h after its last use).
@@ -964,8 +966,52 @@ async function voiceChat(req, env, ctx, url) {
 const DVC_REDIRECT = 'http://localhost';
 const DVC_LAST = new Map();   // per IP: last token request (a light brake, per worker instance)
 
+const DVC_AV = new Map();        // "guild/user" -> {h: server avatar hash or null, at}
+const DVC_NOGUILD = new Map();   // guild -> when the bot found it is not in it
+const DVC_AV_LAST = new Map();   // per IP: last avatars request
+
+/** Server profile pictures of the people in a voice channel: only for servers FzClient's bot is in (others: {}). */
+async function dvcAvatars(req, env) {
+  if (!env.DISCORD_BOT_TOKEN) return json({ avatars: {} });
+  const ip = req.headers.get('cf-connecting-ip') || '';
+  const now = Date.now();
+  if (now - (DVC_AV_LAST.get(ip) || 0) < 2500) return json({ error: 'slow down' }, 429);
+  DVC_AV_LAST.set(ip, now);
+  if (DVC_AV_LAST.size > 5000) DVC_AV_LAST.clear();
+  let body;
+  try { body = await req.json(); } catch { return json({ error: 'bad json' }, 400); }
+  const g = String(body && body.guild || '');
+  const ids = Array.isArray(body && body.ids) ? [...new Set(body.ids.map(String))].filter(s => /^\d{17,20}$/.test(s)).slice(0, 12) : [];
+  if (!/^\d{17,20}$/.test(g)) return json({ error: 'bad request' }, 400);
+  const out = {};
+  if (now - (DVC_NOGUILD.get(g) || 0) < 30 * 60000) return json({ avatars: out });
+  if (DVC_AV.size > 20000) DVC_AV.clear();
+  for (const id of ids) {
+    const c = DVC_AV.get(g + '/' + id);
+    if (c && now - c.at < 10 * 60000) { out[id] = c.h; continue; }
+    let r;
+    try { r = await discordApi(env, 'GET', `/guilds/${g}/members/${id}`); } catch { break; }
+    if (r.status === 200) {
+      const m = await r.json();
+      const h = typeof m.avatar === 'string' && /^(a_)?[0-9a-f]{32}$/.test(m.avatar) ? m.avatar : null;
+      DVC_AV.set(g + '/' + id, { h, at: now });
+      out[id] = h;
+    } else if (r.status === 403 || r.status === 404) {
+      let code = 0;
+      try { code = (await r.json()).code; } catch { /* no body */ }
+      if (r.status === 403 || code === 10004) { DVC_NOGUILD.set(g, now); if (DVC_NOGUILD.size > 5000) DVC_NOGUILD.clear(); break; }   // not in that server
+      DVC_AV.set(g + '/' + id, { h: null, at: now });   // not a member (any more)
+      out[id] = null;
+    } else {
+      break;   // rate limited / Discord busy: the game asks again later
+    }
+  }
+  return json({ avatars: out });
+}
+
 async function discordVc(req, env, url) {
   if (req.method !== 'POST') return json({ error: 'post' }, 405);
+  if (url.pathname === '/dvc/avatars') return dvcAvatars(req, env);
   const id = String(env.DISCORD_CLIENT_ID || '');
   if (!/^\d{17,20}$/.test(id) || !env.DISCORD_SECRET) return json({ error: 'not set up' }, 503);
   if (url.pathname === '/dvc/id') return json({ id });

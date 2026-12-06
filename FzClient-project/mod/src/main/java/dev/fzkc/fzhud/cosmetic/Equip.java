@@ -9,7 +9,7 @@ import com.google.gson.JsonObject;
  */
 public final class Equip {
     public static final String[] CAPES = {"", "fzclient", "aurora", "midnight", "sakura", "ocean", "ember", "galaxy", "neon", "royal",
-            "starry", "rose", "fireflies", "snow", "meteor", "lantern", "storm", "koi", "crystal"};
+            "starry", "rose", "fireflies", "snow", "meteor", "lantern", "storm", "koi", "ghost"};
     public static final String[] AURAS = {"", "hearts", "flame", "magic", "notes", "snow", "rainbow", "stars", "petals", "bubbles", "souls",
             "ender", "fireflies", "leaves", "electric", "galaxy", "love", "shadow", "emerald",
             "twinkle", "blizzard", "sakura", "lava"};

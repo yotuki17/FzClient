@@ -127,6 +127,67 @@ public final class DiscordVoice {
 
     public static String channel() { return channelName; }
 
+    // ---- server profile pictures ---------------------------------------------------------------------
+    // Discord's local connection only gives the normal picture. FzClient's server asks Discord (as its bot) for the
+    // server profile picture, which works only in servers the bot is in; elsewhere the normal one stays.
+
+    /** The server of the voice channel (null = none / a direct call). */
+    private static volatile String guildId;
+    /** "guild/user" -> server picture hash ("" = none). */
+    private static final Map<String, String> GUILD_AV = new java.util.concurrent.ConcurrentHashMap<String, String>();
+    private static volatile long guildAsked;
+    private static volatile boolean guildAsking;
+
+    public static String guild() { return guildId; }
+
+    /** This person's server profile picture hash, or null (none, not known yet, or not in a server the bot is in). */
+    public static String guildAvatar(String userId) {
+        String g = guildId;
+        if (g == null || userId == null) return null;
+        String h = GUILD_AV.get(g + "/" + userId);
+        return h == null || h.isEmpty() ? null : h;
+    }
+
+    /** Asks FzClient's server for the pictures not known yet (at most every 3 s, called while the HUD draws). */
+    public static void askGuildAvatars() {
+        final String g = guildId;
+        long now = System.currentTimeMillis();
+        if (g == null || guildAsking || now - guildAsked < 3000L || TEST_PIPE != null) return;
+        final JsonArray ids = new JsonArray();
+        synchronized (LOCK) {
+            for (String id : members.keySet()) if (!GUILD_AV.containsKey(g + "/" + id) && ids.size() < 12) ids.add(new com.google.gson.JsonPrimitive(id));
+        }
+        if (ids.size() == 0) return;
+        guildAsked = now;
+        guildAsking = true;
+        Thread t = new Thread(() -> {
+            try {
+                JsonObject b = new JsonObject();
+                b.addProperty("guild", g);
+                b.add("ids", ids);
+                JsonObject r = FzUsers.post("/dvc/avatars", b);
+                JsonObject av = obj(r, "avatars");
+                if (av != null) {
+                    boolean any = false;
+                    for (Map.Entry<String, JsonElement> e : av.entrySet()) {
+                        String h = e.getValue().isJsonPrimitive() ? e.getValue().getAsString() : "";
+                        GUILD_AV.put(g + "/" + e.getKey(), h.matches("(a_)?[0-9a-f]{32}") ? h : "");
+                        any = true;
+                    }
+                    // a server without FzClient's bot answers nothing: the normal pictures stay, asked again in 10 min
+                    if (!any) guildAsked = System.currentTimeMillis() + 600000L;
+                    if (GUILD_AV.size() > 2000) GUILD_AV.clear();
+                }
+            } catch (Throwable e) {
+                guildAsked = System.currentTimeMillis() + 30000L;   // the server is busy / away: later
+            } finally {
+                guildAsking = false;
+            }
+        }, "FzClient-DiscordGuildAvatars");
+        t.setDaemon(true);
+        t.start();
+    }
+
     public static boolean connected() { return connected; }
 
     public static String selfId() { return selfId; }
@@ -244,6 +305,7 @@ public final class DiscordVoice {
             talking.clear();
         }
         channelName = null;
+        guildId = null;
         selfId = "";
         selfVideo = false;
         selfScreen = false;
@@ -559,10 +621,15 @@ public final class DiscordVoice {
             }
             if (ch == null) {
                 channelName = null;
+                guildId = null;
                 log("今はボイスチャンネルに入っていません");
                 return;
             }
             channelName = str(ch, "name");
+            String gid = str(ch, "guild_id");
+            if (gid != null && !gid.matches("\\d{17,20}")) gid = null;
+            if (gid == null || !gid.equals(guildId)) guildAsked = 0;   // another server: ask at once
+            guildId = gid;
             JsonElement vs = ch.get("voice_states");
             if (vs != null && vs.isJsonArray()) {
                 JsonArray arr = vs.getAsJsonArray();

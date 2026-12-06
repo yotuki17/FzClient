@@ -111,6 +111,7 @@ public class DiscordVcHud extends HudElement {
     public void draw(float alpha, boolean preview) {
         List<DiscordVoice.Member> list = rows(preview);
         if (list.isEmpty()) return;
+        DiscordVoice.askGuildAvatars();   // server profile pictures (cheap: at most one request every few seconds)
         alpha *= (float) opacity.get();
         final int pill = ((int) (Math.max(0f, Math.min(1f, (float) pillAlpha.get())) * 255f) << 24) | 0x1E1F22;
         String me = DiscordVoice.selfId();
@@ -186,7 +187,10 @@ public class DiscordVcHud extends HudElement {
     }
 
     private static void drawAvatar(DiscordVoice.Member m, float x, float y, float s, float alpha) {
-        ResourceLocation tex = Avatars.get(m.id, m.avatar);
+        // the server profile picture when FzClient's server knows it (servers with FzClient's bot), else the normal one
+        String gh = DiscordVoice.guildAvatar(m.id);
+        ResourceLocation tex = gh != null ? Avatars.get(m.id, gh, DiscordVoice.guild()) : null;
+        if (tex == null) tex = Avatars.get(m.id, m.avatar, null);
         if (tex != null) {
             quad(tex, x, y, s, R.alpha(0xFFFFFFFF, alpha));
         } else {
@@ -227,22 +231,27 @@ public class DiscordVcHud extends HudElement {
         /** The picture found last for each person (game thread only): no checks and no key building every frame. */
         private static final Map<String, Object[]> LAST = new java.util.HashMap<String, Object[]>();
 
-        static ResourceLocation get(String id, String hash) {
+        /** guild: the server of a server profile picture (hash is then that picture's), null = the normal picture. */
+        static ResourceLocation get(String id, String hash, String guild) {
             if (id == null) return null;
-            Object[] last = LAST.get(id);
+            String lk = guild == null ? id : id + "@" + guild;
+            Object[] last = LAST.get(lk);
             if (last != null && (hash == null ? last[0] == null : hash.equals(last[0]))) return (ResourceLocation) last[1];
-            ResourceLocation r = find(id, hash);
-            if (r != null) LAST.put(id, new Object[]{hash, r});
+            ResourceLocation r = find(id, hash, guild);
+            if (r != null) LAST.put(lk, new Object[]{hash, r});
             return r;
         }
 
-        private static ResourceLocation find(String id, String hash) {
+        private static ResourceLocation find(String id, String hash, String guild) {
             if (!id.matches("\\d{1,20}")) return null;
-            final String key = id + ":" + (hash == null ? "" : hash);
+            if (guild != null && (!guild.matches("\\d{17,20}") || hash == null || !hash.matches("(a_)?[0-9a-f]{32}"))) return null;
+            final String key = id + ":" + (guild == null ? "" : guild + ":") + (hash == null ? "" : hash);
             ResourceLocation r = TEX.get(key);
             if (r != null || LOADING.putIfAbsent(key, Boolean.TRUE) != null || TEX.size() > 200) return r;
             final String url;
-            if (hash != null && hash.matches("(a_)?[0-9a-f]{32}")) {
+            if (guild != null) {
+                url = "https://cdn.discordapp.com/guilds/" + guild + "/users/" + id + "/avatars/" + hash + ".png?size=64";
+            } else if (hash != null && hash.matches("(a_)?[0-9a-f]{32}")) {
                 url = "https://cdn.discordapp.com/avatars/" + id + "/" + hash + ".png?size=64";
             } else {
                 long n;

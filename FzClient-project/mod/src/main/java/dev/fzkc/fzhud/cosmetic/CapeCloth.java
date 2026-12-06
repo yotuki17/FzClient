@@ -72,7 +72,9 @@ public final class CapeCloth {
         GlStateManager.depthMask(true);
         GlStateManager.pushMatrix();
         GlStateManager.translate(0f, 0f, 0.125f);
-        draw(sim, p.isSneaking() ? 2f : 0f);
+        // sneaking: the same move down and in as the game's own cape (the body drops and leans forward)
+        if (p.isSneaking()) GlStateManager.translate(0f, 0.142f, -0.0178f);
+        draw(sim, 0f);
         GlStateManager.popMatrix();
         if (cull) GlStateManager.enableCull();
     }

@@ -1451,4 +1451,4 @@ VC: マイク オフ	VC: microphone off
 スカイランタン	Sky Lanterns
 雷雨	Thunderstorm
 鯉の池	Koi Pond
-クリスタル洞窟	Crystal Cave
+ゴースト	Ghost

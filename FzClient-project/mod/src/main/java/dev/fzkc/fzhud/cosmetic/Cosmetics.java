@@ -327,6 +327,20 @@ public final class Cosmetics {
             if (r == 15) shot(mc, "costest_cape_" + AnimatedCapes.IDS[k]);
         }
         if (w == 340 + n * 20 && testCapeBefore >= 0) Modules.cosCape.index = testCapeBefore;
+        // sneaking, seen from the side: the smooth cape next to the game's own one (they should sit the same)
+        int sw = w - (340 + n * 20);
+        if (sw == 10) {
+            mc.thePlayer.rotationYaw += 90f;
+            net.minecraft.client.settings.KeyBinding.setKeyBindState(mc.gameSettings.keyBindSneak.getKeyCode(), true);
+        }
+        if (sw == 35) shot(mc, "costest_sneak_smooth");
+        if (sw == 40) testSmoothBefore = Modules.cosCapeSmooth.get() ? 1 : 0;
+        if (sw == 40) Modules.cosCapeSmooth.value = false;
+        if (sw == 60) shot(mc, "costest_sneak_vanilla");
+        if (sw == 65) {
+            if (testSmoothBefore >= 0) Modules.cosCapeSmooth.value = testSmoothBefore == 1;
+            net.minecraft.client.settings.KeyBinding.setKeyBindState(mc.gameSettings.keyBindSneak.getKeyCode(), false);
+        }
         if (w == 5 && mc.thePlayer.getHealth() <= 0f) {   // the test world was saved with the player dead
             mc.thePlayer.respawnPlayer();
             mc.displayGuiScreen(null);
@@ -341,7 +355,7 @@ public final class Cosmetics {
         if (w == 90) mc.displayGuiScreen(null);
     }
 
-    private static int testWorldAt, testCapeBefore = -1;
+    private static int testWorldAt, testCapeBefore = -1, testSmoothBefore = -1;
 
     private static void shot(Minecraft mc, String name) {
         net.minecraft.util.ScreenShotHelper.saveScreenshot(mc.mcDataDir, name + ".png", mc.displayWidth, mc.displayHeight, mc.getFramebuffer());
