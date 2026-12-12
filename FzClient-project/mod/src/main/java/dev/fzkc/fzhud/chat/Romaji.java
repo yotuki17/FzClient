@@ -418,6 +418,7 @@ public class Romaji {
     public void onDraw(GuiScreenEvent.DrawScreenEvent.Post event) {
         if (!on() || !(event.gui instanceof GuiChat)) return;
         if (sending != null && System.currentTimeMillis() - sendingAt > SEND_WAIT_MS) finish(sending);
+        if (pendingText != null && System.currentTimeMillis() - pendingAt > SEND_WAIT_MS) flushPending();
         GuiTextField tf = JapaneseInput.chatField((GuiChat) event.gui);
         if (tf == null) return;
         String text = tf.getText();
@@ -491,13 +492,67 @@ public class Romaji {
         if (out == null || mc.thePlayer == null) return;
         boolean open = mc.currentScreen == gui;
         if (open && !text.equals(tf.getText())) return;   // changed after Enter: they are writing something else
-        if (out.length() > 100) out = out.substring(0, 100);
-        // what GuiScreen.sendChatMessage does: history, client commands (/tr ...), else to the server.
         // Also when the chat was closed meanwhile: the message was meant to be sent.
+        send(out);
+        if (open) mc.displayGuiScreen(null);
+    }
+
+    /** What GuiScreen.sendChatMessage does: history, client commands (/tr ...), else to the server. Game thread. */
+    private static void send(String out) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (out == null || out.isEmpty() || mc.thePlayer == null) return;
+        if (out.length() > 100) out = out.substring(0, 100);
         mc.ingameGUI.getChatGUI().addToSentMessages(out);
         if (net.minecraftforge.client.ClientCommandHandler.instance.executeCommand(mc.thePlayer, out) == 0) {
             mc.thePlayer.sendChatMessage(out);
         }
-        if (open) mc.displayGuiScreen(null);
+    }
+
+    // ------------------------------------------------------------------ the separate input box
+
+    /** Text from sendConverted waiting for Google, or null; pendingNo tells one message from the next. */
+    private static String pendingText;
+    private static long pendingAt;
+    private static int pendingNo;
+
+    /**
+     * Sends a line typed somewhere else (the separate input box) with the same conversion as Enter in the chat box.
+     * Game thread. Waits for kanji at most SEND_WAIT_MS, then sends the hiragana; sends only once.
+     */
+    public static void sendConverted(final String text) {
+        flushPending();   // an older one still waiting goes out first, in order
+        final List<String[]> p = on() ? parts(text) : null;
+        if (p == null) { send(text); return; }
+        if (!Modules.romajiKanji.get() || googleResting()) {
+            String k = kana(text);
+            send(k == null ? text : k);
+            return;
+        }
+        String now = cached(text);
+        if (now != null) { send(now); return; }
+        pendingText = text;
+        pendingAt = System.currentTimeMillis();
+        final int no = ++pendingNo;
+        ask(text, p, () -> { if (no == pendingNo) flushPending(); }, true);
+        // the cap also holds when no chat is open (onDraw does not run then)
+        Thread t = new Thread(() -> {
+            try { Thread.sleep(SEND_WAIT_MS + 50); } catch (InterruptedException ignored) { }
+            Minecraft.getMinecraft().addScheduledTask(() -> { if (no == pendingNo) flushPending(); });
+        }, "FzClient romaji wait");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /**
+     * Sends the waiting line once (Google answered or gave up, the time is up, or a newer line comes):
+     * kanji if they are here, else the hiragana. Game thread.
+     */
+    private static void flushPending() {
+        String text = pendingText;
+        if (text == null) return;
+        pendingText = null;
+        String out = cached(text);
+        if (out == null) out = kana(text);
+        send(out == null ? text : out);
     }
 }

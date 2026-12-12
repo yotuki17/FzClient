@@ -168,4 +168,10 @@ public class GalleryScreen extends FzScreen {
         } else if (big != null && keyCode == 203) step(-1);
         else if (big != null && keyCode == 205) step(1);
     }
+
+    @Override
+    public void onGuiClosed() {
+        super.onGuiClosed();
+        Shots.freeLarge();   // the large pictures are only for this screen
+    }
 }

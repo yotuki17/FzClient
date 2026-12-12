@@ -224,6 +224,8 @@ public class CosmeticsScreen extends FzScreen {
             float iw = 18, ih = 29, ix = t[0] + (t[2] - iw) / 2f, iy = t[1] + 6;
             if (i == 0) {
                 R.textCentered("—", t[0] + t[2] / 2f, iy + 10, R.alpha(Ui.MUTED, o));
+            } else if (iy + ih <= gridTop() - 3 || iy >= gridBottom() + 3) {
+                // scrolled out of the grid (cut off anyway): do not load or animate this cape for nothing
             } else {
                 ResourceLocation tex = Cosmetics.capeTexture(Equip.CAPES[i]);
                 if (tex != null) capeFace(tex, ix, iy, iw, ih, o);

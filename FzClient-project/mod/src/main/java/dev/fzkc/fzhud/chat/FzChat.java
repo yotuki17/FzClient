@@ -221,6 +221,24 @@ public class FzChat extends GuiNewChat {
         return ALL;
     }
 
+    private static final Pattern TIME_PREFIX = Pattern.compile("^\\[\\d{1,2}:\\d{2}(?::\\d{2})?\\] ");
+    private static final Pattern STATS_PREFIX = Pattern.compile("^\\[[^\\]]{1,60}\\] (?=(?:Party|P|Guild|G|Officer|O|From|To) )");
+
+    /** The line without what is put in front of it on our side: timestamp, the mention "@ " mark, the stats. */
+    private static String norm(String plain) {
+        if (plain == null) return "";
+        String prev;
+        do {
+            prev = plain;
+            Matcher m = TIME_PREFIX.matcher(plain);
+            if (m.find()) plain = plain.substring(m.end());
+            if (plain.startsWith("@ ")) plain = plain.substring(2);
+            m = STATS_PREFIX.matcher(plain);
+            if (m.find()) plain = plain.substring(m.end());
+        } while (!plain.equals(prev));
+        return plain;
+    }
+
     private static String sender(String plain) {
         Matcher m = SENDER.matcher(plain);
         if (m.find()) return m.group(1);
@@ -240,22 +258,28 @@ public class FzChat extends GuiNewChat {
             keyAllSize = all.size();
             remap(drawn, all);
         }
-        if (changed || tab != keyTab) {
-            keyTab = tab;
+        int t = shownTab();
+        if (changed || t != keyTab) {
+            keyTab = t;
             List<ChatLine> v = new ArrayList<ChatLine>();
             for (ChatLine l : drawn) {
                 Piece p = pieces.get(l);
-                if (tab == ALL || (p != null && p.msg != null && p.msg.cat == tab)) v.add(l);
+                if (t == ALL || (p != null && p.msg != null && p.msg.cat == t)) v.add(l);
             }
             visible = v;
         }
-        unread[tab] = false;
+        unread[t] = false;
+    }
+
+    /** The tab that filters the chat: with the tabs turned off everything is shown. */
+    private static int shownTab() {
+        return Modules.chatTabs.get() ? tab : ALL;
     }
 
     private Msg msgOf(ChatLine full) {
         Msg m = msgs.get(full);
         if (m == null) {
-            String plain = dev.fzkc.fzhud.stats.ChatStats.unprefixed(EnumChatFormatting.getTextWithoutFormattingCodes(full.getChatComponent().getUnformattedText()));
+            String plain = norm(EnumChatFormatting.getTextWithoutFormattingCodes(full.getChatComponent().getUnformattedText()));
             m = new Msg(full, classify(plain), sender(plain));
             if (mapped && m.cat != ALL && m.cat != tab) unread[m.cat] = true;
         }
@@ -268,8 +292,7 @@ public class FzChat extends GuiNewChat {
         // objects then) or once enough removed lines are left in the maps.
         boolean known = !drawn.isEmpty() && !all.isEmpty() && pieces.containsKey(drawn.get(drawn.size() - 1))
                 && msgs.containsKey(all.get(all.size() - 1));
-        boolean full = !known || msgs.size() > all.size() + 300 || pieces.size() > drawn.size() + 600;
-        if (!full) {
+        if (known) {
             for (ChatLine l : all) {
                 if (msgs.containsKey(l)) break;
                 msgs.put(l, msgOf(l));
@@ -277,6 +300,17 @@ public class FzChat extends GuiNewChat {
             int newDrawn = 0;
             while (newDrawn < drawn.size() && !pieces.containsKey(drawn.get(newDrawn))) newDrawn++;
             mapPieces(drawn.subList(0, newDrawn), all);
+            // lines that fell off the end of the scrollback: drop them from the maps (no re-wrapping needed)
+            if (msgs.size() > all.size() + 300) {
+                java.util.Set<ChatLine> live = java.util.Collections.newSetFromMap(new IdentityHashMap<ChatLine, Boolean>());
+                live.addAll(all);
+                msgs.keySet().retainAll(live);
+            }
+            if (pieces.size() > drawn.size() + 600) {
+                java.util.Set<ChatLine> live = java.util.Collections.newSetFromMap(new IdentityHashMap<ChatLine, Boolean>());
+                live.addAll(drawn);
+                pieces.keySet().retainAll(live);
+            }
             return;
         }
         Map<ChatLine, Msg> keep = new IdentityHashMap<ChatLine, Msg>();
@@ -487,8 +521,34 @@ public class FzChat extends GuiNewChat {
         GlStateManager.color(1f, 1f, 1f, 1f);
     }
 
+    /** A new message is being added (vanilla scrolls up one line per piece while you are scrolled up). */
+    private boolean inSetLine;
+    /** Its tab (category), while inSetLine. */
+    private int setLineCat = ALL;
+
+    @Override
+    public void printChatMessageWithOptionalDeletion(IChatComponent component, int id) {
+        boolean was = inSetLine;
+        int wasCat = setLineCat;
+        inSetLine = true;
+        try {
+            setLineCat = component == null ? ALL
+                    : classify(norm(EnumChatFormatting.getTextWithoutFormattingCodes(component.getUnformattedText())));
+        } catch (Throwable t) {
+            setLineCat = ALL;
+        }
+        try {
+            super.printChatMessageWithOptionalDeletion(component, id);
+        } finally {
+            inSetLine = was;
+            setLineCat = wasCat;
+        }
+    }
+
     @Override
     public void scroll(int amount) {
+        // a scrolled-up filtered tab: a message of another tab is not shown there, so the view must not move
+        if (inSetLine && custom() && shownTab() != ALL && setLineCat != shownTab()) return;
         super.scroll(amount);
         if (custom()) {
             int max = Math.max(0, visible.size() - getLineCount());
@@ -539,6 +599,18 @@ public class FzChat extends GuiNewChat {
         int[] m = mouseOnChat(mouseX, mouseY);
         ChatLine line = lineAt(m[0], m[1]);
         if (line == null) return null;
+        Piece p = pieces.get(line);
+        ChatLine src = p != null && p.msg != null ? p.msg.full : line;
+        return EnumChatFormatting.getTextWithoutFormattingCodes(src.getChatComponent().getUnformattedText());
+    }
+
+    /**
+     * Plain text of the whole message a drawn (wrapped) line belongs to. Works with the FzClient chat display
+     * off too (the line map is built here then).
+     */
+    public String messageOf(ChatLine line) {
+        if (line == null) return null;
+        sync();
         Piece p = pieces.get(line);
         ChatLine src = p != null && p.msg != null ? p.msg.full : line;
         return EnumChatFormatting.getTextWithoutFormattingCodes(src.getChatComponent().getUnformattedText());

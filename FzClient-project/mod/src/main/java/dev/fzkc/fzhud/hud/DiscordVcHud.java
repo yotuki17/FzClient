@@ -227,31 +227,46 @@ public class DiscordVcHud extends HudElement {
     private static final class Avatars {
         private static final Map<String, ResourceLocation> TEX = new ConcurrentHashMap<String, ResourceLocation>();
         private static final Map<String, Boolean> LOADING = new ConcurrentHashMap<String, Boolean>();
+        /** Pictures whose download failed, and until when they are not tried again. */
+        static final Map<String, Long> FAILED_UNTIL = new ConcurrentHashMap<String, Long>();
 
         /** The picture found last for each person (game thread only): no checks and no key building every frame. */
         private static final Map<String, Object[]> LAST = new java.util.HashMap<String, Object[]>();
+
+        private static final java.util.regex.Pattern ID = java.util.regex.Pattern.compile("\\d{1,20}");
+        private static final java.util.regex.Pattern GUILD = java.util.regex.Pattern.compile("\\d{17,20}");
+        private static final java.util.regex.Pattern HASH = java.util.regex.Pattern.compile("(a_)?[0-9a-f]{32}");
+
+        /** How long a missing picture (loading, failed, invalid) is not looked up again. */
+        private static final long MISS_MS = 500L;
 
         /** guild: the server of a server profile picture (hash is then that picture's), null = the normal picture. */
         static ResourceLocation get(String id, String hash, String guild) {
             if (id == null) return null;
             String lk = guild == null ? id : id + "@" + guild;
             Object[] last = LAST.get(lk);
-            if (last != null && (hash == null ? last[0] == null : hash.equals(last[0]))) return (ResourceLocation) last[1];
+            long now = System.currentTimeMillis();
+            if (last != null && (hash == null ? last[0] == null : hash.equals(last[0]))) {
+                if (last[1] != null) return (ResourceLocation) last[1];
+                if (now < (Long) last[2]) return null;   // missing a moment ago: do not check again every frame
+            }
             ResourceLocation r = find(id, hash, guild);
-            if (r != null) LAST.put(lk, new Object[]{hash, r});
+            LAST.put(lk, new Object[]{hash, r, now + MISS_MS});
             return r;
         }
 
         private static ResourceLocation find(String id, String hash, String guild) {
-            if (!id.matches("\\d{1,20}")) return null;
-            if (guild != null && (!guild.matches("\\d{17,20}") || hash == null || !hash.matches("(a_)?[0-9a-f]{32}"))) return null;
+            if (!ID.matcher(id).matches()) return null;
+            if (guild != null && (!GUILD.matcher(guild).matches() || hash == null || !HASH.matcher(hash).matches())) return null;
             final String key = id + ":" + (guild == null ? "" : guild + ":") + (hash == null ? "" : hash);
             ResourceLocation r = TEX.get(key);
+            Long failed = FAILED_UNTIL.get(key);
+            if (r == null && failed != null && System.currentTimeMillis() < failed) return null;   // failed a moment ago
             if (r != null || LOADING.putIfAbsent(key, Boolean.TRUE) != null || TEX.size() > 200) return r;
             final String url;
             if (guild != null) {
                 url = "https://cdn.discordapp.com/guilds/" + guild + "/users/" + id + "/avatars/" + hash + ".png?size=64";
-            } else if (hash != null && hash.matches("(a_)?[0-9a-f]{32}")) {
+            } else if (hash != null && HASH.matcher(hash).matches()) {
                 url = "https://cdn.discordapp.com/avatars/" + id + "/" + hash + ".png?size=64";
             } else {
                 long n;
@@ -266,9 +281,12 @@ public class DiscordVcHud extends HudElement {
                         img.getRGB(0, 0, 64, 64, d.getTextureData(), 0, 64);
                         d.updateDynamicTexture();
                         TEX.put(key, Minecraft.getMinecraft().getTextureManager().getDynamicTextureLocation("fzclient_dvc", d));
+                        LAST.clear();   // game thread: shows the new picture right away, not after the miss delay
                     });
                 } catch (Throwable ignored) {
-                    // stays the blurple circle
+                    // stays the blurple circle; tried again in 30 seconds
+                    FAILED_UNTIL.put(key, System.currentTimeMillis() + 30000L);
+                    LOADING.remove(key);
                 }
             }, "FzClient-DiscordAvatar");
             t.setDaemon(true);

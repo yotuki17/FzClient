@@ -234,12 +234,16 @@ public class FzMainMenu extends FzScreen {
             return true;   // the gaps between the pictures, or an empty slot: nothing
         }
         if (link) dev.fzkc.fzhud.feature.LauncherLink.openGallery(null);
-        else openFile(new java.io.File(mc.mcDataDir, "screenshots"));
+        else {
+            java.io.File dir = new java.io.File(mc.mcDataDir, "screenshots");
+            if (!dir.isDirectory()) dir.mkdirs();   // no screenshots yet: make the folder so it (not Documents) opens
+            openFile(dir);
+        }
         return true;
     }
 
     private static void openFile(java.io.File f) {
-        if (f.isDirectory() || !f.getParentFile().exists()) f.mkdirs();
+        if (!f.getParentFile().exists()) f.getParentFile().mkdirs();
         dev.fzkc.fzhud.util.Os.openFile(f);
     }
 

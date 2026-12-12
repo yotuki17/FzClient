@@ -48,6 +48,7 @@
     "MixinForgeHooksClient",
     "MixinTextureMap",
     "MixinFontRenderer",
-    "MixinNetworkPlayerInfo"
+    "MixinNetworkPlayerInfo",
+    "MixinGuiPlayerTabOverlay"
   ]
 }

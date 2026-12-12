@@ -209,6 +209,9 @@ public class FzHud {
         FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.feature.Watchlist());   // tells you when a player you picked is here
         MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.feature.Watchlist.ChatWatch());   // ... or talks in the chat
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.feature.Watchlist.Command());
+        FMLCommonHandler.instance().bus().register(dev.fzkc.fzhud.anticheat.AntiCheat.INSTANCE);   // Overlay cheat detection (ticks)
+        MinecraftForge.EVENT_BUS.register(dev.fzkc.fzhud.anticheat.AntiCheat.INSTANCE);   // ... your hits, the nametag mark
+        net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.anticheat.AcCommand());   // /fzac
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.stats.PlayerStatus.Command());   // /where name: online? playing what, on which map?   // /watch add|remove|list|note
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.feature.FzCommand());   // /fz, /fz hud, /fz help
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.integration.DiscordLink.Command());   // /fzlink <code> from the Discord bot
@@ -235,7 +238,9 @@ public class FzHud {
         MinecraftForge.EVENT_BUS.register(new PartyRelay());
         MinecraftForge.EVENT_BUS.register(new CommandSuggest());
         MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.chat.Romaji());   // romaji typed in the chat goes out as Japanese
-        MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.chat.KnownNames());   // names for the command suggestions
+        dev.fzkc.fzhud.chat.KnownNames knownNames = new dev.fzkc.fzhud.chat.KnownNames();   // names for the command suggestions
+        MinecraftForge.EVENT_BUS.register(knownNames);
+        FMLCommonHandler.instance().bus().register(knownNames);   // its tick: saves the names a few seconds after a change
         MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.cosmetic.Cosmetics());   // capes and auras (sync)
         MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.cosmetic.AuraFx());      // aura sprites, drawn after the world
         MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.cosmetic.HaloFx());      // halos, drawn after the world

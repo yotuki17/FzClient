@@ -106,8 +106,18 @@ public abstract class FzScreen extends GuiScreen {
         Config.save();
     }
 
+    /**
+     * Pauses only when opened from a screen that pauses (the singleplayer Esc menu, or an FzClient menu that was
+     * itself opened from there), so opening a menu does not unpause the world.
+     */
+    private final boolean pauses;
+    {
+        GuiScreen cur = net.minecraft.client.Minecraft.getMinecraft().currentScreen;
+        pauses = cur != null && cur.doesGuiPauseGame();
+    }
+
     @Override
     public boolean doesGuiPauseGame() {
-        return false;
+        return pauses;
     }
 }

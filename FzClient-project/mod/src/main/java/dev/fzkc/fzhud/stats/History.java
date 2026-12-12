@@ -66,7 +66,7 @@ public final class History {
             if (s == null) return null;
             switch (s.toLowerCase(java.util.Locale.ROOT)) {
                 case "total": case "all": case "overall": return TOTAL;
-                case "daily": case "day": case "today": case "d": case "24h": return DAILY;
+                case "daily": case "day": case "today": case "24h": return DAILY;   // not "d": that is Duels
                 case "weekly": case "week": case "w": return WEEKLY;
                 case "monthly": case "month": case "m": return MONTHLY;
                 default: return null;
@@ -109,17 +109,20 @@ public final class History {
         }
         p.name = d.name;
         long now = System.currentTimeMillis();
+        // the time the numbers are from (a service's copy can be hours old; dataAt is the fetch time otherwise)
+        long t = d.dataAt > 0 ? Math.min(d.dataAt, now) : now;
         Map<String, Long> c = new HashMap<>();
         // only the overall counters (per-mode ones would make the file many times bigger)
         for (Map.Entry<String, Long> e : d.counters.entrySet()) if (e.getKey().indexOf('@') < 0) c.put(e.getKey(), e.getValue());
         int n = p.snaps.size();
         Snap last = n == 0 ? null : p.snaps.get(n - 1);
-        if (last != null && now - last.t < STEP_MS && sameDay(last.t, now)
-                && n >= 2 && sameDay(p.snaps.get(n - 2).t, now) && last.c.keySet().containsAll(c.keySet())) {
+        if (last != null && t < last.t) return;   // older than what is stored already
+        if (last != null && t - last.t < STEP_MS && sameDay(last.t, t)
+                && n >= 2 && sameDay(p.snaps.get(n - 2).t, t) && last.c.keySet().containsAll(c.keySet())) {
             // a recent snapshot from today that is not today's first one: just refresh it
-            p.snaps.set(n - 1, new Snap(now, c));
-        } else if (last == null || !last.c.equals(c) || now - last.t >= STEP_MS) {
-            p.snaps.add(new Snap(now, c));
+            p.snaps.set(n - 1, new Snap(t, c));
+        } else if (last == null || !last.c.equals(c) || t - last.t >= STEP_MS) {
+            p.snaps.add(new Snap(t, c));
         }
         prune(p, now);
         dirty = true;

@@ -117,6 +117,11 @@ public final class DiscordVoice {
         AuthRejected(String msg) { super(msg); }
     }
 
+    /** Discord said the code / refresh token is no good (invalid_grant / invalid_client): a new login is needed. */
+    private static final class TokenRejected extends Exception {
+        TokenRejected(String msg) { super(msg); }
+    }
+
     // ---- what the HUD reads ----------------------------------------------------------------------
 
     public static List<Member> snapshot() {
@@ -481,6 +486,8 @@ public final class DiscordVoice {
                 long expires = tok.get("expires_at").getAsLong();
                 if (expires - System.currentTimeMillis() / 1000L >= 120L) return tok; // still good
                 if (tok.has("refresh_token")) {
+                    // only a refused refresh token needs the browser again; a network error, 429 or 5xx is thrown
+                    // on, so the session tries again later with the same (still good) refresh token
                     try {
                         Map<String, String> p = new LinkedHashMap<String, String>();
                         p.put("grant_type", "refresh_token");
@@ -488,8 +495,8 @@ public final class DiscordVoice {
                         JsonObject fresh = tokenRequest(p);
                         saveToken(cid, fresh);
                         return fresh;
-                    } catch (Exception e) {
-                        log("トークンの更新に失敗しました。ブラウザでもう一度許可します: " + e);
+                    } catch (TokenRejected e) {
+                        log("トークンの更新に失敗しました。ブラウザでもう一度許可します: " + e.getMessage());
                     }
                 }
             }
@@ -544,7 +551,7 @@ public final class DiscordVoice {
             JsonObject tok;
             try {
                 tok = tokenRequest(p);
-            } catch (IllegalStateException e) {
+            } catch (IllegalStateException | TokenRejected e) {
                 throw new AuthRejected(e.getMessage());
             }
             saveToken(cid, tok);
@@ -576,9 +583,19 @@ public final class DiscordVoice {
             InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
             String text = in == null ? "" : readAll(in);
             if (code != 200) {
-                throw new IllegalStateException(dev.fzkc.fzhud.util.Lang.f("トークンの取得に失敗 (HTTP {0}): ", code)
-                        + (text.length() > 200 ? text.substring(0, 200) : text)
-                        );
+                String msg = dev.fzkc.fzhud.util.Lang.f("トークンの取得に失敗 (HTTP {0}): ", code)
+                        + (text.length() > 200 ? text.substring(0, 200) : text);
+                if (code == 400 || code == 401) {
+                    String err = null;
+                    try {
+                        JsonElement el = new JsonParser().parse(text);
+                        if (el != null && el.isJsonObject()) err = str(el.getAsJsonObject(), "error");
+                    } catch (Exception ignored) {
+                        // not JSON: not a refusal we can be sure of
+                    }
+                    if ("invalid_grant".equals(err) || "invalid_client".equals(err)) throw new TokenRejected(msg);
+                }
+                throw new IllegalStateException(msg);
             }
             JsonObject t = new JsonParser().parse(text).getAsJsonObject();
             long expiresIn = t.has("expires_in") ? t.get("expires_in").getAsLong() : 604800L;
@@ -866,15 +883,35 @@ public final class DiscordVoice {
 
     /** Listens on http://localhost (port 80, this PC only) for Discord's redirect, for a few minutes at most. */
     private static final class CodeServer {
+        /** The one listening now (an older login that was abandoned may still hold port 80). */
+        private static volatile CodeServer ACTIVE;
+
+        /** Frees port 80 from a login that is still waiting (e.g. /fzvc reset during the browser step). */
+        static void stopActive() {
+            CodeServer a = ACTIVE;
+            if (a != null) a.stop();
+        }
+
         final String state;
-        HttpServer server;
+        volatile HttpServer server;
         volatile String code, error;
 
         CodeServer(String state) { this.state = state; }
 
         boolean start() {
+            stopActive();
             try {
-                server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 80), 0);
+                // the port can take a moment to be free after the old server stopped
+                for (int attempt = 0; ; attempt++) {
+                    try {
+                        server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 80), 0);
+                        break;
+                    } catch (java.net.BindException be) {
+                        if (attempt >= 4) throw be;
+                        Thread.sleep(300L);
+                    }
+                }
+                ACTIVE = this;
                 server.createContext("/", new HttpHandler() {
                     @Override
                     public void handle(HttpExchange ex) throws IOException {
@@ -911,15 +948,18 @@ public final class DiscordVoice {
                 return true;
             } catch (Throwable t) {
                 log("ポート80で待ち受けできません（ほかのソフトが使っているかも）: " + t);
-                server = null;
+                stop();
                 return false;
             }
         }
 
-        void stop() {
-            if (server != null) {
+        synchronized void stop() {
+            if (ACTIVE == this) ACTIVE = null;
+            HttpServer s = server;
+            server = null;
+            if (s != null) {
                 try {
-                    server.stop(0);
+                    s.stop(0);
                 } catch (Throwable ignored) {
                 }
             }
@@ -962,6 +1002,7 @@ public final class DiscordVoice {
             }
             if ("reset".equalsIgnoreCase(args[0])) {
                 tokenFile().delete();
+                CodeServer.stopActive(); // a browser login still waiting would keep port 80 from the new one
                 runningFor = "reset"; // the next tick sees different credentials and starts over
                 halted = "";
                 notice(dev.fzkc.fzhud.util.Lang.t("保存した認証を消しました。つなぎ直します"));

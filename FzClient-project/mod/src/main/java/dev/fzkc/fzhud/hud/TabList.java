@@ -342,7 +342,13 @@ public class TabList extends HudElement {
         java.util.UUID me = mc.thePlayer.getUniqueID();
         for (int i = 0; i < n; i++) {
             NetworkPlayerInfo info = players.get(i);
-            String s = overlay.getPlayerName(info);
+            dev.fzkc.fzhud.anticheat.AntiCheat.inFzTab = true;   // the cheat tags are added below, not by the mixin
+            String s;
+            try {
+                s = overlay.getPlayerName(info);
+            } finally {
+                dev.fzkc.fzhud.anticheat.AntiCheat.inFzTab = false;
+            }
             if (dev.fzkc.fzhud.stats.Denick.isNick(info)) s = dev.fzkc.fzhud.stats.Denick.replaceIn(s, info.getGameProfile().getName());
             if (info.getGameType() == WorldSettings.GameType.SPECTATOR) s = EnumChatFormatting.ITALIC + s;
             names.add(s);
@@ -370,6 +376,12 @@ public class TabList extends HudElement {
             String l = dev.fzkc.fzhud.stats.Encounters.label(players.get(i));
             if (!l.isEmpty()) {
                 names.set(i, trimEnd(names.get(i)) + l);
+                labels = true;
+            }
+            // cheat detection badges (Overlay "チート検知")
+            String ac = dev.fzkc.fzhud.anticheat.AntiCheat.tabBadges(players.get(i));
+            if (!ac.isEmpty()) {
+                names.set(i, trimEnd(names.get(i)) + " " + ac);
                 labels = true;
             }
         }

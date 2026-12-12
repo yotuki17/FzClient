@@ -463,6 +463,7 @@ Webhook URL（人に見せない）	Webhook URL (keep it private)
 ローマ字を日本語にして送る（arigatou → ありがとう）	Send romaji as Japanese (arigatou → ありがとう)
 ほかの人のローマ字も日本語で表示（こんにちは(konnitiha)）	Show other players' romaji as Japanese (こんにちは(konnitiha))
 漢字にも変換する（Googleの日本語変換を使う）	Also convert to kanji (uses Google Japanese input)
+チャットを開いたら英数入力にする（ローマ字変換用・半角/全角でIMEに切替）	Open the chat in direct (ASCII) input for romaji (Hankaku/Zenkaku switches to the IME)
 大文字を入れるとそのまま送信	Add a capital letter to send as typed
 コマンドの候補を出す（Tab決定・↑↓選択）	Show command suggestions (Tab = accept, Up/Down = pick)
 Hypixelの主なコマンドも候補に入れる	Include common Hypixel commands
@@ -876,6 +877,7 @@ Hypixel API キー（空なら Bordic：Bed Wars と Duels だけ）	Hypixel API
 名前が正しくありません: 	Not a valid name: 
 {0} の統計を取得中…	Getting {0}'s stats…
 {0} というプレイヤーが見つかりません	No player called {0}
+{0} というプレイヤーなら /pv {0} {1}	For a player called {0}: /pv {0} {1}
 統計を取得できませんでした: 	Could not get the stats: 
 Hypixel にこの名前のデータがありません（ニックネームの可能性が高い）	Hypixel has no data for this name (most likely a nick)
 このゲームの統計には Hypixel API キーが必要です（FzClient 設定 → Player Stats）	Stats for this game need a Hypixel API key (FzClient settings → Player Stats)
@@ -1459,3 +1461,48 @@ VC: マイク オフ	VC: microphone off
 トーテム	Totem
 雨雲	Rain Cloud
 煙	Smoke
+チート検知	Cheat detection
+チート検知 (ほかの人の動きを見て怪しい人を探す・試合中だけ)	Cheat detection (watches other players' movement; in games only)
+チート検知を使う	Use cheat detection
+判定の厳しさ	Strictness
+慎重（誤検知が少ない）	Careful (fewer false flags)
+普通	Normal
+調べるチート	Checks
+AutoBlock [AB] (ガードしたまま攻撃)	AutoBlock [AB] (attacking while blocking)
+NoSlow [NS] (食事中・弓を引きながら速く歩く)	NoSlow [NS] (moving fast while eating or drawing a bow)
+Scaffold [SC] (足元にありえない速さでブロックを置く)	Scaffold [SC] (placing blocks underfoot impossibly fast)
+Omni Sprint [OS] (後ろ向きにダッシュ)	Omni Sprint [OS] (sprinting backwards)
+Velocity [VL] (自分が殴ってもノックバックしない)	Velocity [VL] (no knockback when you hit them)
+Speed [SP] (ありえない速さで移動)	Speed [SP] (moving impossibly fast)
+Fly [FL] (足場なしで浮いている)	Fly [FL] (floating with nothing below)
+KillAura [KA] 実験的 (別方向の2人を同時に殴る)	KillAura [KA] experimental (hitting two players in different directions at once)
+タブにチートのタグを表示	Show cheat tags in the tab list
+ネームタグの上にマークを表示	Show a mark above the nametag
+チャットで知らせる (/wdr を入れるボタン付き・送信はしない)	Tell me in chat (with a button that types /wdr, never sends it)
+知らせる時に音を鳴らす	Play a sound with the chat alert
+ワールドが変わってもタグを残す (ゲームを閉じるまで)	Keep tags after the world changes (until the game closes)
+オートブロック	AutoBlock
+ノースロー	NoSlow
+スキャフォールド	Scaffold
+全方向ダッシュ	Omni Sprint
+ノックバック無効	Velocity
+スピード	Speed
+フライ	Fly
+キルオーラ	KillAura
+{0} が {1} の疑い	{0} may be using {1}
+クリックで /wdr を入力 (送信はしません)	Click to type /wdr (it is not sent)
+/fzac で一覧	/fzac lists everyone flagged
+ガードしたまま{0}回中{1}回攻撃	{1} of {0} hits while blocking
+食事中に {0} ブロック/秒で移動	moving at {0} blocks/s while eating
+弓を引きながら {0} ブロック/秒で移動	moving at {0} blocks/s while drawing a bow
+足元に{0}個置きながら {1} ブロック/秒で移動	{0} blocks placed underfoot while moving {1} blocks/s
+足元に毎秒{0}個設置	placing {0} blocks/s underfoot
+後ろ向きにダッシュしながら足元に設置	placing blocks underfoot while sprinting backwards
+後ろ向きにダッシュ	sprinting backwards
+{0}回殴って{1}回ノックバックなし	no knockback on {1} of {0} hits
+{0} ブロック/秒で移動	moving at {0} blocks/s
+足場なしで {0} 秒浮いている	floating {0}s with nothing below
+別方向の2人を同時に攻撃	hit two players in different directions at once
+怪しいプレイヤーはまだいません	No suspicious players yet
+チート検知で見つけたプレイヤー	Players flagged by cheat detection
+チート検知で見つけた人と理由を出す	Lists the players flagged by cheat detection and why

@@ -266,11 +266,18 @@ public final class NativeIme {
         }
     }
 
-    /** Opening the chat with "/" switches the IME to direct (half-width) input for commands. */
+    /**
+     * Opening the chat with "/" switches the IME to direct (half-width) input for commands; with romaji
+     * conversion (and its option) on, every chat opens in direct input. Hankaku/Zenkaku still turns the IME on.
+     */
     private static void onScreenOpened(GuiScreen screen) {
-        if (!(screen instanceof GuiChat) || !Modules.imeCommandAscii.get()) return;
-        GuiTextField tf = JapaneseInput.chatField((GuiChat) screen);
-        if (tf == null || !tf.getText().startsWith("/")) return;
+        if (!(screen instanceof GuiChat)) return;
+        boolean romaji = Modules.chat.enabled && Modules.romajiOn.get() && Modules.romajiAscii.get();
+        if (!romaji) {
+            if (!Modules.imeCommandAscii.get()) return;
+            GuiTextField tf = JapaneseInput.chatField((GuiChat) screen);
+            if (tf == null || !tf.getText().startsWith("/")) return;
+        }
         Pointer himc = imm32.ImmGetContext(hwnd);
         if (himc != null) {
             imm32.ImmSetOpenStatus(himc, false);

@@ -104,17 +104,37 @@ public final class Performance {
                 info.put(e, in);
             }
 
+            double avg = e.getEntityBoundingBox().getAverageEdgeLength();
+            boolean plainSize = !Double.isNaN(avg) && avg >= 0.1;   // then the game never draws it beyond limit
+            // item frames have their own range check (16 * 64 * weight, no bounding box); their weight is set for
+            // that below, so they too are never drawn beyond limit. Leash knots use a fixed 32-block range that
+            // ignores the weight: beyond limit they only skip the ray trace (never hidden there)
+            boolean frameLike = e instanceof net.minecraft.entity.item.EntityItemFrame
+                    || e instanceof net.minecraft.entity.EntityLeashKnot;
+            boolean farSkip = plainSize || frameLike;
+
             boolean hidden = false;
             if (eye != null) {
-                // each entity is checked every 3rd tick, spread over the ticks so the work stays even
-                if ((e.getEntityId() + ticks) % 3 == 0) in.streak = occluded(mc.theWorld, eye, e) ? in.streak + 1 : 0;
+                // beyond the draw distance (plus a margin, so it is traced before it comes into range) it is not
+                // drawn anyway: no ray traces for it
+                double ex = e.posX - eye.xCoord, ey = e.posY - eye.yCoord, ez = e.posZ - eye.zCoord, far = limit + 8.0;
+                if (farSkip && ex * ex + ey * ey + ez * ez > far * far) {
+                    in.streak = 0;
+                } else if ((e.getEntityId() + ticks) % 3 == 0) {
+                    // each entity is checked every 3rd tick, spread over the ticks so the work stays even
+                    in.streak = occluded(mc.theWorld, eye, e) ? in.streak + 1 : 0;
+                }
                 hidden = in.streak >= 2;
             } else {
                 in.streak = 0;
             }
 
-            double avg = e.getEntityBoundingBox().getAverageEdgeLength();
-            if (Double.isNaN(avg) || avg < 0.1) avg = 0.1;
+            if (frameLike) {
+                // item frames / leash knots: the game's range is 16 * 64 * weight (no bounding box)
+                e.renderDistanceWeight = hidden ? 0.0 : Math.min(in.orig, limit / (16.0 * 64.0));
+                continue;
+            }
+            if (!plainSize) avg = 0.1;
             // distance the game will use = avg * 64 * weight = limit; never longer than the entity had before.
             // A weight of 0 means "not drawn at all".
             e.renderDistanceWeight = hidden ? 0.0 : Math.min(in.orig, limit / (64.0 * avg));

@@ -63,8 +63,29 @@ let watch = null;
  * Opens the official download page and waits (up to 15 minutes) for the jar to appear in Downloads.
  * done({ ok, file, version, error }) is called once.
  */
-function startInstall(modsDir, done) {
+function startInstall(modsDir, done, opts = {}) {
   cancelInstall();
+  // busy(): the game runs or is starting. mods/ is not touched then: the downloaded jar stays in Downloads and is put
+  // in once the game is closed (checked every 5 s, until then "やめる" still cancels it)
+  const busy = typeof opts.busy === 'function' ? opts.busy : () => false;
+  const put = async full => {
+    try {
+      const r = await addJar(full, modsDir);
+      done({ ok: true, ...r });
+    } catch (e) {
+      done({ ok: false, error: e.message });
+    }
+  };
+  const putWhenFree = full => {
+    if (!busy()) { put(full); return; }
+    const wait = setInterval(() => {
+      if (watch !== wait) { clearInterval(wait); return; }   // cancelled
+      if (busy()) return;
+      cancelInstall();
+      put(full);
+    }, 5000);
+    watch = wait;
+  };
   shell.openExternal(PAGE);
   const dir = app.getPath('downloads');
   const since = Date.now() - 10000;
@@ -86,12 +107,7 @@ function startInstall(modsDir, done) {
       if (st.mtimeMs < since || st.size < 100000) continue;
       if (sizes.get(n) !== st.size) { sizes.set(n, st.size); continue; }   // still growing (or first look)
       cancelInstall();
-      try {
-        const r = await addJar(full, modsDir);
-        done({ ok: true, ...r });
-      } catch (e) {
-        done({ ok: false, error: e.message });
-      }
+      putWhenFree(full);
       return;
     }
   }, 2000);

@@ -59,7 +59,25 @@ public class StatsCommand extends CommandBase {
         String name = null, modeWord = null;
         Game game = null;
         History.Period period = null;
-        for (String a : args) {
+        // Game, period and mode words win, as before ("/pv bw weekly" = your own weekly Bed Wars). The first word is
+        // a name when it is not one of those words, or when the words after it already fill its slot: "/pv Tag bw"
+        // (a player called "Tag"), "/pv Day total", "/pv sumo uhc".
+        int start = 0;
+        if (args.length > 1 && args[0].matches("[A-Za-z0-9_]{1,16}")) {
+            char k0 = kind(args[0]);
+            boolean clash = false;
+            for (int i = 1; i < args.length; i++) if (k0 != 0 && kind(args[i]) == k0) clash = true;
+            if (k0 == 0 || clash) {
+                name = args[0];
+                start = 1;
+            }
+        }
+        if (args.length == 1 && kind(args[0]) != 0 && args[0].matches("[A-Za-z0-9_]{1,16}")) {
+            // "/pv Tag": your own TNT Tag stats; say how to look up a player with that name instead
+            say("§7" + Lang.f("{0} というプレイヤーなら /pv {0} {1}", args[0], otherWord(args[0])));
+        }
+        for (int i = start; i < args.length; i++) {
+            String a = args[i];
             Game g = Game.byName(a);
             History.Period p = History.Period.byName(a);
             if (g != null && game == null) game = g;
@@ -115,6 +133,23 @@ public class StatsCommand extends CommandBase {
                 else show(id, name, game, Game.Mode.OVERALL, period);
             });
         }, "FzClient-StatsCheck").start();
+    }
+
+    /** 'g' game, 'p' period, 'm' mode, 0 for none (a word that can only be a name). */
+    private static char kind(String a) {
+        if (Game.byName(a) != null) return 'g';
+        if (History.Period.byName(a) != null) return 'p';
+        if (anyMode(a)) return 'm';
+        return 0;
+    }
+
+    /** A second word of the same kind, so "/pv <word> <that>" reads <word> as a player name. */
+    private static String otherWord(String a) {
+        switch (kind(a)) {
+            case 'g': return Game.byName(a) == Game.BEDWARS ? "duels" : "bw";
+            case 'p': return History.Period.byName(a) == History.Period.TOTAL ? "daily" : "total";
+            default: return a.equalsIgnoreCase("uhc") ? "sumo" : "uhc";
+        }
     }
 
     private static boolean anyMode(String a) {

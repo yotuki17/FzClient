@@ -49,6 +49,17 @@ public final class AlbumArt {
         }
     };
 
+    /** Songs whose search failed (network error, server error): not searched again before this time. */
+    private static final Map<String, Long> retryAt = new LinkedHashMap<String, Long>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Long> e) {
+            return size() > 64;
+        }
+    };
+    private static final long RETRY_MS = 5 * 60 * 1000L;
+    /** The search for the song playing now failed: try again at this time (0 = nothing to retry). */
+    private static volatile long retryCurrentAt;
+
     /** Song lengths found by the search (for the progress bar when Windows can't tell us). */
     private static final Map<String, Long> lengths = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -68,7 +79,13 @@ public final class AlbumArt {
 
     /** Called with the song now playing; starts a lookup when it changed. */
     public static void want(String artist, String title) {
-        if (artist.equals(lastArtist) && title.equals(lastTitle)) return; // same as last frame: nothing to do
+        if (artist.equals(lastArtist) && title.equals(lastTitle)) {
+            // same as last frame: nothing to do, unless a failed search for this song is due again
+            long r = retryCurrentAt;
+            if (r == 0 || System.currentTimeMillis() < r) return;
+            wantKey = "";
+        }
+        retryCurrentAt = 0;
         lastArtist = artist;
         lastTitle = title;
         if (title == null || artist.isEmpty() || title.isEmpty()) return;
@@ -77,15 +94,21 @@ public final class AlbumArt {
         wantKey = key;
         BufferedImage hit;
         boolean missing;
+        Long retry;
         synchronized (cache) {
             hit = cache.get(key);
             missing = notFound.containsKey(key);
+            retry = retryAt.get(key);
         }
         if (hit != null) {
             upload(key, hit);
             return;
         }
         if (missing) return;
+        if (retry != null && System.currentTimeMillis() < retry) {
+            retryCurrentAt = retry;
+            return;
+        }
         Thread t = createT(artist, title, key);
         t.start();
     }
@@ -93,18 +116,30 @@ public final class AlbumArt {
     private static @NotNull Thread createT(String artist, String title, String key) {
         Thread t = new Thread(() -> {
             BufferedImage img = null;
+            boolean[] failed = {false};
             try {
-                img = lookup(artist, title, key);
-            } catch (Throwable ignored) {
+                img = lookup(artist, title, key, failed);
+            } catch (Throwable ex) {
+                failed[0] = true;
             }
             if (img == null) {
-                synchronized (cache) {
-                    notFound.put(key, true);
+                if (failed[0]) {
+                    // a network / server problem, not "no cover": try again later
+                    long at = System.currentTimeMillis() + RETRY_MS;
+                    synchronized (cache) {
+                        retryAt.put(key, at);
+                    }
+                    if (key.equals(wantKey)) retryCurrentAt = at;
+                } else {
+                    synchronized (cache) {
+                        notFound.put(key, true);
+                    }
                 }
                 return;
             }
             synchronized (cache) {
                 cache.put(key, img);
+                retryAt.remove(key);
             }
             final BufferedImage done = img;
             Minecraft.getMinecraft().addScheduledTask(() -> {
@@ -137,20 +172,30 @@ public final class AlbumArt {
         return t.trim().isEmpty() ? title : t.trim();
     }
 
-    private static BufferedImage lookup(String artist, String title, String key) throws Exception {
+    /**
+     * The cover, or null. {@code failed[0]} is set when a request went wrong (error status, broken picture), so a
+     * null then means "try again later" rather than "this song has no cover". Exceptions also mean "try again".
+     */
+    private static BufferedImage lookup(String artist, String title, String key, boolean[] failed) throws Exception {
         String song = clean(title);
         String first = artist.split(",")[0].trim();
         for (String country : new String[]{"JP", "US"}) {
             String q = URLEncoder.encode(first + " " + song, "UTF-8");
             String json = get("https://itunes.apple.com/search?media=music&entity=song&limit=8&country=" + country + "&term=" + q);
-            if (json == null) continue;
+            if (json == null) {
+                failed[0] = true;
+                continue;
+            }
             String art = best(json, first, song, key);
             if (art != null) {
                 byte[] data = getBytes(art.replace("100x100bb", "200x200bb"));
-                if (data != null) {
-                    BufferedImage img = ImageIO.read(new java.io.ByteArrayInputStream(data));
-                    if (img != null) return square(img);
+                if (data == null) {
+                    failed[0] = true;
+                    continue;
                 }
+                BufferedImage img = ImageIO.read(new java.io.ByteArrayInputStream(data));
+                if (img != null) return square(img);
+                failed[0] = true;
             }
         }
         return null;

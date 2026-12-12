@@ -155,25 +155,60 @@ public final class Accounts {
         return new File(new File(Minecraft.getMinecraft().mcDataDir, "config"), "fzclient-accounts.json");
     }
 
+    /** The file could not be read at all: it is copied to .bad before the first save overwrites it. */
+    private static boolean loadFailed;
+    /** The file load() read (the main file, or the .tmp left by a save that stopped before the rename). */
+    private static File loadedFrom;
+
+    private static File tmpFile(File f) {
+        return new File(f.getParentFile(), f.getName() + ".tmp");
+    }
+
     private static void load() {
         if (loaded) return;
         loaded = true;
         File f = file();
-        if (!f.isFile()) return;
+        if (!f.isFile()) {
+            // a save that stopped between writing the .tmp and the rename: the .tmp has the accounts
+            File tmp = tmpFile(f);
+            if (!tmp.isFile()) return;
+            f = tmp;
+        }
+        loadedFrom = f;
         Reader r = null;
         try {
             r = new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8);
             JsonObject root = new JsonParser().parse(r).getAsJsonObject();
             for (JsonElement e : root.getAsJsonArray("accounts")) {
-                JsonObject o = e.getAsJsonObject();
-                Account a = new Account(o.get("type").getAsString(), o.get("name").getAsString(), o.get("uuid").getAsString());
-                if (o.has("refresh")) a.refreshSealed = o.get("refresh").getAsString();
-                list.add(a);
+                try {
+                    JsonObject o = e.getAsJsonObject();
+                    Account a = new Account(o.get("type").getAsString(), o.get("name").getAsString(), o.get("uuid").getAsString());
+                    if (o.has("refresh")) a.refreshSealed = o.get("refresh").getAsString();
+                    list.add(a);
+                } catch (Exception bad) {
+                    // one broken entry: skip it, keep the others
+                    System.err.println("[FzClient] Skipped a broken account entry: " + bad);
+                }
             }
         } catch (Exception e) {
+            loadFailed = true;
             System.err.println("[FzClient] Could not read accounts: " + e);
         } finally {
             try { if (r != null) r.close(); } catch (Exception ignored) { }
+        }
+    }
+
+    /** Keeps a copy of an unreadable accounts file (once) so the next save does not wipe it for good. */
+    private static void backupUnreadable() {
+        if (!loadFailed) return;
+        loadFailed = false;
+        File src = loadedFrom;
+        if (src == null || !src.isFile()) return;
+        File bad = new File(file().getParentFile(), file().getName() + ".bad");
+        try {
+            java.nio.file.Files.copy(src.toPath(), bad.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (Exception e) {
+            System.err.println("[FzClient] Could not keep the unreadable accounts file: " + e);
         }
     }
 
@@ -191,7 +226,8 @@ public final class Accounts {
         root.add("accounts", arr);
         File f = file();
         f.getParentFile().mkdirs();
-        File tmp = new File(f.getParentFile(), f.getName() + ".tmp");
+        File tmp = tmpFile(f);
+        backupUnreadable();   // before the .tmp (maybe the file that was read) is written over
         try {
             OutputStream out = new FileOutputStream(tmp);
             try {
@@ -199,8 +235,13 @@ public final class Accounts {
             } finally {
                 out.close();
             }
-            if (f.exists() && !f.delete()) throw new java.io.IOException("cannot replace " + f);
-            if (!tmp.renameTo(f)) throw new java.io.IOException("cannot write " + f);
+            // replace in one step: the old file stays until the new one is in place
+            try {
+                java.nio.file.Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.io.IOException atomicFailed) {
+                java.nio.file.Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (Exception e) {
             System.err.println("[FzClient] Could not save accounts: " + e);
         }

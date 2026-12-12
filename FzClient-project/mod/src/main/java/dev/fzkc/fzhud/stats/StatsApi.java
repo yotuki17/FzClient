@@ -460,9 +460,9 @@ public final class StatsApi {
         }
         if ("Bordic".equals(source) && !d.nicked) {
             PlayerData old = e.data;
-            boolean refetch = topUp(id, name, e, d);
-            if (refetch && old != null && !old.nicked && old.dataAt > d.dataAt) {
-                // Bordic still has the older copy and a fresh one is on its way: keep showing the newer numbers
+            topUp(id, name, e, d);   // a key user gets a fresh copy fetched either way
+            if (old != null && !old.nicked && old.dataAt > d.dataAt) {
+                // Bordic answered with an older copy than the one shown: keep showing the newer numbers
                 // (failedAt holds the next Bordic request back for a while)
                 e.failedAt = System.currentTimeMillis();
                 e.error = null;

@@ -67,7 +67,8 @@ public final class KnownNames {
     private static final Map<String, String> party = new LinkedHashMap<String, String>();
     private static final Map<String, String> dms = new LinkedHashMap<String, String>();
     private static final Map<String, String> requests = new LinkedHashMap<String, String>();
-    private static boolean loaded, dirty;
+    private static boolean loaded;
+    private static volatile boolean dirty;
 
     /** "/f list" or "/g list" pages are being printed (the lines after the header). */
     private long friendListUntil, dotListUntil;
@@ -204,11 +205,80 @@ public final class KnownNames {
         String k = name.toLowerCase(Locale.ROOT);
         if (name.equals(map.get(k))) return;
         map.put(k, name);
-        if (save) { dirty = true; save(); }
+        if (save) changed();
     }
 
     private static void remove(Map<String, String> map, String name, boolean save) {
-        if (map.remove(name.toLowerCase(Locale.ROOT)) != null && save) { dirty = true; save(); }
+        if (map.remove(name.toLowerCase(Locale.ROOT)) != null && save) changed();
+    }
+
+    // ------------------------------------------------------------------ saving (held back a little)
+
+    /** A /f or /g list page teaches dozens of names at once: write the file once, a few seconds after a change. */
+    private static final long SAVE_DELAY_MS = 3000L;
+    private static long changedAt;
+    private static boolean hooked;
+
+    private static void changed() {
+        if (!dirty) changedAt = System.currentTimeMillis();
+        dirty = true;
+        if (!hooked) {   // closing the game before the delay is over still keeps the names
+            hooked = true;
+            try {
+                Runtime.getRuntime().addShutdownHook(new Thread(KnownNames::save, "FzClient-NamesSave"));
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** Set by the disconnect event (network thread): the party and DMs are cleared on the next tick. */
+    private static volatile boolean disconnected;
+
+    @SubscribeEvent
+    public void onTick(net.minecraftforge.fml.common.gameevent.TickEvent.ClientTickEvent event) {
+        if (event.phase != net.minecraftforge.fml.common.gameevent.TickEvent.Phase.END) return;
+        if (disconnected) {
+            disconnected = false;
+            party.clear();
+            dms.clear();
+        }
+        checkAccount();
+        if (dirty && System.currentTimeMillis() - changedAt >= SAVE_DELAY_MS) save();
+    }
+
+    @SubscribeEvent
+    public void onDisconnect(net.minecraftforge.fml.common.network.FMLNetworkEvent.ClientDisconnectionFromServerEvent event) {
+        disconnected = true;   // runs on the network thread: the maps are only touched on the game thread
+    }
+
+    private static long switchTryAt;
+
+    /** Another account signed in (launcher account switch): keep each account's names apart. */
+    private static void checkAccount() {
+        if (!loaded) return;
+        String now = accountId();
+        if (now.equals(loadedFor)) return;
+        long t = System.currentTimeMillis();
+        if (t - switchTryAt < 5000L) return;
+        switchTryAt = t;
+        synchronized (KnownNames.class) {
+            save();   // the old account's section
+            if (dirty) return;   // not saved (file busy / disk error): keep the old names and try again in 5 s
+            friends.clear();
+            guild.clear();
+            party.clear();
+            dms.clear();
+            requests.clear();
+            dirty = false;
+            loaded = false;
+            load();
+        }
+    }
+
+    @SubscribeEvent
+    public void onWorldUnload(net.minecraftforge.event.world.WorldEvent.Unload event) {
+        // only the client world: in singleplayer this also fires on the server thread, which must not read the maps
+        if (event.world.isRemote && dirty) save();   // leaving a world: no waiting
     }
 
     // ------------------------------------------------------------------ file
@@ -217,42 +287,115 @@ public final class KnownNames {
         return new File(new File(Minecraft.getMinecraft().mcDataDir, "config"), "fzclient-names.json");
     }
 
-    private static void load() {
-        if (loaded) return;
-        loaded = true;
+    /** The account the names in memory belong to (session UUID without dashes, lower case; "" if unknown). */
+    private static String loadedFor;
+
+    private static String accountId() {
+        try {
+            Minecraft mc = Minecraft.getMinecraft();
+            if (mc.getSession() == null) return "";
+            String id = null;
+            try {
+                java.util.UUID u = mc.getSession().getProfile().getId();
+                if (u != null) id = u.toString();
+            } catch (Throwable ignored) {
+            }
+            if (id == null) id = mc.getSession().getPlayerID();
+            return id == null ? "" : id.replace("-", "").toLowerCase(Locale.ROOT);
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    /** The whole file, an empty object when there is none, or null when it is there but cannot be read. */
+    private static JsonObject readFile() {
         File f = file();
-        if (!f.isFile()) return;
+        if (!f.isFile()) return new JsonObject();
         Reader r = null;
         try {
             r = new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8);
-            JsonObject o = new JsonParser().parse(r).getAsJsonObject();
-            if (o.has("friends")) for (JsonElement e : o.getAsJsonArray("friends")) friends.put(e.getAsString().toLowerCase(Locale.ROOT), e.getAsString());
-            if (o.has("guild")) for (JsonElement e : o.getAsJsonArray("guild")) guild.put(e.getAsString().toLowerCase(Locale.ROOT), e.getAsString());
+            JsonElement e = new JsonParser().parse(r);
+            return e != null && e.isJsonObject() ? e.getAsJsonObject() : null;
         } catch (Exception ignored) {
+            return null;
         } finally {
             try { if (r != null) r.close(); } catch (Exception ignored) { }
         }
     }
 
-    private static void save() {
-        if (!dirty) return;
+    private static void readNames(JsonObject o, String key, Map<String, String> into) {
+        if (o == null || !o.has(key) || !o.get(key).isJsonArray()) return;
+        for (JsonElement e : o.getAsJsonArray(key)) into.put(e.getAsString().toLowerCase(Locale.ROOT), e.getAsString());
+    }
+
+    /**
+     * File layout: {"accounts":{"&lt;uuid&gt;":{"friends":[...],"guild":[...]}}}. The old shared top-level lists
+     * (before names were kept per account) go to the first account that has no section yet.
+     */
+    private static synchronized void load() {
+        if (loaded) return;
+        loaded = true;
+        loadedFor = accountId();
+        try {
+            JsonObject o = readFile();
+            if (o == null) return;   // unreadable: kept aside as .bad by the next save
+            JsonObject accounts = o.has("accounts") && o.get("accounts").isJsonObject() ? o.getAsJsonObject("accounts") : null;
+            if (accounts != null && accounts.has(loadedFor) && accounts.get(loadedFor).isJsonObject()) {
+                JsonObject mine = accounts.getAsJsonObject(loadedFor);
+                readNames(mine, "friends", friends);
+                readNames(mine, "guild", guild);
+            } else if (o.has("friends") || o.has("guild")) {
+                readNames(o, "friends", friends);
+                readNames(o, "guild", guild);
+                changed();   // moved into this account's section (and out of the top level) on the next save
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Synchronized: also run by the shutdown hook. Only this account's section of the file is replaced. */
+    private static synchronized void save() {
+        if (!dirty || loadedFor == null) return;
         dirty = false;
-        JsonObject o = new JsonObject();
-        JsonArray f = new JsonArray(), g = new JsonArray();
-        for (String n : friends.values()) f.add(new com.google.gson.JsonPrimitive(n));
-        for (String n : guild.values()) g.add(new com.google.gson.JsonPrimitive(n));
-        o.add("friends", f);
-        o.add("guild", g);
         try {
             File file = file();
+            JsonObject o = readFile();
+            if (o == null) {
+                // a broken file holds the other accounts' names too: keep a copy before writing a new one
+                File bad = new File(file.getPath() + ".bad");
+                bad.delete();
+                file.renameTo(bad);
+                o = new JsonObject();
+            }
+            JsonObject accounts = o.has("accounts") && o.get("accounts").isJsonObject() ? o.getAsJsonObject("accounts") : new JsonObject();
+            JsonObject mine = new JsonObject();
+            JsonArray f = new JsonArray(), g = new JsonArray();
+            for (String n : friends.values()) f.add(new com.google.gson.JsonPrimitive(n));
+            for (String n : guild.values()) g.add(new com.google.gson.JsonPrimitive(n));
+            mine.add("friends", f);
+            mine.add("guild", g);
+            accounts.add(loadedFor, mine);
+            o.remove("friends");   // the old shared lists: now in an account section
+            o.remove("guild");
+            o.add("accounts", accounts);
             file.getParentFile().mkdirs();
-            OutputStream out = new FileOutputStream(file);
+            // written next to it and then moved over it: a crash mid-write cannot leave a half file
+            File tmp = new File(file.getPath() + ".tmp");
+            OutputStream out = new FileOutputStream(tmp);
             try {
                 out.write(o.toString().getBytes(StandardCharsets.UTF_8));
             } finally {
                 out.close();
             }
-        } catch (Exception ignored) {
+            try {
+                java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (Exception atomicFailed) {
+                java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (Exception e) {
+            dirty = true;   // keep the names: tried again on the next save
+            changedAt = System.currentTimeMillis();
         }
     }
 }

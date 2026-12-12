@@ -215,7 +215,7 @@ public final class Cosmetics {
     private static boolean isMe(EntityPlayer p) {
         Minecraft mc = Minecraft.getMinecraft();
         if (p == mc.thePlayer) return true;
-        UUID me = mc.getSession() != null && mc.getSession().getProfile() != null ? mc.getSession().getProfile().getId() : null;
+        UUID me = account().id;   // cached per Session: getProfile() parses the UUID with a regex every call
         return me != null && me.equals(p.getUniqueID());
     }
 
@@ -233,12 +233,15 @@ public final class Cosmetics {
 
     /** What this player wears, or null for nothing. Never anything on invisible players. */
     public static Equip of(EntityPlayer p) {
-        if (p == null || invisible(p)) return null;
+        if (p == null) return null;
+        // Cosmetics off: you wear nothing (mine() is empty) and others are not shown, so skip all the checks.
+        if (!Modules.cosmetics.enabled) return null;
+        if (invisible(p)) return null;
         if (isMe(p)) {
             Equip e = worn();
             return e.empty() ? null : e;
         }
-        if (!Modules.cosmetics.enabled || !Modules.cosOthers.get() || !FzUsers.uses(p.getUniqueID())) return null;
+        if (!Modules.cosmetics.enabled || !Modules.cosOthers.get() || !FzUsers.isUser(p.getUniqueID())) return null;
         return others.get(p.getUniqueID());
     }
 

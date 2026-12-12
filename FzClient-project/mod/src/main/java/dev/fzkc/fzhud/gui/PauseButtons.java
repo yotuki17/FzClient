@@ -191,6 +191,7 @@ public class PauseButtons {
         List<File> shots = Shots.newest(3);
         for (int i = 0; i < shots.size(); i++) {
             float[] t = thumb(gui, i);
+            if (t[1] + t[3] > vh - 4) break;   // not drawn (no room), so not clickable either
             if (Ui.inside(mx, my, t[0], t[1], t[2], t[3])) {
                 UiSound.click();
                 open(gui, 3, shots.get(i));

@@ -16,7 +16,6 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
 import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
 
@@ -426,8 +425,10 @@ public final class AuraFx {
 
     /** Moves every sprite one tick and drops the old ones. */
     public static void update(List<P> list) {
-        for (Iterator<P> it = list.iterator(); it.hasNext(); ) {
-            P p = it.next();
+        // the live ones are moved down in place and the end cut once (no array shift per removed sprite)
+        int n = list.size(), keep = 0;
+        for (int i = 0; i < n; i++) {
+            P p = list.get(i);
             p.px = p.x;
             p.py = p.y;
             p.pz = p.z;
@@ -445,12 +446,18 @@ public final class AuraFx {
             p.x += p.vx + (p.sway != 0 ? Math.sin((p.age + p.color) * .2) * p.sway : 0);
             p.y += p.vy + (p.bob != 0 ? Math.cos(p.age * .25) * p.bob : 0);
             p.z += p.vz;
-            if (++p.age >= p.life) it.remove();
+            if (++p.age >= p.life) continue;
+            if (keep != i) list.set(keep, p);
+            keep++;
         }
+        if (keep < n) list.subList(keep, n).clear();
         if (list.size() > MAX) list.subList(0, list.size() - MAX).clear();   // the oldest go, in one step
     }
 
     // ------------------------------------------------------------------ world
+
+    /** The world the particles belong to (they are dropped when it changes). */
+    private static Object lastWorld;
 
     @SubscribeEvent
     public void onTick(TickEvent.ClientTickEvent event) {
@@ -458,7 +465,12 @@ public final class AuraFx {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.theWorld == null) {
             world.clear();
+            lastWorld = null;
             return;
+        }
+        if (mc.theWorld != lastWorld) {   // new lobby: the old one's particles go
+            world.clear();
+            lastWorld = mc.theWorld;
         }
         if (mc.isGamePaused()) return;
         tick++;

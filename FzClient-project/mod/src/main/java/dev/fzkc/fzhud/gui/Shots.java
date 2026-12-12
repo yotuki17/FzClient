@@ -31,6 +31,9 @@ public final class Shots {
     /** One picture size: thumbnails (tiles) and the large view. */
     public static final int THUMB = 320, LARGE = 1600;
     private static final int KEEP = 72;
+    /** Large pictures are big (up to 1600 px), so only a few are kept. */
+    private static final int KEEP_LARGE = 3;
+    private static final String LARGE_SUFFIX = "|" + LARGE;
 
     public static final class Pic {
         public ResourceLocation rl;
@@ -48,6 +51,8 @@ public final class Shots {
     private static final ConcurrentLinkedQueue<Object[]> ready = new ConcurrentLinkedQueue<Object[]>();
     /** key (path|modified|size) -> picture; access order, so the least recently used is first. */
     private static final LinkedHashMap<String, Pic> pics = new LinkedHashMap<String, Pic>(16, .75f, true);
+    /** The large pictures (key ends with |LARGE); access order, kept apart so they do not pile up. */
+    private static final LinkedHashMap<String, Pic> bigs = new LinkedHashMap<String, Pic>(4, .75f, true);
     private static final Map<String, Boolean> pending = new HashMap<String, Boolean>();
 
     private static File[] list;
@@ -82,7 +87,7 @@ public final class Shots {
     public static Pic get(File f, int size) {
         uploadReady();
         String key = f.getPath() + "|" + f.lastModified() + "|" + size;
-        Pic p = pics.get(key);
+        Pic p = mapFor(key).get(key);
         if (p != null) return p;
         if (pending.containsKey(key)) return null;
         pending.put(key, Boolean.TRUE);
@@ -117,7 +122,8 @@ public final class Shots {
         Object[] r;
         while ((r = ready.poll()) != null) {
             String key = (String) r[0];
-            pending.remove(key);
+            // a large picture nobody waits for any more (freeLarge ran while it was read): drop it
+            if (pending.remove(key) == null && key.endsWith(LARGE_SUFFIX)) continue;
             BufferedImage img = (BufferedImage) r[1];
             Pic p = new Pic();
             if (img != null) {
@@ -126,14 +132,32 @@ public final class Shots {
                 p.w = img.getWidth();
                 p.h = img.getHeight();
             }
-            pics.put(key, p);
+            mapFor(key).put(key, p);
         }
         // free the least recently used ones
-        while (pics.size() > KEEP) {
-            String oldest = pics.keySet().iterator().next();
-            Pic p = pics.remove(oldest);
+        evict(pics, KEEP);
+        evict(bigs, KEEP_LARGE);
+    }
+
+    private static LinkedHashMap<String, Pic> mapFor(String key) {
+        return key.endsWith(LARGE_SUFFIX) ? bigs : pics;
+    }
+
+    private static void evict(LinkedHashMap<String, Pic> m, int keep) {
+        while (m.size() > keep) {
+            String oldest = m.keySet().iterator().next();
+            Pic p = m.remove(oldest);
             if (p != null && p.rl != null) Minecraft.getMinecraft().getTextureManager().deleteTexture(p.rl);
         }
+    }
+
+    /** Frees every large picture (the gallery was closed). Ones still being read are dropped when they arrive. */
+    public static void freeLarge() {
+        for (Pic p : bigs.values()) {
+            if (p != null && p.rl != null) Minecraft.getMinecraft().getTextureManager().deleteTexture(p.rl);
+        }
+        bigs.clear();
+        pending.keySet().removeIf(k -> k.endsWith(LARGE_SUFFIX));
     }
 
     /** The newest n screenshots. */

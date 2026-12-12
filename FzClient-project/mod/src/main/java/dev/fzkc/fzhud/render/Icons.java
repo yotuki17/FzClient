@@ -116,7 +116,8 @@ public final class Icons {
         for (int i = 0; i < KEYS.length; i++) INDEX.put(KEYS[i], i);
     }
 
-    private static boolean filtered;
+    /** Stamp.resources when the smooth filter was last set (a resource reload makes a new texture). */
+    private static int filteredStamp = -1;
 
     /** Draws the icon for a module id (or "cat_xxx"); unknown ids get a plain circle. */
     public static void draw(String key, float x, float y, float size, int argb) {
@@ -127,11 +128,11 @@ public final class Icons {
         int c = R.solid(argb);
 
         Minecraft.getMinecraft().getTextureManager().bindTexture(ATLAS);
-        if (!filtered) {
-            // smooth scaling for the small sizes the menu uses (set once; it is stored with the texture)
+        if (filteredStamp != dev.fzkc.fzhud.util.Stamp.resources) {
+            // smooth scaling for the small sizes the menu uses (stored with the texture; set again after a reload)
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-            filtered = true;
+            filteredStamp = dev.fzkc.fzhud.util.Stamp.resources;
         }
         GlStateManager.enableTexture2D();
         GlStateManager.enableBlend();

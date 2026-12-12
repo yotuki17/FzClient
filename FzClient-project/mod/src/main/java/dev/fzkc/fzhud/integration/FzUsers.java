@@ -119,6 +119,19 @@ public final class FzUsers {
         return Modules.fzUsersOthers.get() && users.contains(id);
     }
 
+    /** Like uses(), but also when the FzClient logo for others is turned off (cosmetics still need to know). */
+    public static boolean isUser(UUID id) {
+        if (id == null) return false;
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.thePlayer != null && id.equals(mc.thePlayer.getUniqueID())) return true;
+        return users.contains(id);
+    }
+
+    /** Whether others are checked at all: for the logo, or for showing their cosmetics. */
+    private static boolean checkOthers() {
+        return Modules.fzUsersOthers.get() || (Modules.cosmetics.enabled && Modules.cosOthers.get());
+    }
+
     /** The players seen using FzClient (from the last checks of your tab list). */
     public static List<UUID> known() {
         synchronized (users) {
@@ -133,7 +146,7 @@ public final class FzUsers {
         if (ENDPOINT.isEmpty()) return;
         Minecraft mc = Minecraft.getMinecraft();
         // the list is sent every 5 seconds: gathering it twice a second is plenty
-        if (++listTicks % 10 == 0 && mc.getNetHandler() != null && mc.thePlayer != null && Modules.fzUsersOthers.get()) {
+        if (++listTicks % 10 == 0 && mc.getNetHandler() != null && mc.thePlayer != null && checkOthers()) {
             List<UUID> ids = new ArrayList<UUID>();
             for (NetworkPlayerInfo info : mc.getNetHandler().getPlayerInfoMap()) {
                 if (info.getGameProfile() != null && info.getGameProfile().getId() != null) ids.add(info.getGameProfile().getId());
@@ -196,7 +209,7 @@ public final class FzUsers {
                 }
 
                 // who in this lobby uses FzClient
-                if (!Modules.fzUsersOthers.get()) continue;
+                if (!checkOthers()) continue;
                 List<UUID> ask = new ArrayList<UUID>();
                 for (UUID id : lobby) {
                     Long t = checkedAt.get(id);

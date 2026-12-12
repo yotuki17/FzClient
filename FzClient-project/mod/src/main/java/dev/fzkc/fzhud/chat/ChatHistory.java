@@ -94,7 +94,7 @@ public final class ChatHistory {
             Runtime.getRuntime().addShutdownHook(new Thread(ChatHistory::save, "FzClient-ChatSave"));
         }
         long now = System.currentTimeMillis();
-        if (restored && now > nextSave) {
+        if (restored && now > nextSave && Modules.chatHistoryEnabled() && Modules.historySent.get()) {
             nextSave = now + 60000L;
             int h = mc.ingameGUI.getChatGUI().getSentMessages().hashCode();
             if (h != savedHash) {

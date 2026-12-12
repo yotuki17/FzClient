@@ -1,12 +1,17 @@
 package dev.fzkc.fzhud.cosmetic;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.GLAllocation;
+import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.util.ResourceLocation;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.InputStream;
+import java.nio.IntBuffer;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -44,6 +49,7 @@ public final class AnimatedCapes {
         ResourceLocation rl;
         long drawnAt;
         boolean failed;
+        boolean fullUpload;    // last upload was a whole (anaglyph) one: the next normal one is whole too
 
         Cape(String id) { this.id = id; }
 
@@ -102,7 +108,8 @@ public final class AnimatedCapes {
                 }
             }
             if ("starry".equals(c.id)) loadStars(c);
-            c.tex = new DynamicTexture(img);
+            c.tex = new DynamicTexture(img);   // the first upload is the whole picture
+            c.fullUpload = mc.gameSettings != null && mc.gameSettings.anaglyph;
             c.rl = mc.getTextureManager().getDynamicTextureLocation("fzclient_cape_" + c.id, c.tex);
         } catch (Throwable t) {
             c.failed = true;
@@ -141,11 +148,13 @@ public final class AnimatedCapes {
     private static void draw(Cape c, double t) {
         if (c.starAt != null) {   // only its stars change: no copy of the whole picture
             starryMap(c, t);
-            c.tex.updateDynamicTexture();
+            uploadFace(c);
             return;
         }
         int[] data = c.tex.getTextureData();
-        System.arraycopy(c.base, 0, data, 0, c.base.length);
+        // only the outside face is ever drawn over: put back just its rows (the rest stays as loaded)
+        int fw = c.fw(), fh = c.fh();
+        for (int y = c.s; y < c.s + fh; y++) System.arraycopy(c.base, y * c.w + c.s, data, y * c.w + c.s, fw);
         px = data;
         cur = c;
         if ("fireflies".equals(c.id)) fireflies(t);
@@ -164,9 +173,40 @@ public final class AnimatedCapes {
         else if ("koi".equals(c.id)) koi(t);
         else if ("ghost".equals(c.id)) ghost(t);
         else if ("royal".equals(c.id)) royal(t);
-        c.tex.updateDynamicTexture();
+        uploadFace(c);
         px = null;
         cur = null;
+    }
+
+    /** The outside face, packed row by row (reused: one face at a time, on the render thread). */
+    private static IntBuffer faceBuf;
+
+    /**
+     * Uploads only the outside face (the one part that changes) instead of the whole texture. Same format and the
+     * same texture settings as DynamicTexture.updateDynamicTexture (TextureUtil.uploadTexture): BGRA,
+     * UNSIGNED_INT_8_8_8_8_REV, level 0, nearest filtering, repeat. The face is packed into its own buffer, so the
+     * GL unpack state (row length, skips) is never touched.
+     */
+    private static void uploadFace(Cape c) {
+        Minecraft mc = Minecraft.getMinecraft();
+        boolean anaglyph = mc.gameSettings != null && mc.gameSettings.anaglyph;
+        if (anaglyph || c.fullUpload) {   // 3D anaglyph recolours the whole picture on upload (and back after it)
+            c.tex.updateDynamicTexture();
+            c.fullUpload = anaglyph;
+            return;
+        }
+        int fw = c.fw(), fh = c.fh(), n = fw * fh;
+        if (faceBuf == null || faceBuf.capacity() < n) faceBuf = GLAllocation.createDirectIntBuffer(n);
+        int[] data = c.tex.getTextureData();
+        faceBuf.clear();
+        for (int y = c.s; y < c.s + fh; y++) faceBuf.put(data, y * c.w + c.s, fw);
+        faceBuf.flip();
+        GlStateManager.bindTexture(c.tex.getGlTextureId());
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
+        GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, c.s, c.s, fw, fh, GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, faceBuf);
     }
 
     /** Units: the outside face is 40 x 64 units whatever the texture size (2 units = 1 cape pixel at 128x64). */

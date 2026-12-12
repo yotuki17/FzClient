@@ -36,6 +36,14 @@ public class DevTest {
             if (t == 60) models(mc);
             return;
         }
+        if ("acsynth".equals(MODE)) {
+            // cheat detection with made-up players, no world needed
+            if (t == 40) {
+                dev.fzkc.fzhud.anticheat.AcSelfTest.run();
+                mc.shutdown();
+            }
+            return;
+        }
         if ("launchenv".equals(MODE)) {
             // the launcher's values from the environment: only yes/no is logged, never a value
             if (t == 60) {
@@ -83,6 +91,7 @@ public class DevTest {
         else if ("f3win".equals(MODE)) f3win(mc, w);
         else if ("xbutton".equals(MODE)) xbutton(mc, w);
         else if ("ime".equals(MODE)) ime(mc, w);
+        else if ("romaji".equals(MODE)) romaji(mc, w);
         else if ("chunks".equals(MODE)) ChunkBench.tick(mc, w);
         else if ("vc".equals(MODE)) vc(mc, w);
         else if ("badge".equals(MODE)) badge(mc, w);
@@ -93,6 +102,7 @@ public class DevTest {
         else if ("bwhud".equals(MODE)) bwHud(mc, w);
         else if ("hudedit2".equals(MODE)) hudEdit2(mc, w);
         else if ("fixes".equals(MODE)) fixes(mc, w);
+        else if ("anticheat".equals(MODE)) dev.fzkc.fzhud.anticheat.AcGameTest.tick(mc, w);
         else if ("fzlink".equals(MODE)) {
             // /fzlink: a bad code shows the usage, a good one with an offline account says "Microsoft only"
             if (w == 40) net.minecraftforge.client.ClientCommandHandler.instance.executeCommand(mc.thePlayer, "/fzlink 12");
@@ -504,6 +514,101 @@ public class DevTest {
     interface Imm32 extends com.sun.jna.win32.StdCallLibrary {
         com.sun.jna.Pointer ImmGetContext(com.sun.jna.Pointer hwnd);
         boolean ImmReleaseContext(com.sun.jna.Pointer hwnd, com.sun.jna.Pointer himc);
+        boolean ImmGetOpenStatus(com.sun.jna.Pointer himc);
+        boolean ImmSetOpenStatus(com.sun.jna.Pointer himc, boolean open);
+    }
+
+    /** The test window's IME on/off (Japanese input) state; set it when open is not null. */
+    private static String imeOpen(Boolean open) {
+        try {
+            java.lang.reflect.Field f = org.lwjgl.opengl.Display.class.getDeclaredField("display_impl");
+            f.setAccessible(true);
+            Object impl = f.get(null);
+            java.lang.reflect.Field h = impl.getClass().getDeclaredField("hwnd");
+            h.setAccessible(true);
+            com.sun.jna.Pointer hwnd = new com.sun.jna.Pointer(h.getLong(impl));
+            Imm32 imm = (Imm32) com.sun.jna.Native.loadLibrary("imm32", Imm32.class);
+            com.sun.jna.Pointer c = imm.ImmGetContext(hwnd);
+            if (c == null) return "no-context";
+            try {
+                if (open != null) imm.ImmSetOpenStatus(c, open);
+                return imm.ImmGetOpenStatus(c) ? "open" : "closed";
+            } finally {
+                imm.ImmReleaseContext(hwnd, c);
+            }
+        } catch (Throwable t) {
+            return "error " + t;
+        }
+    }
+
+    /** Puts one key press (down and up) into LWJGL's keyboard queue, as if typed in the test window. */
+    private static void pressKey(int key, char ch) {
+        try {
+            java.lang.reflect.Field f = org.lwjgl.input.Keyboard.class.getDeclaredField("readBuffer");
+            f.setAccessible(true);
+            java.nio.ByteBuffer b = (java.nio.ByteBuffer) f.get(null);
+            b.compact();
+            long t = System.nanoTime();
+            b.putInt(key).put((byte) 1).putInt(ch).putLong(t).put((byte) 0);
+            b.putInt(key).put((byte) 0).putInt(0).putLong(t + 1000).put((byte) 0);
+            b.flip();
+        } catch (Throwable e) {
+            LOG.error("romaji pressKey", e);
+        }
+    }
+
+    private static String sentTail(Minecraft mc) {
+        java.util.List<String> s = mc.ingameGUI.getChatGUI().getSentMessages();
+        return s.isEmpty() ? "(none)" : s.get(s.size() - 1);
+    }
+
+    /**
+     * Romaji conversion: the chat opens in direct input (IME closed), the preview shows the Japanese, Enter sends it
+     * (kanji cached, and Enter before Google answered), and the separate input box path (sendConverted) converts too.
+     */
+    private void romaji(Minecraft mc, int w) {
+        if (w == 20) {
+            Modules.chat.enabled = true;
+            Modules.romajiOn.value = true;
+            Modules.romajiKanji.value = true;
+            Modules.romajiAscii.value = true;
+            LOG.info("romaji ime before (set open): " + imeOpen(true));
+        }
+        if (w == 40) mc.displayGuiScreen(new net.minecraft.client.gui.GuiChat());
+        if (w == 50) LOG.info("romaji ime in chat: " + imeOpen(null));
+        if (w == 52) LOG.info("romaji ime switched on by hand (like Hankaku/Zenkaku): " + imeOpen(true));
+        if (w == 55) {
+            net.minecraft.client.gui.GuiTextField tf = dev.fzkc.fzhud.chat.JapaneseInput.chatField((net.minecraft.client.gui.GuiChat) mc.currentScreen);
+            tf.setText("arigatou");
+        }
+        if (w == 95) shot(mc, "romaji_preview_arigatou");
+        if (w == 100) pressKey(org.lwjgl.input.Keyboard.KEY_RETURN, '\r');
+        if (w == 110) LOG.info("romaji sent 1 (cached, Enter): " + sentTail(mc) + " screen=" + mc.currentScreen);
+        // Enter right away, before Google answered: held back, then the kanji (or hiragana after 2 s)
+        if (w == 120) mc.displayGuiScreen(new net.minecraft.client.gui.GuiChat());
+        if (w == 125) {
+            net.minecraft.client.gui.GuiTextField tf = dev.fzkc.fzhud.chat.JapaneseInput.chatField((net.minecraft.client.gui.GuiChat) mc.currentScreen);
+            LOG.info("romaji ime on the next chat open (want closed): " + imeOpen(null));
+            tf.setText("konnichiha");
+            pressKey(org.lwjgl.input.Keyboard.KEY_RETURN, '\r');
+        }
+        if (w == 127) LOG.info("romaji 2 right after Enter: last=" + sentTail(mc) + " screen=" + mc.currentScreen);
+        if (w == 180) LOG.info("romaji sent 2 (Enter before Google): " + sentTail(mc) + " screen=" + mc.currentScreen);
+        // the separate input box path
+        if (w == 190) dev.fzkc.fzhud.chat.Romaji.sendConverted("otsukaresama");
+        if (w == 250) LOG.info("romaji sent 3 (input box, kanji): " + sentTail(mc));
+        if (w == 255) { Modules.romajiKanji.value = false; dev.fzkc.fzhud.chat.Romaji.sendConverted("wakatta"); }
+        if (w == 258) LOG.info("romaji sent 4 (input box, kana only): " + sentTail(mc));
+        if (w == 260) dev.fzkc.fzhud.chat.Romaji.sendConverted("gg");
+        if (w == 262) LOG.info("romaji sent 5 (english stays): " + sentTail(mc));
+        if (w == 265) { Modules.romajiKanji.value = true; mc.displayGuiScreen(new net.minecraft.client.gui.GuiChat()); }
+        if (w == 270) LOG.info("romaji ime set on in chat: " + imeOpen(true));
+        if (w == 272) mc.displayGuiScreen(null);
+        if (w == 275) { Modules.romajiAscii.value = false; mc.displayGuiScreen(new net.minecraft.client.gui.GuiChat()); }
+        if (w == 285) LOG.info("romaji ime with the option off (want open, as before): " + imeOpen(null));
+        if (w == 288) Modules.romajiAscii.value = true;
+        if (w == 290) shot(mc, "romaji_chat_result");
+        if (w == 300) { mc.displayGuiScreen(null); LOG.info("romaji done"); mc.shutdown(); }
     }
 
     /** Whether the game window has an IME right now (it should only while a text screen is open). */

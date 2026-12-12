@@ -50,6 +50,14 @@ public final class Tracker {
         return tpsText;
     }
 
+    /** The average server tick rate of the last time updates, 20 when nothing is known yet. */
+    public static synchronized float tpsValue() {
+        if (tpsCount == 0) return 20f;
+        float sum = 0;
+        for (int i = 0; i < tpsCount; i++) sum += tpsSamples[i];
+        return sum / tpsCount;
+    }
+
     public static synchronized void resetTps() {
         tpsCount = 0;
         tpsText = null;

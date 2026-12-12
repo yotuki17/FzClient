@@ -31,7 +31,7 @@ public final class Config {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Charset UTF8 = Charset.forName("UTF-8");
     /** Bump when a default needs to be re-applied to existing config files. */
-    private static final int VERSION = 2;
+    private static final int VERSION = 3;
 
     private static File file() {
         return new File(new File(Minecraft.getMinecraft().mcDataDir, "config"), "fzclient.json");
@@ -81,6 +81,8 @@ public final class Config {
 
             // v2: Nametags now starts OFF because it clashed with other nametag mods
             if (version < 2) Modules.nametags.enabled = false;
+            // v3: Snaplook's default moved from V (the VC push-to-talk default) to B; options.txt keeps the old V
+            if (version < 3) dev.fzkc.fzhud.feature.Snaplook.moveOffV = true;
 
             if (root.has("keybinds") && root.get("keybinds").isJsonObject()) {
                 dev.fzkc.fzhud.feature.KeyCombos.load(root.getAsJsonObject("keybinds"));

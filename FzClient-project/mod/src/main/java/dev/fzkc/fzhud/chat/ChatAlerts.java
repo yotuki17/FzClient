@@ -49,18 +49,16 @@ public final class ChatAlerts {
         String body = plain.substring(colon + 2);
         if (containsWord(sender, me)) return; // our own message
 
-        if (party && Modules.chatPartySound.get()) {
-            play(1.4f);
-            return;
-        }
-        if (Modules.chatMentionSound.get() && mentioned(body, me)) {
-            play(1.8f);
-            if (Modules.chatMentionMark.get()) {
-                IChatComponent marked = new ChatComponentText(EnumChatFormatting.GOLD + "" + EnumChatFormatting.BOLD + "@ "
-                        + EnumChatFormatting.RESET);
-                marked.appendSibling(event.message);
-                event.message = marked;
-            }
+        boolean mentioned = mentioned(body, me);
+        if (party && Modules.chatPartySound.get()) play(1.4f);
+        else if (mentioned && Modules.chatMentionSound.get()) play(1.8f);
+
+        // the mark does not depend on the sound, and party lines get it too
+        if (mentioned && Modules.chatMentionMark.get()) {
+            IChatComponent marked = new ChatComponentText(EnumChatFormatting.GOLD + "" + EnumChatFormatting.BOLD + "@ "
+                    + EnumChatFormatting.RESET);
+            marked.appendSibling(event.message);
+            event.message = marked;
         }
     }
 

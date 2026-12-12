@@ -14,6 +14,7 @@ import net.minecraft.client.gui.GuiMainMenu;
 import net.minecraft.client.gui.GuiMultiplayer;
 import net.minecraft.client.gui.GuiNewChat;
 import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.client.gui.GuiUtilRenderComponents;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.renderer.GlStateManager;
@@ -304,11 +305,26 @@ public final class Utilities {
             int idx = my / mc.fontRendererObj.FONT_HEIGHT + scroll;
             if (idx < 0 || idx >= drawn.size()) return null;
             ChatLine piece = drawn.get(idx);
-            // the full (unwrapped) message has the same counter
+            if (chat instanceof dev.fzkc.fzhud.chat.FzChat) {
+                // the chat box knows which message each drawn line came from
+                return ((dev.fzkc.fzhud.chat.FzChat) chat).messageOf(piece);
+            }
+            // walk both lists (newest first): each full message is wrapped into a known number of drawn lines.
+            // Matching by counter alone picks the wrong one when several messages came in the same tick.
+            int width = MathHelper.floor_float(chat.getChatWidth() / chat.getChatScale());
+            int at = 0;
             for (ChatLine l : all) {
-                if (l.getUpdatedCounter() == piece.getUpdatedCounter() && l.getChatLineID() == piece.getChatLineID()) {
+                int n;
+                try {
+                    n = Math.max(1, GuiUtilRenderComponents.splitText(l.getChatComponent(), width, mc.fontRendererObj, false, false).size());
+                } catch (Throwable t) {
+                    n = 1;
+                }
+                if (idx < at + n) {
                     return EnumChatFormatting.getTextWithoutFormattingCodes(l.getChatComponent().getUnformattedText());
                 }
+                at += n;
+                if (at >= drawn.size()) break;
             }
             return EnumChatFormatting.getTextWithoutFormattingCodes(piece.getChatComponent().getUnformattedText());
         } catch (Throwable t) {

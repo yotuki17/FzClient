@@ -62,6 +62,8 @@ public class TargetHud extends HudElement {
     /** Something you hit in melee, waiting for its hurt animation to confirm that the hit did damage. */
     private EntityLivingBase pending;
     private long pendingAt;
+    /** The world seen last tick (the hurt maps are cleared when it changes). */
+    private Object lastWorld;
     /** hurtTime of every living entity last tick, and when each one was last hurt (System.nanoTime). */
     private final java.util.WeakHashMap<EntityLivingBase, Integer> lastHurtTime = new java.util.WeakHashMap<EntityLivingBase, Integer>();
     private final java.util.WeakHashMap<EntityLivingBase, Long> hurtAt = new java.util.WeakHashMap<EntityLivingBase, Long>();
@@ -88,8 +90,18 @@ public class TargetHud extends HudElement {
             if (!lastHurtTime.isEmpty()) lastHurtTime.clear();
             if (!hurtAt.isEmpty()) hurtAt.clear();
             pending = null;
+            target = null;
+            lastWorld = null;
             return;
         }
+        // a new world (lobby change): forget the old one's entities so it can be freed
+        if (mc.theWorld != lastWorld) {
+            lastWorld = mc.theWorld;
+            lastHurtTime.clear();
+            hurtAt.clear();
+        }
+        if (target != null && (target.isDead || target.worldObj != mc.theWorld)) target = null;
+        if (pending != null && pending.worldObj != mc.theWorld) pending = null;
         long now = System.nanoTime();
         for (net.minecraft.entity.Entity e : mc.theWorld.loadedEntityList) {
             if (!(e instanceof EntityLivingBase) || e == mc.thePlayer) continue;

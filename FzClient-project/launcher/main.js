@@ -164,9 +164,12 @@ function windowSize() {
   const area = screen.getPrimaryDisplay().workAreaSize;
   const saved = settings.get().winSize || {};
   const fit = (want, max, min) => Math.max(min, Math.min(want, max));
+  // a small screen (or big scaling): the minimum shrinks with it, so the window never ends up bigger than the screen
+  const minW = Math.min(900, area.width), minH = Math.min(560, area.height);
   return {
-    width: fit(saved.width || 1300, area.width - 40, 900),
-    height: fit(saved.height || 800, area.height - 40, 560),
+    width: fit(saved.width || 1300, area.width - 40, minW),
+    height: fit(saved.height || 800, area.height - 40, minH),
+    minW, minH,
     maximized: !!saved.maximized,
   };
 }
@@ -180,7 +183,7 @@ function rememberSize() {
 function createWindow() {
   const size = windowSize();
   win = new BrowserWindow({
-    width: size.width, height: size.height, minWidth: 900, minHeight: 560,
+    width: size.width, height: size.height, minWidth: size.minW, minHeight: size.minH,
     // a Mac keeps its own window buttons (top left) over the page's title bar; Windows draws them in the page
     ...(MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 16 } } : { frame: false }),
     backgroundColor: '#0B1416', show: false, title: 'FzClient Launcher',
@@ -218,6 +221,8 @@ if (!app.requestSingleInstanceLock()) {
     trimLog();
     // a Mac: only the usual app / edit / window menus (no reload or developer tools that would break a download)
     if (MAC) Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
+    // Windows / Linux: no menu at all, so Ctrl+R cannot reload the page (a reload loses a running mic test or download)
+    else Menu.setApplicationMenu(null);
     // before anything can download into the update folder (the mod check starts once the window has loaded)
     try {
       const d = dirs();
@@ -497,7 +502,7 @@ async function modJob(fn) {
   try { return await fn(); } finally { modWork--; }
 }
 ipcMain.handle('mods:setVersion', (e, file, versionId, pin) => modJob(async () => {
-  if (running) throw new Error('Minecraft を閉じてから変更してください');
+  checkModsFree();
   const m = await installedMod(file);
   if (!m.project) throw new Error('手動で追加した MOD はバージョンを選べません');
   if (m.managed) throw new Error('自動で入る軽量化 MOD はランチャーが最新にします');
@@ -562,10 +567,11 @@ ipcMain.handle('optifine:status', () => ({
   preset: settings.get().ofPreset || '', canRevert: optifine.hasBackup(),
 }));
 ipcMain.handle('optifine:install', () => {
+  checkModsFree();
   optifine.startInstall(modsDir(), r => {
     log('[optifine] ' + JSON.stringify(r));
     send('optifine:installed', r);
-  });
+  }, { busy: () => !!(running || launching) });   // the game started meanwhile: the jar waits until it is closed
 });
 ipcMain.handle('optifine:cancel', () => optifine.cancelInstall());
 ipcMain.handle('optifine:addFile', async () => {
@@ -882,7 +888,8 @@ ipcMain.handle('accounts:msaStart', async () => {
   shell.openExternal(dc.verification_uri);
   // finish in the background and tell the page when done
   auth.pollDeviceCode(dc, () => id !== loginId).then(acc => {
-    if (id === loginId) msaPending = null;
+    if (id !== loginId) return;   // cancelled while Microsoft finished the login: the account is not added
+    msaPending = null;
     accounts.upsert(acc);
     selectAccount(acc.uuid);
     send('accounts:msaDone', { ok: true, account: publicAccount(acc) });
@@ -1012,7 +1019,7 @@ function vcState() {
       mute: !!(s.vcMutes || {})[m.uuid], volume: (s.vcVolumes || {})[m.uuid] != null ? s.vcVolumes[m.uuid] : 100,
     };
   }
-  return { ...vc.state(), mode: vcMode(), talkOn: vcTalkOn,
+  return { ...vc.state(), mode: vcMode(), talkOn: vcTalkOn, testing: vcTesting,
     profile: ['isolation', 'studio', 'custom'].includes(s.vcProfile) ? s.vcProfile : 'isolation', audio: vcAudio(s),
     custom: { noise: ['ai', 'standard', 'off'].includes(s.vcNoise) ? s.vcNoise : 'ai', echo: s.vcEcho !== false, agc: s.vcAgc !== false, autoSens: s.vcAutoSens !== false }, muted: !!s.vcMuted, talking: vcTalking, peers, other: !!otherVersion() };
 }
@@ -1088,6 +1095,8 @@ vc.on('room', room => {
   vcTalking = [];
   vcPeerStates = {};
   vcTalkOn = false;
+  // VC turned off: a mic test still running stops too (the page that started it may have been reloaded)
+  if (!room && vcTesting && !settings.get().vcEnabled) vcTesting = false;
   if (room) { voiceWindow(); vcPeers(room); } else if (vcTesting) vcPeers(null); else closeVoice();
   pushVc();
 });
@@ -1142,6 +1151,7 @@ function vcAction(a, m) {
       const on = !!m.on;
       settings.set({ vcEnabled: on });
       vc.setEnabled(on);
+      if (!on && vcTesting && !vc.room) { vcTesting = false; closeVoice(); pushVc(); }
       if (on && (vcGameOpen || m.list)) vc.listRooms();
       return Promise.resolve(vcState());
     }
@@ -1157,6 +1167,7 @@ function vcAction(a, m) {
       // the test goes through the voice window: the same profile, noise removal and sensitivity as in a call
       vcTesting = !!m.on;
       if (vcTesting) { voiceWindow(); voiceSend('vc:test', true); } else if (vc.room) voiceSend('vc:test', false); else closeVoice();
+      pushVc();
       return Promise.resolve();
     }
     case 'mute': settings.set({ vcMuted: !!m.on }); vcConfigChanged(); return Promise.resolve();
@@ -1644,6 +1655,7 @@ ipcMain.handle('versions:install', async (e, id) => {
       send('versions:progress', installingStage);
     });
     settings.set({ mcVersion: id });
+    vcConfigChanged();   // push-to-talk is 1.8.9's (the game's key): the new version may change the VC mode
     log('[versions] ' + id + ' ready');
     send('versions:changed', { current: id, installed: id });
     return id;

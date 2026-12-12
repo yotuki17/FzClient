@@ -326,14 +326,24 @@ function shortId() {
   return s;
 }
 
+/** A code someone still shares or loads stays: `created` is moved to now on use (at most once a day, so a popular
+ *  code costs one write a day). */
+function presetTouch(env, id) {
+  const now = Date.now();
+  return env.DB.prepare('UPDATE presets SET created = ?2 WHERE id = ?1 AND created < ?3')
+    .bind(id, now, now - 24 * 3600 * 1000).run();
+}
+
 /** POST /preset/put {code} -> {id}. The same code always gets the same id. */
-async function presetPut(env, body) {
+async function presetPut(env, req, body) {
+  // its own slot: sharing a preset right after a denick report (or the other way round) is not "too fast"
+  if (dnBrake(req, 3000, 'preset|')) return json({ error: 'slow down' }, 429);
   const code = String(body.code || '').trim();
   if (!LONG.test(code)) return json({ error: 'bad code' }, 400);
   await presetTable(env);
   const hash = await sha1(new TextEncoder().encode(code));
   const old = await env.DB.prepare('SELECT id FROM presets WHERE hash = ?1').bind(hash).first();
-  if (old) return json({ id: old.id });
+  if (old) { await presetTouch(env, old.id); return json({ id: old.id }); }
   for (let i = 0; i < 6; i++) {
     const id = shortId();
     const r = await env.DB.prepare('INSERT OR IGNORE INTO presets (id, hash, code, created) VALUES (?1, ?2, ?3, ?4)')
@@ -351,7 +361,9 @@ async function presetGet(env, body) {
   if (!SHORT.test(id)) return json({ error: 'bad id' }, 400);
   await presetTable(env);
   const row = await env.DB.prepare('SELECT code FROM presets WHERE id = ?1').bind(id).first();
-  return row ? json({ code: row.code }) : json({ error: 'not found' }, 404);
+  if (!row) return json({ error: 'not found' }, 404);
+  await presetTouch(env, id);
+  return json({ code: row.code });
 }
 
 // ------------------------------------------------------------------ build height limits
@@ -437,8 +449,8 @@ async function dnTables(env) {
   dnReady = true;
 }
 
-function dnBrake(req, gap) {
-  const ip = (req.headers.get('cf-connecting-ip') || '') + '|' + gap;
+function dnBrake(req, gap, kind = '') {
+  const ip = kind + (req.headers.get('cf-connecting-ip') || '') + '|' + gap;   // kind: a route with its own slot
   const now = Date.now();
   if (now - (DN_LAST.get(ip) || 0) < gap) return true;
   DN_LAST.set(ip, now);
@@ -850,7 +862,12 @@ async function voiceChat(req, env, ctx, url) {
         ]);
         break;
       } catch (e) {
-        if (i >= 5) throw e;
+        // only a code clash is worth another try; else a second create (or join) won the race for this player
+        if (!String(e && e.message || '').includes('vc_rooms.code')) {
+          if (await vcInRoom(env, me.uuid)) return vcErr('inroom', 409);
+          throw e;
+        }
+        if (i >= 5) return vcErr('busy', 503);
       }
     }
     return json({ room: await vcRoom(env, id, me.uuid) });
@@ -873,10 +890,21 @@ async function voiceChat(req, env, ctx, url) {
     if (cur) return vcErr('inroom', 409);
     if (await vcBanned(env, target.id, me.uuid)) return vcErr('banned', 403);
     if (await vcFreshCount(env, target.id, now) >= VC_MAX) return vcErr('full', 409);
-    const r = await env.DB.batch([
-      env.DB.prepare('DELETE FROM vc_requests WHERE uuid = ?1').bind(me.uuid),
-      vcAddStmt(env, target.id, me.uuid, me.name, now),
-    ]);
+    let r;
+    try {
+      r = await env.DB.batch([
+        env.DB.prepare('DELETE FROM vc_requests WHERE uuid = ?1').bind(me.uuid),
+        vcAddStmt(env, target.id, me.uuid, me.name, now),
+      ]);
+    } catch (e) {
+      // a second join / create for this player won the race (vc_members.uuid is the key)
+      if (/constraint/i.test(String(e && e.message || ''))) {
+        const now2 = await env.DB.prepare('SELECT room FROM vc_members WHERE uuid = ?1').bind(me.uuid).first();
+        if (now2 && now2.room === target.id) return json({ room: await vcRoom(env, target.id, me.uuid) });
+        return vcErr('inroom', 409);
+      }
+      throw e;
+    }
     if (!r[r.length - 1].meta.changes) return vcErr('full', 409);   // filled up at the same moment
     const room = await vcRoom(env, target.id, me.uuid);
     return room ? json({ room }) : vcErr('gone', 404);
@@ -930,10 +958,17 @@ async function voiceChat(req, env, ctx, url) {
       return vcErr('gone', 404);
     }
     if (await vcFreshCount(env, own.id, now) >= VC_MAX) return vcErr('full', 409);
-    const r = await env.DB.batch([
-      env.DB.prepare('DELETE FROM vc_requests WHERE uuid = ?1').bind(who),
-      vcAddStmt(env, own.id, who, q.name, now),
-    ]);
+    let r;
+    try {
+      r = await env.DB.batch([
+        env.DB.prepare('DELETE FROM vc_requests WHERE uuid = ?1').bind(who),
+        vcAddStmt(env, own.id, who, q.name, now),
+      ]);
+    } catch (e) {
+      // they got into a room at the same moment (vc_members.uuid is the key)
+      if (/constraint/i.test(String(e && e.message || ''))) return vcErr('inroom', 409);
+      throw e;
+    }
     if (!r[r.length - 1].meta.changes) return vcErr('full', 409);
     return json({ ok: true });
   }
@@ -1139,15 +1174,46 @@ async function presenceTag(env, req, uuid) {
   return [...d.slice(0, 16)].map(x => x.toString(16).padStart(2, '0')).join('');
 }
 
+/** Light brakes on /hello and /bye (per worker instance): the same uuid from the same address is written at most
+ *  once a minute (the status counts as online for 15 min), and one IP address may speak for at most 30 different
+ *  uuids in 10 min. The skip is keyed by uuid AND address: keyed by uuid alone, anyone could send /hello for someone
+ *  else every minute and make the real /hello from the proven address skip its presence write ("offline"). */
+const HELLO_SEEN = new Map();          // uuid|presence tag -> when that pair was last written
+const HELLO_GAP_MS = 60 * 1000;
+const IP_UUIDS = new Map();            // ip -> { ids: Set of uuids, since }
+const IP_UUIDS_MS = 10 * 60 * 1000;
+const IP_UUIDS_MAX = 30;
+
+function ipUuidBrake(req, uuid) {
+  const ip = req.headers.get('cf-connecting-ip') || '';
+  const now = Date.now();
+  let e = IP_UUIDS.get(ip);
+  if (!e || now - e.since > IP_UUIDS_MS) {
+    if (IP_UUIDS.size > 5000) IP_UUIDS.clear();
+    e = { ids: new Set(), since: now };
+    IP_UUIDS.set(ip, e);
+  }
+  if (e.ids.has(uuid)) return false;
+  if (e.ids.size >= IP_UUIDS_MAX) return true;
+  e.ids.add(uuid);
+  return false;
+}
+
 /** POST /hello: the in-game logo flag as before (anyone may send it), and the /fzclient status when proven above. */
 async function helloFromGame(env, req, body) {
   const id = clean(body.uuid);
   if (!id) return json({ error: 'bad uuid' }, 400);
-  await botTables(env);
+  if (ipUuidBrake(req, id)) return json({ error: 'slow down' }, 429);
   const now = Date.now();
+  const tag = await presenceTag(env, req, id);
+  const seenKey = id + '|' + tag;
+  if (now - (HELLO_SEEN.get(seenKey) || 0) < HELLO_GAP_MS) return json({ ok: true });
+  if (HELLO_SEEN.size > 20000) HELLO_SEEN.clear();
+  HELLO_SEEN.set(seenKey, now);
+  await botTables(env);
   await env.DB.batch([
     env.DB.prepare('INSERT INTO users (uuid, seen) VALUES (?1, ?2) ON CONFLICT(uuid) DO UPDATE SET seen = ?2').bind(id, now),
-    env.DB.prepare('UPDATE presence SET seen = ?1 WHERE uuid = ?2 AND ip = ?3').bind(now, id, await presenceTag(env, req, id)),
+    env.DB.prepare('UPDATE presence SET seen = ?1 WHERE uuid = ?2 AND ip = ?3').bind(now, id, tag),
   ]);
   return json({ ok: true });
 }
@@ -1157,8 +1223,10 @@ async function helloFromGame(env, req, body) {
 async function byeFromGame(env, req, body) {
   const id = clean(body.uuid);
   if (!id) return json({ ok: true });
+  if (ipUuidBrake(req, id)) return json({ error: 'slow down' }, 429);
   await botTables(env);
   const tag = await presenceTag(env, req, id);
+  HELLO_SEEN.delete(id + '|' + tag);   // a /hello right after this must write again
   const p = await env.DB.prepare('SELECT ip FROM presence WHERE uuid = ?1').bind(id).first();
   if (!p || p.ip === tag) {
     await env.DB.batch([
@@ -2092,6 +2160,17 @@ export default {
   },
 
   async fetch(req, env, ctx) {
+    try {
+      return await route(req, env, ctx);
+    } catch (e) {
+      console.error(e);
+      return json({ error: 'server' }, 500);
+    }
+  },
+};
+
+/** The request router (fetch above wraps it so an unexpected error is a JSON 500, not a bare exception). */
+async function route(req, env, ctx) {
     const url = new URL(req.url);
     if (url.pathname === '/discord/interactions') { registerSoon(env, ctx); return discordInteractions(req, env, ctx); }
     if (url.pathname === '/discord/status') return botStatus(env, ctx);
@@ -2110,7 +2189,7 @@ export default {
     }
     const now = Date.now();
 
-    if (url.pathname === '/preset/put') return presetPut(env, body);
+    if (url.pathname === '/preset/put') return presetPut(env, req, body);
     if (url.pathname === '/preset/get') return presetGet(env, body);
 
     if (url.pathname === '/hello') return helloFromGame(env, req, body);
@@ -2132,5 +2211,4 @@ export default {
     }
 
     return json({ error: 'not found' }, 404);
-  },
-};
+}

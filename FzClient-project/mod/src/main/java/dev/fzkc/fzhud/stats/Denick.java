@@ -178,22 +178,26 @@ public final class Denick {
             String[] owner = skinOwner(info);
             String skin = owner == null ? "" : owner[1];
             String before = CHECKED.put(k, skin);
-            if (skin.equals(before)) continue;
-            boolean otherSkin = before != null;
+            boolean changed = !skin.equals(before);
+            boolean otherSkin = before != null && changed;
             Real known = RESOLVED.get(k);
-            if (otherSkin && known != null && known.shared && !known.skin.equals(skin) && RESOLVED.remove(k, known)) {
-                // a shared answer only holds while the nick wears the skin it was found with (someone else now?)
-                refreshNames(nick);
-                known = null;
-            }
-            boolean ownChecks = Modules.denickSkin.get() || Modules.denickNumbers.get() || Modules.denickTeam.get();
-            if (ownChecks && !ANNOUNCED.contains(k) && known == null) {
-                say("§d[Denick] §f" + nick + " §7" + Lang.t("はニックです"));
-                ANNOUNCED.add(k);
+            if (changed) {
+                if (otherSkin && known != null && known.shared && !known.skin.equals(skin) && RESOLVED.remove(k, known)) {
+                    // a shared answer only holds while the nick wears the skin it was found with (someone else now?)
+                    refreshNames(nick);
+                    known = null;
+                }
+                boolean ownChecks = Modules.denickSkin.get() || Modules.denickNumbers.get() || Modules.denickTeam.get();
+                if (ownChecks && !ANNOUNCED.contains(k) && known == null) {
+                    say("§d[Denick] §f" + nick + " §7" + Lang.t("はニックです"));
+                    ANNOUNCED.add(k);
+                }
             }
             // a known nick is looked at again only when it shows up with another skin (a new answer replaces the old);
-            // a shared answer does not stop the own check
-            if (Modules.denickSkin.get() && (otherSkin || known == null || known.shared)) bySkin(info, nick);
+            // a shared answer does not stop the own check. A skin check without a final answer (lookup failed) is
+            // tried again after a minute.
+            if (Modules.denickSkin.get() && !skin.equals(SKIN_DONE.get(k)) && now() >= SKIN_RETRY.getOrDefault(k, 0L)
+                    && (otherSkin || known == null || known.shared || !known.skin.equals(skin))) bySkin(info, nick);
         }
         if (Modules.denickTeam.get()) byParty(mc);
         if (skinsDirty) {
@@ -204,29 +208,63 @@ public final class Denick {
 
     // ------------------------------------------------------------------ skin
 
+    /**
+     * Skin checks with a final answer, nick -> the skin hash checked (resolved, a nick skin, or proves nothing). A
+     * check whose lookup failed is not here, so it runs again.
+     */
+    private static final Map<String, String> SKIN_DONE = new ConcurrentHashMap<>();
+    /** Nick -> now() before which the skin check is not started again (one running, or failed a moment ago). */
+    private static final Map<String, Long> SKIN_RETRY = new ConcurrentHashMap<>();
+
+    /** Nicks in a SKIN_NICKS set, without the markers ("*" = not the owner's skin, "=name" = the owner wears it). */
+    private static int nickCount(Set<String> set) {
+        int n = 0;
+        for (String s : set) if (!s.startsWith("*") && !s.startsWith("=")) n++;
+        return n;
+    }
+
+    private static boolean ownerMarked(Set<String> set) {
+        for (String s : set) if (s.startsWith("=")) return true;
+        return false;
+    }
+
     private static void bySkin(NetworkPlayerInfo info, String nick) {
+        String k = nick.toLowerCase(Locale.ROOT);
         String[] owner = skinOwner(info);
-        if (owner == null) return;
+        if (owner == null) {
+            SKIN_DONE.put(k, "");
+            return;
+        }
         String hash = owner[1], name = owner[0];
         Set<String> nicks = SKIN_NICKS.get(hash);
         if (nicks == null) {
             nicks = new HashSet<>();
             SKIN_NICKS.put(hash, nicks);
         }
-        if (nicks.add(nick.toLowerCase(Locale.ROOT))) skinsDirty = true;
-        if (nicks.size() >= 2) return;   // the same skin on several nicks: a Hypixel nick skin, not theirs
-        if (name.equalsIgnoreCase(nick)) return;
+        if (nicks.add(k)) skinsDirty = true;
+        // the same skin on several nicks: a Hypixel nick skin, not theirs (unless its owner was seen wearing it)
+        boolean notOwners = nicks.contains("*");
+        if (notOwners || (!ownerMarked(nicks) && nickCount(nicks) >= 2) || name.equalsIgnoreCase(nick)) {
+            SKIN_DONE.put(k, hash);
+            return;
+        }
+        SKIN_RETRY.put(k, now() + 60_000L);   // running; a failed lookup is tried again after this
         // the owner only counts when they wear this exact skin right now (a random nick skin's original owner
         // has almost always changed theirs since)
         new Thread(() -> {
             UUID id = StatsApi.lookupName(name);
             String now = id == null ? null : currentSkin(id);
             Minecraft.getMinecraft().addScheduledTask(() -> {
-                if (now == null) return;
-                if (now.equals(hash)) resolve(nick, name, "skin");
-                else {
+                if (now == null) return;   // lookup failed: no final answer, tried again later
+                SKIN_DONE.put(k, hash);
+                Set<String> set = SKIN_NICKS.get(hash);
+                if (now.equals(hash)) {
+                    // the owner wears it right now: their own skin, even when it showed up on several nicks
+                    if (set != null && set.add("=" + name.toLowerCase(Locale.ROOT))) skinsDirty = true;
+                    resolve(nick, name, "skin");
+                } else if (set != null) {
                     // not theirs: remember the skin as a nick skin
-                    SKIN_NICKS.get(hash).add("*");
+                    set.add("*");
                     skinsDirty = true;
                 }
             });
@@ -238,7 +276,8 @@ public final class Denick {
         Set<String> nicks = SKIN_NICKS.get(hash);
         if (nicks == null) return false;
         if (nicks.contains("*")) return true;
-        return nicks.size() + (nicks.contains(nick.toLowerCase(Locale.ROOT)) ? 0 : 1) >= 2;
+        if (ownerMarked(nicks)) return false;   // its owner was seen wearing it: their own skin
+        return nickCount(nicks) + (nicks.contains(nick.toLowerCase(Locale.ROOT)) ? 0 : 1) >= 2;
     }
 
     /** Hash of the skin a player wears right now (Mojang's session server), or null. */
@@ -375,6 +414,8 @@ public final class Denick {
     private static long partyAskedAt;
     private static Object partyAskedWorld;
     private static final List<String> partyReply = new ArrayList<>();
+    /** The /pl answer we asked for has begun ("Party Members (" or "not in a party" seen); its opening dash line was hidden. */
+    private static boolean partyStarted, partyOpened;
     /** Real names seen in the tab list in this world: a party member seen here is not the nick (they only died or left a moment). */
     private static final Set<String> seenHere = new HashSet<>();
     private static Object seenWorld;
@@ -433,6 +474,8 @@ public final class Denick {
         if (Modules.denickAskParty.get() && partyAskedWorld != mc.theWorld) {
             partyAskedWorld = mc.theWorld;
             partyAskedAt = System.currentTimeMillis();
+            partyStarted = false;
+            partyOpened = false;
             partyReply.clear();
             mc.thePlayer.sendChatMessage("/pl");
             why("asked /pl");
@@ -508,16 +551,33 @@ public final class Denick {
         long now = System.currentTimeMillis();
         if (now - partyAskedAt > 4000L) {
             partyAskedAt = 0;
+            partyStarted = false;
             return false;
         }
         String s = plain.trim();
-        boolean ours = s.isEmpty() || s.matches("-{10,}") || s.startsWith("Party Members (") || s.startsWith("Party Leader:")
-                || s.startsWith("Party Moderators:") || s.startsWith("Party Members:") || s.startsWith("You are not currently in a party");
-        if (!ours) return false;
-        if (s.startsWith("You are not currently in a party")) {
+        // blank lines inside the answer (after "Party Members (N)", between Leader and Members) are part of it;
+        // blank lines before the answer starts may be someone else's and stay shown
+        if (s.isEmpty()) return partyStarted;
+        boolean dash = s.matches("-{10,}");
+        if (!partyStarted) {
+            if (dash) {
+                // only the first dash line right after the ask can be the answer's opening line
+                if (partyOpened || now - partyAskedAt > 3000L) return false;
+                partyOpened = true;
+                return true;
+            }
+            if (s.startsWith("Party Members (") || s.startsWith("You are not currently in a party")) {
+                partyStarted = true;
+                return true;
+            }
+            return false;
+        }
+        if (dash) {   // the closing line: the answer is over
             partyAskedAt = 0;
+            partyStarted = false;
             return true;
         }
+        if (!s.startsWith("Party Leader:") && !s.startsWith("Party Moderators:") && !s.startsWith("Party Members:")) return false;
         Matcher m = DOT.matcher(s);
         boolean any = false;
         while (m.find()) {
@@ -691,6 +751,7 @@ public final class Denick {
     private static void recheck(String k) {
         if (!RECHECKED.add(k)) return;
         CHECKED.remove(k);
+        SKIN_DONE.remove(k);
         NUMBERS.remove(k);
     }
 
@@ -709,6 +770,7 @@ public final class Denick {
     private static void forget(String nick) {
         String k = nick.toLowerCase(Locale.ROOT);
         CHECKED.remove(k);
+        SKIN_DONE.remove(k);
         FORGOT.put(k, now());
         DenickShare.reset(nick, REPORTED.contains(k));
     }
@@ -861,7 +923,12 @@ public final class Denick {
         for (Map.Entry<String, Set<String>> e : SKIN_NICKS.entrySet()) {
             JsonArray a = new JsonArray();
             int n = 0;
+            // the markers ("*", "=owner") first, so the cap below never drops them
             for (String s : e.getValue()) {
+                if (s.startsWith("*") || s.startsWith("=")) a.add(new com.google.gson.JsonPrimitive(s));
+            }
+            for (String s : e.getValue()) {
+                if (s.startsWith("*") || s.startsWith("=")) continue;
                 if (n++ >= 5) break;   // two are enough to know; a few more do no harm
                 a.add(new com.google.gson.JsonPrimitive(s));
             }

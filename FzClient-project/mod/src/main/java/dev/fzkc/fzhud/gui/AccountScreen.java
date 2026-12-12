@@ -291,11 +291,14 @@ public class AccountScreen extends FzScreen {
             try {
                 final MsAuth.DeviceCode dc = MsAuth.startDeviceCode();
                 mc.addScheduledTask(() -> {
+                    // closed or cancelled while the code was asked for: no browser, no clipboard
+                    if (signInCancelled || mc.currentScreen != AccountScreen.this) return;
                     code = dc;
                     say("", false);
                     GuiScreen.setClipboardString(dc.userCode);
                     openBrowser(dc.url);
                 });
+                if (signInCancelled) throw new java.util.concurrent.CancellationException();
                 MsAuth.Result r = MsAuth.pollDeviceCode(dc, () -> signInCancelled);
                 mc.addScheduledTask(() -> {
                     Session s = Accounts.addMicrosoft(r);

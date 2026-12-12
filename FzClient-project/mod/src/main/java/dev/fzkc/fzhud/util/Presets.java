@@ -41,7 +41,9 @@ public final class Presets {
         if (m == Modules.language) return true;
         // API keys never go into a code someone else could load
         if (s instanceof dev.fzkc.fzhud.config.TextSetting && ((dev.fzkc.fzhud.config.TextSetting) s).secret) return true;
-        return m == Modules.chat && (s.key.equals("deeplkey") || s.key.equals("mentionwords"));
+        // the relay webhook URL (and its switch) only works for its owner and must never be shared
+        return m == Modules.chat && (s.key.equals("deeplkey") || s.key.equals("mentionwords")
+                || s.key.equals("relayurl") || s.key.equals("relay"));
     }
 
     private static List<Module> all() {
@@ -148,6 +150,12 @@ public final class Presets {
                     }
                 } else if (st instanceof dev.fzkc.fzhud.config.TextSetting) {
                     byte[] b = ((dev.fzkc.fzhud.config.TextSetting) st).value.getBytes(UTF8);
+                    header(entries, id, T_TEXT);
+                    varint(entries, b.length);
+                    entries.write(b, 0, b.length);
+                } else if (st instanceof dev.fzkc.fzhud.config.PixelGridSetting) {
+                    // the hand-made crosshair: its '0'/'1' line, read back by PixelGridSetting.load()
+                    byte[] b = st.save().getAsString().getBytes(UTF8);
                     header(entries, id, T_TEXT);
                     varint(entries, b.length);
                     entries.write(b, 0, b.length);
@@ -331,6 +339,8 @@ public final class Presets {
                         s.reset();
                     }
                 } else {
+                    // older codes and backups have no crosshair grid: keep the one you drew
+                    if (s instanceof dev.fzkc.fzhud.config.PixelGridSetting) continue;
                     s.reset();
                 }
             }

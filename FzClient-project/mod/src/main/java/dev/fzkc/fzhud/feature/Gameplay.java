@@ -1,6 +1,18 @@
 package dev.fzkc.fzhud.feature;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import dev.fzkc.fzhud.Modules;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.io.Reader;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.MovingObjectPosition;
@@ -16,6 +28,8 @@ public final class Gameplay {
     public static boolean sneakToggled;
     private static float savedGamma = -1f;
     private static int savedGuiScale = -1;
+    /** The saved real values were read from the file (first tick). */
+    private static boolean loadedSaved;
     /** A menu was open last tick. */
     private static boolean hadScreen;
     /** Dev check (DevTest "sneak"): act as if the sneak key were held down. */
@@ -24,24 +38,37 @@ public final class Gameplay {
     public static void tick(KeyBinding toggleSneakKey) {
         Minecraft mc = Minecraft.getMinecraft();
         GameSettings gs = mc.gameSettings;
+        // the boosted values end up in options.txt: the real ones from before a restart are kept in a file
+        if (!loadedSaved) {
+            loadedSaved = true;
+            loadSaved();
+        }
 
         // Fullbright
         if (Modules.fullbright.enabled && Modules.fullbrightMode.get() == 0) {
-            if (savedGamma < 0f) savedGamma = Math.min(gs.gammaSetting, 1f);
+            if (savedGamma < 0f) {
+                savedGamma = Math.min(gs.gammaSetting, 1f);
+                writeSaved();
+            }
             gs.gammaSetting = Modules.brightness.get();
         } else if (savedGamma >= 0f) {
             gs.gammaSetting = savedGamma;
             savedGamma = -1f;
+            writeSaved();
         }
 
         // GUI scale override (vanilla's button only goes up to Large = 3)
         int wantScale = -1;
         if (Modules.guiScale.enabled) {
-            if (savedGuiScale < 0) savedGuiScale = gs.guiScale;
+            if (savedGuiScale < 0) {
+                savedGuiScale = gs.guiScale;
+                writeSaved();
+            }
             wantScale = (int) Modules.guiScaleValue.get();
         } else if (savedGuiScale >= 0) {
             wantScale = savedGuiScale;
             savedGuiScale = -1;
+            writeSaved();
         }
         if (wantScale >= 0 && gs.guiScale != wantScale) {
             gs.guiScale = wantScale;
@@ -159,6 +186,51 @@ public final class Gameplay {
             }
         }
         return physical;
+    }
+
+    // ---------------------------------------------------------------- real gamma / GUI scale across restarts
+
+    private static File savedFile() {
+        return new File(new File(Minecraft.getMinecraft().mcDataDir, "config"), "fzclient-saved-video.json");
+    }
+
+    /** Takes the real values saved before a restart (the override was still on when the game closed). */
+    private static void loadSaved() {
+        try {
+            File f = savedFile();
+            if (!f.isFile()) return;
+            JsonElement el;
+            try (Reader r = new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8)) {
+                el = new JsonParser().parse(r);
+            }
+            if (el == null || !el.isJsonObject()) return;
+            JsonObject o = el.getAsJsonObject();
+            if (o.has("gamma")) savedGamma = Math.max(0f, Math.min(1f, o.get("gamma").getAsFloat()));
+            if (o.has("guiScale")) savedGuiScale = Math.max(0, Math.min(3, o.get("guiScale").getAsInt()));
+        } catch (Exception ignored) {
+            // no saved values then
+        }
+    }
+
+    /** Writes the values that are being overridden right now; the file goes away when none are. */
+    private static void writeSaved() {
+        try {
+            File f = savedFile();
+            if (savedGamma < 0f && savedGuiScale < 0) {
+                if (f.exists()) f.delete();
+                return;
+            }
+            JsonObject o = new JsonObject();
+            if (savedGamma >= 0f) o.addProperty("gamma", savedGamma);
+            if (savedGuiScale >= 0) o.addProperty("guiScale", savedGuiScale);
+            File dir = f.getParentFile();
+            if (dir != null && !dir.isDirectory()) dir.mkdirs();
+            try (Writer w = new OutputStreamWriter(new FileOutputStream(f), StandardCharsets.UTF_8)) {
+                w.write(o.toString());
+            }
+        } catch (Exception ignored) {
+            // not saved; only matters after a restart
+        }
     }
 
     public static void onDisconnect() {

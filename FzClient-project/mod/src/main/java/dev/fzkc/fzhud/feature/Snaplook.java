@@ -12,15 +12,32 @@ import org.lwjgl.input.Keyboard;
  * view you had when you let go. With "toggle" on, one press switches it on and the next one off.
  */
 public class Snaplook {
-    public static final KeyBinding KEY = new KeyBinding("Snaplook", Keyboard.KEY_V, "FzClient");
+    public static final KeyBinding KEY = new KeyBinding("Snaplook", Keyboard.KEY_B, "FzClient");   // V is the VC push-to-talk default
 
     private static boolean active, toggled, wasDown;
     private static int before;
+
+    /**
+     * Set by Config for a config file from before v3: older installs saved Snaplook on V in options.txt, where it
+     * clashes with the VC push-to-talk key. Moved to B once (on the first frame, after options.txt was read).
+     */
+    public static boolean moveOffV;
+
+    private static void moveOffV(Minecraft mc) {
+        moveOffV = false;
+        try {
+            if (KEY.getKeyCode() != Keyboard.KEY_V || LauncherLink.KEY_PTT.getKeyCode() != Keyboard.KEY_V) return;
+            KEY.setKeyCode(Keyboard.KEY_B);
+            KeyBinding.resetKeyBindingArrayAndHash();
+            mc.gameSettings.saveOptions();
+        } catch (Throwable ignored) { }
+    }
 
     @SubscribeEvent
     public void onRender(TickEvent.RenderTickEvent event) {
         if (event.phase != TickEvent.Phase.START) return;
         Minecraft mc = Minecraft.getMinecraft();
+        if (moveOffV) moveOffV(mc);
         boolean on = false;
         if (Modules.snaplook.enabled && mc.thePlayer != null && mc.theWorld != null) {
             boolean down = mc.currentScreen == null && KEY.isKeyDown();

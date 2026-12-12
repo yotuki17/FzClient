@@ -1189,19 +1189,36 @@ async function vcDevices() {
 // the level test: the voice window opens the microphone just as in a call (profile, AI noise removal, sensitivity)
 // and reports its level; a problem with the microphone shows as the red line
 let vcTest = null;
+let vcTestBusy = 0;   // a start / stop on its way to the launcher: a state sent before it is not looked at
 function startVcTest() {
   if (vcTest) return;
   vcTest = { on: true };
   $('vcTest').textContent = t('テストを止める');
-  vcAct('test', { on: true }).then(ok => { if (!ok) stopVcTest(); });
+  vcTestBusy++;
+  vcAct('test', { on: true }).then(ok => { vcTestBusy--; if (!ok) stopVcTest(); });
 }
 function stopVcTest() {
   if (!vcTest) return;
   vcTest = null;
-  fz.vc.act('test', { on: false }).catch(() => {});
+  vcTestBusy++;
+  fz.vc.act('test', { on: false }).catch(() => {}).then(() => { vcTestBusy--; });
   $('vcTest').textContent = t('テスト');
   vcMeter(0, false);
 }
+/** The button follows the launcher: after a page reload the test may still be running (or stopped meanwhile). */
+function syncVcTest(s) {
+  if (!s || vcTestBusy) return;
+  if (s.testing && !vcTest) {
+    vcTest = { on: true };
+    $('vcTest').textContent = t('テストを止める');
+  } else if (!s.testing && vcTest) {
+    vcTest = null;
+    $('vcTest').textContent = t('テスト');
+    vcMeter(0, false);
+  }
+}
+fz.vc.onState(syncVcTest);
+fz.vc.get().then(syncVcTest).catch(() => {});
 $('vcTest').onclick = () => (vcTest ? stopVcTest() : startVcTest());
 
 // ---------------------------------------------------------------- screenshots and clips
@@ -1578,9 +1595,11 @@ async function startOptiFine() {
     ofWaiting = false;
     await fz.optifine.cancel();
   } else {
-    ofWaiting = true;
-    await fz.optifine.install();
-    toast(t('optifine.net を開きました。「Download」を押してください'));
+    try {
+      await fz.optifine.install();
+      ofWaiting = true;
+      toast(t('optifine.net を開きました。「Download」を押してください'));
+    } catch (e) { toast(errText(e), true); }   // e.g. the game is running
   }
   loadOptiFine();
 }

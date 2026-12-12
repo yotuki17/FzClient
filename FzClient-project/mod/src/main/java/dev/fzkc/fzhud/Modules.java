@@ -358,6 +358,27 @@ public final class Modules {
     public static final BoolSetting denickShare = stats.add(new BoolSetting("denickshare", "見破ったニックを共有する（スキン・数字で見つけた人を送り、ほかの人が見つけた人も表示）", true));
     public static final HeaderSetting denickHeadShow = stats.add(new HeaderSetting("h_denickshow", "表示"));
     public static final BoolSetting denickShowReal = stats.add(new BoolSetting("denickshowreal", "見破ったニックはタブとネームタグで本名にする（後ろにニックを小さく）", true));
+    // cheat detection: watches other players in Hypixel games, flags only after repeated evidence (anticheat/AntiCheat)
+    public static final dev.fzkc.fzhud.config.PageSetting statsPageCheat = stats.add(new dev.fzkc.fzhud.config.PageSetting("p_cheat", "チート検知"));
+    public static final HeaderSetting cheatHead = stats.add(new HeaderSetting("h_cheat", "チート検知 (ほかの人の動きを見て怪しい人を探す・試合中だけ)"));
+    public static final BoolSetting cheatOn = stats.add(new BoolSetting("cheat", "チート検知を使う", true));
+    /** 0 = careful (fewest false flags), 1 = normal. */
+    public static final ChoiceSetting cheatLevel = stats.add(new ChoiceSetting("cheatlevel", "判定の厳しさ", 0, "慎重（誤検知が少ない）", "普通"));
+    public static final HeaderSetting cheatHeadChecks = stats.add(new HeaderSetting("h_cheatchecks", "調べるチート"));
+    public static final BoolSetting cheatAutoBlock = stats.add(new BoolSetting("cheatab", "AutoBlock [AB] (ガードしたまま攻撃)", true));
+    public static final BoolSetting cheatNoSlow = stats.add(new BoolSetting("cheatns", "NoSlow [NS] (食事中・弓を引きながら速く歩く)", true));
+    public static final BoolSetting cheatScaffold = stats.add(new BoolSetting("cheatsc", "Scaffold [SC] (足元にありえない速さでブロックを置く)", true));
+    public static final BoolSetting cheatOmni = stats.add(new BoolSetting("cheatos", "Omni Sprint [OS] (後ろ向きにダッシュ)", true));
+    public static final BoolSetting cheatVelocity = stats.add(new BoolSetting("cheatvl", "Velocity [VL] (自分が殴ってもノックバックしない)", true));
+    public static final BoolSetting cheatSpeed = stats.add(new BoolSetting("cheatsp", "Speed [SP] (ありえない速さで移動)", true));
+    public static final BoolSetting cheatFly = stats.add(new BoolSetting("cheatfl", "Fly [FL] (足場なしで浮いている)", true));
+    public static final BoolSetting cheatAura = stats.add(new BoolSetting("cheatka", "KillAura [KA] 実験的 (別方向の2人を同時に殴る)", false));
+    public static final HeaderSetting cheatHeadShow = stats.add(new HeaderSetting("h_cheatshow", "表示"));
+    public static final BoolSetting cheatTab = stats.add(new BoolSetting("cheattab", "タブにチートのタグを表示", true));
+    public static final BoolSetting cheatNametag = stats.add(new BoolSetting("cheatnametag", "ネームタグの上にマークを表示", true));
+    public static final BoolSetting cheatChat = stats.add(new BoolSetting("cheatchat", "チャットで知らせる (/wdr を入れるボタン付き・送信はしない)", true));
+    public static final BoolSetting cheatSound = stats.add(new BoolSetting("cheatsound", "知らせる時に音を鳴らす", false));
+    public static final BoolSetting cheatKeep = stats.add(new BoolSetting("cheatkeep", "ワールドが変わってもタグを残す (ゲームを閉じるまで)", false));
 
     // ---- Drop protection (only resources and blocks can be dropped)
     public static final Module dropLock = new Module("droplock", "Drop Protection", Category.PVP,
@@ -691,6 +712,7 @@ public final class Modules {
     public static final BoolSetting romajiOn = chat.add(new BoolSetting("romaji", "ローマ字を日本語にして送る（arigatou → ありがとう）", true));
     public static final BoolSetting romajiIncoming = chat.add(new BoolSetting("romajiin", "ほかの人のローマ字も日本語で表示（こんにちは(konnitiha)）", true));
     public static final BoolSetting romajiKanji = chat.add(new BoolSetting("romajikanji", "漢字にも変換する（Googleの日本語変換を使う）", true));
+    public static final BoolSetting romajiAscii = chat.add(new BoolSetting("romajiascii", "チャットを開いたら英数入力にする（ローマ字変換用・半角/全角でIMEに切替）", false));
 
     public static final HeaderSetting chatHeadCmd = chat.add(new HeaderSetting("h_cmd", "コマンド候補"));
     public static final BoolSetting cmdSuggestOn = chat.add(new BoolSetting("cmdsuggest", "コマンドの候補を出す（Tab決定・↑↓選択）", true));

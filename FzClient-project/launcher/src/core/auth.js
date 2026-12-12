@@ -43,6 +43,7 @@ async function pollDeviceCode(dc, isCancelled) {
   while (Date.now() < deadline) {
     if (isCancelled && isCancelled()) throw new Error('キャンセルしました');
     await new Promise(r => setTimeout(r, interval));
+    if (isCancelled && isCancelled()) throw new Error('キャンセルしました');
     const r = await post('https://login.microsoftonline.com/consumers/oauth2/v2.0/token', {
       grant_type: 'urn:ietf:params:oauth:grant-type:device_code', client_id: CLIENT_ID, device_code: dc.device_code,
     }, true);

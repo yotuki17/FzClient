@@ -130,13 +130,9 @@ public final class JapaneseInput {
         if (Modules.imeSendDirect.get()) {
             if (text.isEmpty() || mc.thePlayer == null) return;
             text = ChatExtras.outgoing(text);   // shortcuts + the selected chat tab's channel
-            if (screen instanceof GuiChat) {
-                screen.sendChatMessage(text); // also handles client-side commands and history
-                mc.displayGuiScreen(null);
-            } else {
-                mc.ingameGUI.getChatGUI().addToSentMessages(text);
-                mc.thePlayer.sendChatMessage(text);
-            }
+            // romaji -> Japanese like Enter in the chat box; also history and client-side commands
+            Romaji.sendConverted(text);
+            if (screen instanceof GuiChat) mc.displayGuiScreen(null);
             return;
         }
         // otherwise just put the text into the chat box so it can still be edited
