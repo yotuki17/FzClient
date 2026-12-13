@@ -122,6 +122,7 @@ public class DevTest {
         }
         else if ("tagalert".equals(MODE)) tagAlert(mc, w);
         else if ("bwteam".equals(MODE)) bwTeam(mc, w);
+        else if ("recruit".equals(MODE)) recruit(mc, w);
         else if ("winkey".equals(MODE)) { if (w == 40) Modules.winKey.enabled = true; if (w == 1400) { Modules.winKey.enabled = false; LOG.info("winkey done"); mc.shutdown(); } }
     }
 
@@ -196,6 +197,169 @@ public class DevTest {
         t.setNamePrefix(prefix);
         dev.fzkc.fzhud.feature.BedwarsTeam.Team r = dev.fzkc.fzhud.feature.BedwarsTeam.ofPrefix(t);
         return r == null ? "none" : r.word;
+    }
+
+    // ------------------------------------------------------------------ recruit pickup
+
+    /** One step of the recruit check: what happens first, the chat lines fed, the names that must be sent. */
+    private static final class RcCase {
+        final String label;
+        final Runnable pre;
+        final String[] lines, expect;
+
+        RcCase(String label, Runnable pre, String[] lines, String... expect) {
+            this.label = label;
+            this.pre = pre;
+            this.lines = lines;
+            this.expect = expect;
+        }
+    }
+
+    private final java.util.List<String> rcSent = new java.util.ArrayList<String>();
+    private java.util.List<RcCase> rcCases;
+    private int rcPass, rcFail;
+
+    private static String[] L(String... s) { return s; }
+
+    /**
+     * -Dfzclient.uitest=recruit: party recruit pickup in a made-up Hypixel lobby. The names that would be sent go to a
+     * list instead of the server; each step feeds chat lines, then checks what was sent (the clock is moved 4 s ahead
+     * after each check, minutes ahead where a step says so). Then the settings page (Japanese and English).
+     */
+    private void recruit(final Minecraft mc, int w) {
+        final String me = mc.thePlayer.getName();
+        if (w == 30) {
+            dev.fzkc.fzhud.chat.RecruitPickup.devLobby = true;
+            dev.fzkc.fzhud.chat.RecruitPickup.devShift = 0;
+            dev.fzkc.fzhud.chat.RecruitPickup.devReset();
+            dev.fzkc.fzhud.chat.RecruitPickup.devSend = new java.util.function.Consumer<String>() {
+                @Override public void accept(String name) { rcSent.add(name); }
+            };
+            Modules.chat.enabled = true;
+            Modules.recruitOn.value = true;
+            Modules.recruit2.value = true;
+            Modules.recruit3.value = false;
+            Modules.recruit4.value = true;
+            Modules.recruitWords.value = "";
+            Modules.recruitWait.value = 5;
+            Modules.recruitNotice.value = true;
+            final Runnable none = null;
+            java.util.List<RcCase> c = new java.util.ArrayList<RcCase>();
+            c.add(new RcCase("ranked 2/4", none, L("§b[MVP§c+§b] Foo§f: bw 4s 2/4 /p Foo"), "Foo"));
+            c.add(new RcCase("unranked 1/2", none, L("§7Bar§7: 1/2 duels"), "Bar"));
+            c.add(new RcCase("full 3/3 (3 off too)", none, L("§a[VIP] Baz§f: 3/3 full thx")));
+            c.add(new RcCase("full 4/4", none, L("§6[MVP§c++§6] Qux§f: 4/4 lol")));
+            c.add(new RcCase("level + guild tag", none, L("§7[123✫] §b[MVP§c+§b] LvlGuy §3[GLD]§f: need 1/4 for 4v4"), "LvlGuy"));
+            c.add(new RcCase("dates / hp", none, L("§7Dater§7: see you 12/13", "§7Dater2§7: 11/30/26 event",
+                    "§7HpGuy§7: he had 1/2 hp lol", "§7Dater3§7: 1/3/26 was fun", "§7Url§7: hypixel.net/2/4")));
+            c.add(new RcCase("channels / npc / system", none, L("§9Party §8> §b[MVP§c+§b] PartyGuy§f: 2/4",
+                    "§2Guild > §7GuildGuy §2[TAG]§f: 1/2 bw", "§3Officer > §7OffGuy§f: 1/2", "§dFrom §7DmGuy§7: 1/2",
+                    "§dTo §7DmGuy2§7: 1/4 bw", "§e[NPC] Bob§f: 1/2", "§aFriend > §7Pal §ejoined.", "§9P > §7PGuy§f: 2/4",
+                    "§9Co-op > §7CoopGuy§f: 1/2", "§eYou are now in the 2/4 queue")));
+            c.add(new RcCase("own post", none, L("§7" + me + "§7: 1/2 anyone", "§b[MVP§c+§b] " + me + "§f: 2/4 bw")));
+            c.add(new RcCase("own post under a nick", new Runnable() { public void run() {
+                        mc.ingameGUI.getChatGUI().addToSentMessages("bw 2/4 nick test");
+                    } }, L("§b[MVP§c+§b] NickMe§f: bw 2/4 nick test")));
+            c.add(new RcCase("nick again 1 min later", new Runnable() { public void run() { dev.fzkc.fzhud.chat.RecruitPickup.devShift += 60_000L; } },
+                    L("§7NickMe§7: 1/2 again")));
+            c.add(new RcCase("same text from someone else later", none, L("§7Copycat§7: bw 2/4 nick test"), "Copycat"));
+            c.add(new RcCase("size 3 not picked", none, L("§7Trio§7: 2/3 sw")));
+            c.add(new RcCase("two different fractions", none, L("§7Multi§7: 1/2 or 2/4")));
+            c.add(new RcCase("full-width 2/4", none, L("§7Zen§7: ２／４ bw"), "Zen"));
+            c.add(new RcCase("keyword bw", new Runnable() { public void run() { Modules.recruitWords.value = "bw, 4s"; } },
+                    L("§7KwNo§7: 1/2 duels", "§7KwYes§7: BW 1/2"), "KwYes"));
+            c.add(new RcCase("keyword cleared", new Runnable() { public void run() { Modules.recruitWords.value = ""; } },
+                    L("§7KwNo§7: 1/2 duels"), "KwNo"));
+            c.add(new RcCase("same poster inside wait", none, L("§b[MVP§c+§b] Foo§f: 3/4 bw")));
+            c.add(new RcCase("same poster after 5 min", new Runnable() { public void run() { dev.fzkc.fzhud.chat.RecruitPickup.devShift += 5 * 60_000L; } },
+                    L("§b[MVP§c+§b] Foo§f: 3/4 bw"), "Foo"));
+            c.add(new RcCase("two at once: one now", none, L("§7RateA§7: 1/2", "§7RateB§7: 1/4"), "RateA"));
+            c.add(new RcCase("two at once: second 3 s later", none, L(), "RateB"));
+            c.add(new RcCase("not a lobby", new Runnable() { public void run() { dev.fzkc.fzhud.chat.RecruitPickup.devLobby = false; } },
+                    L("§7NotLobby§7: 1/2")));
+            c.add(new RcCase("switched off", new Runnable() { public void run() {
+                        dev.fzkc.fzhud.chat.RecruitPickup.devLobby = true;
+                        Modules.recruitOn.value = false;
+                    } }, L("§7OffGuy2§7: 1/2")));
+            c.add(new RcCase("on again, 11 min later", new Runnable() { public void run() {
+                        Modules.recruitOn.value = true;
+                        dev.fzkc.fzhud.chat.RecruitPickup.devShift += 11 * 60_000L;
+                    } }, L()));
+            for (int i = 1; i <= 25; i++) {
+                String n = String.format("Burst%02d", i);
+                c.add(new RcCase("burst " + i, none, L("§7" + n + "§7: 1/2 bw"), i <= 20 ? new String[]{n} : new String[0]));
+            }
+            c.add(new RcCase("9 min after the pause: still paused", new Runnable() { public void run() { dev.fzkc.fzhud.chat.RecruitPickup.devShift += 9 * 60_000L; } },
+                    L("§7StillPaused§7: 1/2 bw")));
+            c.add(new RcCase("10 min after the pause: resumes", new Runnable() { public void run() { dev.fzkc.fzhud.chat.RecruitPickup.devShift += 60_000L; } }, L()));
+            c.add(new RcCase("after the pause", none, L("§7AfterPause§7: 2/4 bw"), "AfterPause"));
+            rcCases = c;
+        }
+        if (rcCases == null || w < 40) return;
+        int i = (w - 40) / 8, r = (w - 40) % 8;
+        if (i < rcCases.size()) {
+            RcCase c = rcCases.get(i);
+            if (r == 0) {
+                if (c.pre != null) c.pre.run();
+                for (String s : c.lines) serverChat(mc, s);
+            }
+            if (r == 5) {
+                boolean ok = rcSent.equals(java.util.Arrays.asList(c.expect));
+                if (ok) rcPass++; else rcFail++;
+                LOG.info("recruit " + (ok ? "PASS" : "FAIL") + " [" + c.label + "] sent=" + rcSent + " want=" + java.util.Arrays.asList(c.expect));
+                rcSent.clear();
+                if (c.label.equals("burst 20")) LOG.info("recruit paused after 20: " + dev.fzkc.fzhud.chat.RecruitPickup.devPaused() + " (want true)");
+                if (c.label.startsWith("9 min")) {
+                    boolean p = dev.fzkc.fzhud.chat.RecruitPickup.devPaused();
+                    if (p) rcPass++; else rcFail++;
+                    LOG.info("recruit " + (p ? "PASS" : "FAIL") + " [still paused flag] paused=" + p + " (want true)");
+                }
+                if (c.label.startsWith("10 min after")) {
+                    boolean p = !dev.fzkc.fzhud.chat.RecruitPickup.devPaused();
+                    if (p) rcPass++; else rcFail++;
+                    LOG.info("recruit " + (p ? "PASS" : "FAIL") + " [resumed flag] paused=" + !p + " (want false)");
+                }
+                dev.fzkc.fzhud.chat.RecruitPickup.devShift += 4000;
+                if (c.label.equals("level + guild tag")) shot(mc, "recruit_chat");
+            }
+            return;
+        }
+        int s = w - 40 - rcCases.size() * 8;
+        if (s == 0) {
+            LOG.info("recruit result: " + rcPass + " pass, " + rcFail + " fail");
+            dev.fzkc.fzhud.chat.RecruitPickup.devSend = null;
+            dev.fzkc.fzhud.chat.RecruitPickup.devLobby = false;
+            mc.ingameGUI.getChatGUI().clearChatMessages();   // the notices would show through the settings picture
+            Modules.recruitWords.value = "bw";
+            set = dev.fzkc.fzhud.gui.SettingsScreen.devOpen("chat", null);
+            int page = 0;
+            for (dev.fzkc.fzhud.config.Setting st : Modules.chat.settings) {
+                if (!(st instanceof dev.fzkc.fzhud.config.PageSetting)) continue;
+                if (st.key.equals("p_recruit")) break;
+                page++;
+            }
+            set.devPage(page);
+            mc.displayGuiScreen(set);
+        }
+        if (s == 20) shot(mc, "recruit_settings_ja");
+        if (s == 25) {
+            langBefore = Modules.langChoice.index;
+            Modules.langChoice.index = 1;
+        }
+        if (s == 45) shot(mc, "recruit_settings_en");
+        if (s == 50) {
+            Modules.langChoice.index = langBefore;
+            mc.displayGuiScreen(null);
+            Modules.recruitOn.value = false;
+            Modules.recruit2.value = Modules.recruit3.value = Modules.recruit4.value = false;
+            Modules.recruitWords.value = "";
+            dev.fzkc.fzhud.chat.RecruitPickup.devShift = 0;
+            dev.fzkc.fzhud.chat.RecruitPickup.devReset();
+        }
+        if (s == 60) {
+            LOG.info("recruit done");
+            mc.shutdown();
+        }
     }
 
     /**

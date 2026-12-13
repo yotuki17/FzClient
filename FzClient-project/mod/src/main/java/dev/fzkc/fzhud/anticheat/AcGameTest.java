@@ -456,9 +456,6 @@ public final class AcGameTest {
             List<String> dbg = AntiCheat.devDebugLines();
             LOG.info("ac replay debug lines: " + dbg);
             check("ac replay debug lines show VLs", dbg.size() >= 3 && dbg.toString().replaceAll("§.", "").contains("RpNoSlow NoSlow ") && dbg.toString().contains("/10"));
-            net.minecraftforge.client.ClientCommandHandler.instance.executeCommand(mc.thePlayer, "/fzac replay");
-            net.minecraftforge.client.ClientCommandHandler.instance.executeCommand(mc.thePlayer, "/fzac help");
-            net.minecraftforge.client.ClientCommandHandler.instance.executeCommand(mc.thePlayer, "/fzac");
             int rows = -1;
             String head = "";
             if (recFile != null) {

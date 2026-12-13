@@ -95,11 +95,16 @@ public final class Stats {
         askAgain = true;
     }
 
+    /** Ask /locraw again soon (a feature that needs the location was just switched on). */
+    public static void locateAgain() { if (!located) askAgain = true; }
+
     /** Something that is switched on needs to know which game this is. */
     private static boolean wantLocation() {
         return Modules.stats.enabled || Modules.requeue.enabled || Modules.performance.enabled && Modules.perfLobbyPlayers.get() < 100
                 // the Bed Wars void alerts only run in a Bed Wars game
-                || Modules.chat.enabled && (Modules.bwVoidSound.get() != 0 || Modules.bwVoidParty.get());
+                || Modules.chat.enabled && (Modules.bwVoidSound.get() != 0 || Modules.bwVoidParty.get())
+                // recruit pickup only runs in a lobby
+                || Modules.recruitEnabled();
     }
 
     public static void init() {

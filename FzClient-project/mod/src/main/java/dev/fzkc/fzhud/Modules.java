@@ -684,7 +684,18 @@ public final class Modules {
     public static final HeaderSetting bwHeadTeam = chat.add(new HeaderSetting("h_team", "自分のチームの色"));
     public static final BoolSetting bwTeamTitle = chat.add(new BoolSetting("teamtitle", "試合が始まったら自分のチームの色を画面の真ん中に出す", true));
 
-    public static final dev.fzkc.fzhud.config.PageSetting chatPage_relay = chat.add(new dev.fzkc.fzhud.config.PageSetting("p_relay", "転送"));
+    /** Party recruit pickup (RecruitPickup): a lobby post like "bw 4s 2/4" gets the poster's name sent in all chat. */
+    public static final dev.fzkc.fzhud.config.PageSetting chatPage_recruit = chat.add(new dev.fzkc.fzhud.config.PageSetting("p_recruit", "募集拾い"));
+    public static final HeaderSetting recruitHead = chat.add(new HeaderSetting("h_recruit", "Hypixel のロビーで「2/4」みたいな募集をした人の名前を全体チャットに自動で送る"));
+    public static final BoolSetting recruitOn = chat.add(new BoolSetting("recruit", "募集拾いを使う（切り替えキーは 操作設定 → FzClient）", false));
+    public static final BoolSetting recruit2 = chat.add(new BoolSetting("recruit2", "○/2 の募集を拾う", false));
+    public static final BoolSetting recruit3 = chat.add(new BoolSetting("recruit3", "○/3 の募集を拾う", false));
+    public static final BoolSetting recruit4 = chat.add(new BoolSetting("recruit4", "○/4 の募集を拾う", false));
+    public static final TextSetting recruitWords = chat.add(new TextSetting("recruitwords", "キーワード（空 = 全部・, 区切りでどれか1つを含む募集だけ）", "", 60));
+    public static final SliderSetting recruitWait = chat.add(new SliderSetting("recruitwait", "同じ人には何分あける", 1, 30, 1, 5, "分"));
+    public static final BoolSetting recruitNotice = chat.add(new BoolSetting("recruitnotice", "送った時にチャットで知らせる", true));
+
+    public static final dev.fzkc.fzhud.config.PageSetting chatPage_relay =chat.add(new dev.fzkc.fzhud.config.PageSetting("p_relay", "転送"));
     public static final HeaderSetting chatHeadRelay = chat.add(new HeaderSetting("h_relay", "Discordへ転送（/fzrelay test でテスト）"));
     public static final BoolSetting relayOn = chat.add(new BoolSetting("relay", "パーティチャットを送る", false));
     public static final TextSetting relayUrl = chat.add(new TextSetting("relayurl", "Webhook URL（人に見せない）", "", 200));
@@ -735,6 +746,7 @@ public final class Modules {
     public static boolean imeEnabled() { return chat.enabled && imeOn.get(); }
     public static boolean commandSuggestEnabled() { return chat.enabled && cmdSuggestOn.get(); }
     public static boolean partyRelayEnabled() { return chat.enabled && relayOn.get(); }
+    public static boolean recruitEnabled() { return chat.enabled && recruitOn.get(); }
 
     // ---- Language
     public static final Module language = new Module("language", "Language", Category.UTILITY,

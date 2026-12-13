@@ -1535,3 +1535,21 @@ Bed Wars：自分のチームの色を試合中ずっと出す	Bed Wars: your te
 白チーム	White team
 ピンクチーム	Pink team
 灰色チーム	Gray team
+募集拾い	Recruit pickup
+Hypixel のロビーで「2/4」みたいな募集をした人の名前を全体チャットに自動で送る	Auto-send the name of whoever posts a "2/4" recruit in a Hypixel lobby
+募集拾いを使う（切り替えキーは 操作設定 → FzClient）	Use recruit pickup (toggle key: Controls → FzClient)
+○/2 の募集を拾う	Pick up ○/2 posts
+○/3 の募集を拾う	Pick up ○/3 posts
+○/4 の募集を拾う	Pick up ○/4 posts
+キーワード（空 = 全部・, 区切りでどれか1つを含む募集だけ）	Keywords (empty = any; comma separated, the post must contain one)
+同じ人には何分あける	Wait before picking the same player again
+分	 min
+送った時にチャットで知らせる	Show a chat notice when sent
+募集拾い 切り替え	Recruit pickup on / off
+募集拾いをオンにしました	Recruit pickup on
+募集拾いをオフにしました	Recruit pickup off
+（Chat がオフなので動きません）	(Chat is off, so it will not work)
+（拾う人数を設定で選んでね）	(pick the party sizes in the settings)
+募集拾いを再開しました	Recruit pickup resumed
+募集を拾ったよ	Picked up a recruit
+10分で{0}回送ったので、少しのあいだ募集拾いを止めます	Sent {0} times in 10 minutes, pausing recruit pickup for a while

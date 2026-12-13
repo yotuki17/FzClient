@@ -598,7 +598,7 @@ public final class AntiCheat implements Params.Listener {
                     + Lang.f("{0} が {1} の疑い (VL {2})", shown + "§r", c.colour + c.label + "§r", vl));
             HoverEvent hover = new HoverEvent(HoverEvent.Action.SHOW_TEXT, new ChatComponentText(
                     "§7" + c.label + " VL " + vl + "/" + Checks.num(PARAMS.threshold) + "\n§7" + Lang.t("クリックで /wdr を入力 (送信はしません)")
-                            + "\n§8" + Lang.t("/fzac で一覧")));
+                    ));
             line.setChatStyle(new ChatStyle().setChatHoverEvent(hover));
             ChatComponentText button = new ChatComponentText(" §8[§cWDR§8]");
             button.setChatStyle(new ChatStyle()
