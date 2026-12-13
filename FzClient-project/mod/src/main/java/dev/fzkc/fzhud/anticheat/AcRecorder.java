@@ -14,7 +14,8 @@ import java.util.Locale;
 /**
  * /fzac rec: writes what the cheat detection sees of the watched players, one line per player and tick, to
  * .minecraft/fzclient-ac/rec-<date>.csv (for tuning the checks with real data). Local file only: positions, look,
- * flags (sprint, sneak, using), held item, swings and hurts; no chat and nothing else. Stops by itself on a world
+ * flags (sprint, sneak, using), held item, swings, hurts and blocks that appeared under the player (how many in
+ * that tick and the height of the last: the same blocks Scaffold counts); no chat and nothing else. Stops by itself on a world
  * change or after 10 minutes. At most the 12 nearest watched players are written each tick.
  */
 public final class AcRecorder {
@@ -42,7 +43,7 @@ public final class AcRecorder {
             String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
             File f = new File(dir, "rec-" + stamp + ".csv");
             out = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(f), StandardCharsets.UTF_8), 1 << 16);
-            out.write("tick,name,entity,x,y,z,yaw,pitch,updated,pktGround,support,sprint,sneak,using,held,speedMul,swing,hurt,replay,speed,judge\n");
+            out.write("tick,name,entity,x,y,z,yaw,pitch,updated,pktGround,support,sprint,sneak,using,held,speedMul,swing,hurt,replay,speed,judge,place,placeY\n");
             file = f;
             only = name == null || name.isEmpty() ? null : name.toLowerCase(Locale.ROOT);
             started = tick;
@@ -74,7 +75,7 @@ public final class AcRecorder {
         return out != null && tick - started > MAX_TICKS;
     }
 
-    static void row(Track t, Sample s, boolean swing, boolean hurt, boolean replay, String speed, boolean judge) {
+    static void row(Track t, Sample s, boolean swing, boolean hurt, boolean replay, String speed, boolean judge, int place, int placeY) {
         if (out == null) return;
         try {
             StringBuilder b = new StringBuilder(160);
@@ -84,7 +85,8 @@ public final class AcRecorder {
                     .append(b(s.updated)).append(',').append(b(s.pktGround)).append(',').append(b(s.support)).append(',')
                     .append(b(s.sprint)).append(',').append(b(s.sneak)).append(',').append(b(s.using)).append(',')
                     .append(s.held).append(',').append(s.speedMul).append(',').append(b(swing)).append(',').append(b(hurt)).append(',')
-                    .append(b(replay)).append(',').append(speed).append(',').append(b(judge)).append('\n');
+                    .append(b(replay)).append(',').append(speed).append(',').append(b(judge)).append(',')
+                    .append(place).append(',').append(place > 0 ? String.valueOf(placeY) : "").append('\n');
             out.write(b.toString());
             if (++rows % 2000 == 0) out.flush();
         } catch (Exception e) {

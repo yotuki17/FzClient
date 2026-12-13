@@ -9,6 +9,8 @@ public enum Check {
     AUTOBLOCK("AB", "§c", "オートブロック", 2, 1200),
     NOSLOW("NS", "§6", "ノースロー", 2, 900),
     SCAFFOLD("SC", "§d", "スキャフォールド", 2, 1200),
+    /** Eagle / legit-scaffold assists: 1-2 tick crouch taps with the block placed right on the release, again and again. */
+    EAGLE("EG", "§3", "自動しゃがみ (Eagle)", 2, 1200),
     OMNISPRINT("OS", "§e", "全方向ダッシュ", 3, 600),
     /** Judged on a ratio of the user's own hits (see Checks.velocity): one violation flags. */
     VELOCITY("VL", "§f", "ノックバック無効", 1, 0),

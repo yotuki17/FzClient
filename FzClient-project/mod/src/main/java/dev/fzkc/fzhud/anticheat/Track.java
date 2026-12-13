@@ -82,6 +82,33 @@ public final class Track {
     float runMaxMul;
     boolean runDone;
 
+    // ---- Eagle: the crouch going on (start tick), a release waiting one tick for its swing, the last judged crouches
+    int egStart = NEVER, egPendStart, egPendRel = NEVER;
+    final int[] egRel = new int[32];
+    final boolean[] egTap = new boolean[32];
+    /** The tap's swing was on the release tick itself (not the one after): only those back the double shifts / shift skip. */
+    final boolean[] egExact = new boolean[32];
+    int egN, egHead, egSince, egLastV = NEVER;
+    /** The last presses (crouch starts, newest at egPrHead - 1) and the last release (and the start of its crouch). */
+    final int[] egPr = new int[4];
+    int egPrHead, egLastRel = NEVER, egLastRelStart = NEVER;
+    /** Double shifts waiting for their judgement (release, press, the press of the crouch before, the press before that). */
+    final int[] egDsRelP = new int[4], egDsPressP = new int[4], egDsFirstP = new int[4], egDsBeforeP = new int[4];
+    int egDsPendN;
+    /** Judged double shifts (their release ticks). */
+    final int[] egDs = new int[8];
+    int egDsN, egDsHead;
+    /** Shift skip: ticks with a place (swing holding a block, looking down, moving) and every crouch (release, kind). */
+    final int[] egPl = new int[128];
+    int egPlN, egPlHead;
+    final int[] egCrRel = new int[128];
+    /** 0 = 3-4 ticks or longer on flat ground, 1 = short (1-2 ticks), 2 = long over a jump / step-up. */
+    final byte[] egCrKind = new byte[128];
+    int egCrN, egCrHead;
+
+    // ---- /fzac rec: blocks credited to this player in the tick recPlaceTick (how many, the height of the last)
+    int recPlaceTick = NEVER, recPlaceN, recPlaceY;
+
     // ---- OmniSprint: qualifying ticks of the last 40 as bits
     long osMask;
 
@@ -103,6 +130,7 @@ public final class Track {
         this.firstTick = tick;
         this.lastSeen = tick;
         java.util.Arrays.fill(kaHitTick, NEVER);
+        java.util.Arrays.fill(egPr, NEVER);
     }
 
     /** Newest sample = at(0). Only valid for back < size. */
@@ -139,6 +167,21 @@ public final class Track {
         ehPend = 0;
         nsbSpans = 0;
         wasUsing = false;
+        resetEagle();
+    }
+
+    /** Forgets the Eagle evidence (crouches, double shifts, places) and anything half-seen. */
+    void resetEagle() {
+        egStart = NEVER;
+        egPendRel = NEVER;
+        egN = 0;
+        java.util.Arrays.fill(egPr, NEVER);
+        egLastRel = NEVER;
+        egLastRelStart = NEVER;
+        egDsPendN = 0;
+        egDsN = 0;
+        egPlN = 0;
+        egCrN = 0;
     }
 
     /** Adds a sample (copied) and updates the marks. */
@@ -183,6 +226,17 @@ public final class Track {
         return false;
     }
 
+    /** Swings in [from, to] (at most the last 32 are kept). */
+    int swingCount(int from, int to) {
+        int n = Math.min(swingN, 32), c = 0;
+        for (int i = 0; i < n; i++) {
+            int t = swings[(swingN - 1 - i) & 31];
+            if (t >= from && t <= to) c++;
+            if (t < from) break;
+        }
+        return c;
+    }
+
     /** Took damage (or a push: velocity packet, explosion nearby). Knockback makes movement unpredictable. */
     public void hurt(int tick) {
         lastHurt = tick;
@@ -213,6 +267,12 @@ public final class Track {
     /** A block appeared right under this player's feet (and nobody else could have placed it). */
     public void placedBelow(int tick, int bx, int by, int bz) {
         if (placeN < placeY.length) placeY[placeN++] = by;
+        if (recPlaceTick != tick) {
+            recPlaceTick = tick;
+            recPlaceN = 0;
+        }
+        recPlaceN++;
+        recPlaceY = by;
     }
 
     /**

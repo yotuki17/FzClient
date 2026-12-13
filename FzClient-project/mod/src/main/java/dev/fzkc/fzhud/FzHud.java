@@ -148,6 +148,7 @@ public class FzHud {
         elements.add(new dev.fzkc.fzhud.hud.GeneratorTimer(0.002f, 0.005f));   // Bed Wars: next diamond / emerald
         elements.add(new dev.fzkc.fzhud.hud.TeamUpgrades(0.002f, 0.13f));   // Bed Wars: team upgrades and traps
         elements.add(new dev.fzkc.fzhud.hud.TeamColorBadge(0.5f, 0.005f));   // Bed Wars: your team colour (badge; top middle, clear of the Generator Timer)
+        elements.add(new dev.fzkc.fzhud.anticheat.AcDebugHud(0.5f, 0.17f));   // /fzac debug: top middle under the compass, clear of the left-side HUDs
         elements.add(new TargetHud(0.54f, 0.55f));
         if (dev.fzkc.fzhud.util.Os.WIN) elements.add(new DiscordVcHud(0.002f, 0.60f));   // Discord's Windows pipe
         elements.add(new dev.fzkc.fzhud.hud.FzVcHud(0.002f, 0.40f));   // FzClient VC: who talks in my room

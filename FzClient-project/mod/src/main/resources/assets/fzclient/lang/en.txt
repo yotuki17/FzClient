@@ -1478,6 +1478,7 @@ VC: マイク オフ	VC: microphone off
 AutoBlock [AB] (ガードしたまま攻撃)	AutoBlock [AB] (attacking while blocking)
 NoSlow [NS] (食事中・弓を引きながら速く歩く)	NoSlow [NS] (moving fast while eating or drawing a bow)
 Scaffold [SC] (足元にありえない速さでブロックを置く)	Scaffold [SC] (placing blocks underfoot impossibly fast)
+Eagle [EG] (一瞬しゃがんで立った瞬間にブロックを置くのを繰り返す)	Eagle [EG] (tapping sneak for an instant and placing the block right as they stand up, again and again)
 Omni Sprint [OS] (後ろ向きにダッシュ)	Omni Sprint [OS] (sprinting backwards)
 Velocity [VL] (自分が殴ってもノックバックしない)	Velocity [VL] (no knockback when you hit them)
 Speed [SP] (ありえない速さで移動)	Speed [SP] (moving impossibly fast)
@@ -1491,6 +1492,7 @@ KillAura [KA] 実験的 (別方向の2人を同時に殴る)	KillAura [KA] exper
 オートブロック	AutoBlock
 ノースロー	NoSlow
 スキャフォールド	Scaffold
+自動しゃがみ (Eagle)	Eagle (auto sneak)
 全方向ダッシュ	Omni Sprint
 ノックバック無効	Velocity
 スピード	Speed
@@ -1505,6 +1507,7 @@ KillAura [KA] 実験的 (別方向の2人を同時に殴る)	KillAura [KA] exper
 足元に{0}個置きながら {1} ブロック/秒で移動	{0} blocks placed underfoot while moving {1} blocks/s
 足元に毎秒{0}個設置	placing {0} blocks/s underfoot
 後ろ向きにダッシュしながら足元に設置	placing blocks underfoot while sprinting backwards
+しゃがみ{0}回中{1}回が一瞬だけで、立った瞬間にブロックを設置	{1} of {0} crouches were 1-2 tick taps with the block placed right as they stood up
 後ろ向きにダッシュ	sprinting backwards
 {0}回殴って{1}回ノックバックなし	no knockback on {1} of {0} hits
 {0} ブロック/秒で移動	moving at {0} blocks/s
@@ -1553,6 +1556,7 @@ PvP のゲーム	PvP game
 チート検知で見つけた人と理由を出す・debug で状態を画面に出す・rec で記録	Lists the players flagged by cheat detection and why; debug shows the status, rec records
 /fzac rec [名前]	/fzac rec [name]
 {0}段のタワーを毎秒{1}個で積んだ	built a {0}-block tower at {1} blocks/s
+しゃがみ{0}回中{1}回が一瞬だけで、立った瞬間にブロックを設置・すぐしゃがみ直し{2}回	{1} of {0} crouches were 1-2 tick taps with the block placed right as they stood up; re-crouched instantly {2} times
 速度を変えたら1倍かわからない・リプレイを開き直すと1倍から	after a speed change it is not known to be 1x; reopening the replay starts at 1x
 {0} の統計を更新中…	Refreshing {0}'s stats…
 更新中…	Refreshing…
@@ -1562,6 +1566,7 @@ PvP のゲーム	PvP game
 試合が始まったら自分のチームの色を画面の真ん中に出す	When the game starts, show your team color in the middle of the screen
 ずっと画面のすみに小さく出す	Keep a small badge in the corner during the game
 Bed Wars：自分のチームの色を試合中ずっと小さく出す	Bed Wars: your team color as a small badge for the whole game
+/fzac debug の表示 (チート検知が動いているか・判定の進み具合)	/fzac debug panel (whether cheat detection runs and how far the checks are)
 あなたは	You are on the
 赤チーム	Red team
 青チーム	Blue team

@@ -44,6 +44,14 @@ public class DevTest {
             }
             return;
         }
+        if ("acrec".equals(MODE)) {
+            // cheat detection with a real /fzac rec file kept outside the mod (-Dfzclient.acrec=<file>)
+            if (t == 40) {
+                dev.fzkc.fzhud.anticheat.AcSelfTest.runRec(System.getProperty("fzclient.acrec", ""));
+                mc.shutdown();
+            }
+            return;
+        }
         if ("launchenv".equals(MODE)) {
             // the launcher's values from the environment: only yes/no is logged, never a value
             if (t == 60) {

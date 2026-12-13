@@ -375,6 +375,7 @@ public final class Modules {
     public static final BoolSetting cheatAutoBlock = stats.add(new BoolSetting("cheatab", "AutoBlock [AB] (ガード中・食事中に攻撃)", true));
     public static final BoolSetting cheatNoSlow = stats.add(new BoolSetting("cheatns", "NoSlow [NS] (食事中・弓を引きながら速く歩く)", true));
     public static final BoolSetting cheatScaffold = stats.add(new BoolSetting("cheatsc", "Scaffold [SC] (足元にありえない速さでブロックを置く)", true));
+    public static final BoolSetting cheatEagle = stats.add(new BoolSetting("cheateg", "Eagle [EG] (一瞬しゃがんで立った瞬間にブロックを置くのを繰り返す)", true));
     public static final BoolSetting cheatOmni = stats.add(new BoolSetting("cheatos", "Omni Sprint [OS] (後ろ向きにダッシュ)", true));
     public static final BoolSetting cheatVelocity = stats.add(new BoolSetting("cheatvl", "Velocity [VL] (自分が殴ってもノックバックしない)", true));
     public static final BoolSetting cheatSpeed = stats.add(new BoolSetting("cheatsp", "Speed [SP] (ありえない速さで移動)", true));

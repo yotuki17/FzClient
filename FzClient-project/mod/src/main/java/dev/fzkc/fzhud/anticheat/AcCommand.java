@@ -47,6 +47,8 @@ public class AcCommand extends CommandBase {
         }
         if (sub.equals("debug")) {
             AntiCheat.debug = !AntiCheat.debug;
+            // the panel is a HUD element (movable in the HUD editor): switched off there, it would show nothing
+            if (AntiCheat.debug && AcDebugHud.instance != null) AcDebugHud.instance.enabled = true;
             say(mc, AntiCheat.PREFIX + Lang.t(AntiCheat.debug ? "チート検知の状態表示: オン" : "チート検知の状態表示: オフ"));
             return;
         }

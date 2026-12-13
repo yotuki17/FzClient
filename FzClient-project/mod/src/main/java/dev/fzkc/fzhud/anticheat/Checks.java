@@ -44,6 +44,7 @@ public final class Checks {
             t.nsbSpans = 0;
             t.useStart = Track.NEVER;
             t.wasUsing = s.using;
+            t.resetEagle();
             return;
         }
         swordUse(t, s);
@@ -52,6 +53,7 @@ public final class Checks {
         killAura(t, s, p);
         noSlow(t, s, p);
         scaffold(t, s, p);
+        eagle(t, s, p);
         omniSprint(t, s, p);
         if (t.velOpen && s.tick - t.velStart >= 20 + t.velExtra) {
             velocityFinish(t);
@@ -135,7 +137,7 @@ public final class Checks {
     /**
      * One short line for /fzac debug: each check's violations / needed ("AB 0.6/2", "!" = flagged) and the
      * evidence being gathered right now (blocked hits, hits while eating, Omni Sprint ticks, NoSlow spans,
-     * blocks in the current run).
+     * blocks in the current run, Eagle taps / needed (5 with shift skip) and double shifts).
      */
     static String progress(Track t, Params p) {
         StringBuilder sb = new StringBuilder();
@@ -164,6 +166,11 @@ public final class Checks {
         if (t.nsSpans > 0 || t.nsbSpans > 0) sb.append(" §7ns ").append(t.nsSpans).append("/3 ").append(t.nsbSpans).append("/2");
         if (t.runCount > 1) sb.append(" §7sc ").append(t.runCount);
         if (t.towerCount > 1) sb.append(" §7tower ").append(t.towerCount);
+        int eg = eagleTaps(t, now), ds = eagleDs(t, now);
+        if (eg > 0 || ds > 0) {
+            sb.append(" §7eg ").append(eg).append('/').append(eagleNeed(t, now));
+            if (ds > 0) sb.append(" ds ").append(ds);
+        }
         return sb.toString();
     }
 
@@ -524,6 +531,275 @@ public final class Checks {
             violation(t, Check.SCAFFOLD, p, "{0}段のタワーを毎秒{1}個で積んだ", t.towerCount, one(20.0 / Math.max(0.5, per)));
             t.towerDone = true;
         }
+    }
+
+    // ---------------------------------------------------------------- Eagle
+
+    /**
+     * Eagle / "legit scaffold" assists: the cheat taps sneak for 1-2 ticks exactly at the block edge and lets go the
+     * tick the block is placed, again and again. A legit ninja / shift bridger holds sneak longer (3+ ticks) and places
+     * WHILE crouched; a legit breezily / god bridger does not sneak at all.
+     *
+     * A "tap" is a crouch of 1-2 ticks while holding a block (at the release), looking down (pitch 65+ at both ends),
+     * nothing that pushes since 30 ticks before it (eagleClean), no swing inside it (a swing in its first tick is allowed: with
+     * replay / bunched packets a place just before the sneak press lands in the same tick) and a swing on the release
+     * tick or the one after; only judged when the tick before the release had a move packet (else a place on the
+     * last crouch tick can arrive bunched on the release tick).
+     *
+     * Two more signs of the cheat (normal players do not do them): a "double shift" (eagleDouble: sneak let go and
+     * pressed again within 1-2 ticks while bridging, the assist releasing and grabbing sneak again at a step-up), worth
+     * 1.5 taps; and "shift skip" (eagleNeed: placing many blocks but sneaking on at most half of them, the sneaks that
+     * do happen mostly 1-2 tick taps), which lowers the taps needed from 6 to 5.
+     *
+     * Over the last 10 s (200 ticks): 6 taps, or under that taps + 1.5 x double shifts reaching 6 (5 with shift skip)
+     * counting only taps with the swing on the release tick itself (3+ of them, 60%+ of all crouches), at least 3
+     * real taps, the taps 60%+ of all crouches (crouches of 5+ ticks over a jump or a step-up are left out) = one
+     * violation; while that holds, every further tap or double shift = another one (two flag the player). Not while
+     * someone clicks faster than 9 a second (a spam-clicker swings on almost every tick, so a swing on the release
+     * proves nothing), not in modes with abilities and only at a known 1x speed (lengths in ticks).
+     */
+    static void eagle(Track t, Sample s, Params p) {
+        int now = s.tick;
+        Sample prev = t.size > 1 ? t.at(1) : null;
+        boolean contiguous = prev != null && prev.tick == now - 1;
+        // a release seen last tick (or earlier, with a missed tick): its swing may come one tick later
+        if (t.egPendRel != Track.NEVER && now > t.egPendRel) {
+            eagleJudge(t, p, t.egPendStart, t.egPendRel, now);
+            t.egPendRel = Track.NEVER;
+        }
+        eagleDoubleJudge(t, p, now);
+        // shift skip: a place = a swing holding a block, looking down, while moving (0.2+ blocks in 4 ticks)
+        if (s.heldBlock && s.pitch >= 65f && t.swungIn(now, now)) {
+            Sample b = t.atTick(now - 4);
+            if (b != null) {
+                double dx = s.x - b.x, dz = s.z - b.z;
+                if (dx * dx + dz * dz >= 0.04) {
+                    t.egPl[t.egPlHead] = now;
+                    t.egPlHead = (t.egPlHead + 1) & 127;
+                    if (t.egPlN < 128) t.egPlN++;
+                }
+            }
+        }
+        if (s.sneak) {
+            // a crouch whose start was not seen (missed tick, first sample) is never judged
+            if (!contiguous) {
+                t.egStart = Track.NEVER;
+                t.egLastRel = Track.NEVER;
+            } else if (!prev.sneak) {
+                t.egStart = now;
+                eaglePress(t, now);
+            }
+        } else {
+            if (contiguous && prev.sneak && t.egStart != Track.NEVER) {
+                t.egPendStart = t.egStart;
+                t.egPendRel = now;
+                eagleCrouch(t, s, t.egStart, now);
+                t.egLastRel = now;
+                t.egLastRelStart = t.egStart;
+            } else if (!contiguous || prev.sneak) {
+                t.egLastRel = Track.NEVER;
+            }
+            t.egStart = Track.NEVER;
+        }
+    }
+
+    static void eagleJudge(Track t, Params p, int start, int rel, int now) {
+        if (!p.on(Check.EAGLE) || p.special || !p.rateSafe || !eagleClean(t, start)) return;
+        int len = rel - start;
+        boolean tap = false;
+        if (len <= 2) {
+            Sample a = t.atTick(start), r = t.atTick(rel);
+            if (a == null || r == null) return;
+            // the tick before the release must have had a move packet: the server sends a swing as soon as it handles
+            // it and the moves at the end of its tick, so then a swing there would have shown there. Without one
+            // (2-tick replay packets, an observer under 20 FPS) a place on the last crouch tick arrives bunched on the
+            // release tick and looks like a tap: the crouch is not judged at all (neither tap nor non-tap).
+            Sample b = t.atTick(rel - 1);
+            if (b == null || !b.updated) return;
+            tap = r.heldBlock && Math.min(a.pitch, r.pitch) >= 65f
+                    && (len < 2 || !t.swungIn(start + 1, rel - 1)) && t.swungIn(rel, rel + 1);
+        } else if (len > 4) {
+            // a long crouch over a jump or a step-up (towering, climbing a staircase): not part of the ratio
+            if (eagleJump(t, start, rel)) return;
+        }
+        t.egRel[t.egHead] = rel;
+        t.egTap[t.egHead] = tap;
+        t.egExact[t.egHead] = tap && t.swungIn(rel, rel);
+        t.egHead = (t.egHead + 1) & 31;
+        if (t.egN < 32) t.egN++;
+        if (!tap) return;
+        t.egSince++;
+        eagleEvidence(t, p, now);
+    }
+
+    /** Off the ground or more than 0.3 up at some tick of [start - 1, rel]: a crouch over a jump or a step-up. */
+    static boolean eagleJump(Track t, int start, int rel) {
+        double minY = Double.MAX_VALUE;
+        for (int k = start - 1; k <= rel; k++) {
+            Sample q = t.atTick(k);
+            if (q == null) continue;
+            if (!q.support || q.y - minY > 0.3) return true;
+            minY = Math.min(minY, q.y);
+        }
+        return false;
+    }
+
+    /** A new tap or double shift: judges the last 10 s. */
+    static void eagleEvidence(Track t, Params p, int now) {
+        int taps = 0, all = 0, exact = 0;
+        for (int k = 0; k < t.egN; k++) {
+            int idx = (t.egHead - 1 - k) & 31;
+            if (now - t.egRel[idx] > 200) continue;
+            all++;
+            if (t.egTap[idx]) taps++;
+            if (t.egExact[idx]) exact++;
+        }
+        int ds = eagleDs(t, now);
+        // at least 3 real taps, taps 60%+ of the crouches; under 6 taps the rest (double shifts, the lower shift-skip
+        // need) only counts with taps whose swing was on the release tick itself: placing every 3-4 ticks, a random
+        // short sneak gets a swing on the release or the tick after by chance about half the time
+        if (taps < 3 || taps * 10 < all * 6) return;
+        if (taps < 6 && (exact < 3 || exact * 2 + ds * 3 < eagleNeed(t, now) * 2 || exact * 10 < all * 6)) return;
+        // a spam-clicker (9+ a second) swings on nearly every tick: the swing on the release is no evidence then
+        if (t.swingCount(now - 60, now) > 27) return;
+        boolean recent = t.egLastV != Track.NEVER && now - t.egLastV <= 200;
+        if (recent && t.egSince < 1) return;
+        if (ds > 0) violation(t, Check.EAGLE, p, "しゃがみ{0}回中{1}回が一瞬だけで、立った瞬間にブロックを設置・すぐしゃがみ直し{2}回", all, taps, ds);
+        else violation(t, Check.EAGLE, p, "しゃがみ{0}回中{1}回が一瞬だけで、立った瞬間にブロックを設置", all, taps);
+        t.egLastV = now;
+        t.egSince = 0;
+    }
+
+    /**
+     * Shift skip: in the last 10 s 20+ places, crouches on at most half of them, and the crouches (leaving out long
+     * ones over a jump) 60%+ 1-2 tick taps: the assist only sneaks at the edges it needs. Then 5 taps are enough, else 6.
+     * A legit ninja bridger crouches on every block (and longer), a breezily bridger does not crouch at all.
+     */
+    static int eagleNeed(Track t, int now) {
+        int pl = 0;
+        for (int k = 0; k < t.egPlN; k++) {
+            if (now - t.egPl[(t.egPlHead - 1 - k) & 127] > 200) break;
+            pl++;
+        }
+        if (pl < 20) return 6;
+        int cr = 0, sh = 0, jump = 0;
+        for (int k = 0; k < t.egCrN; k++) {
+            int idx = (t.egCrHead - 1 - k) & 127;
+            if (now - t.egCrRel[idx] > 200) break;
+            cr++;
+            if (t.egCrKind[idx] == 1) sh++;
+            else if (t.egCrKind[idx] == 2) jump++;
+        }
+        int flat = cr - jump;
+        return cr * 2 <= pl && flat > 0 && sh * 10 >= flat * 6 ? 5 : 6;
+    }
+
+    /** Every crouch while bridging (holding a block, looking down at the release), for shift skip. */
+    static void eagleCrouch(Track t, Sample r, int start, int rel) {
+        if (!r.heldBlock || r.pitch < 65f) return;
+        int len = rel - start;
+        t.egCrRel[t.egCrHead] = rel;
+        t.egCrKind[t.egCrHead] = (byte) (len <= 2 ? 1 : len > 4 && eagleJump(t, start, rel) ? 2 : 0);
+        t.egCrHead = (t.egCrHead + 1) & 127;
+        if (t.egCrN < 128) t.egCrN++;
+    }
+
+    /**
+     * A sneak press (seen, the tick before had no sneak). When it comes 1-2 ticks after the last release it may be a
+     * double shift. The real release came after the last move packet before the release tick (the sneak was still on
+     * there), so the real gap is at most press - that packet - 1: only when that is 2 or less. With 2-tick packets
+     * (a replay, a slow observer) sneak changes show only on packet ticks, so a 3-tick gap can look like 2: this bound
+     * rejects it (a 1-tick gap can only show when the change came by itself, i.e. it is real; a quick off-on inside
+     * one packet interval is invisible, never faked).
+     */
+    static void eaglePress(Track t, int now) {
+        int rel = t.egLastRel, first = t.egLastRelStart;
+        int last = t.egPr[(t.egPrHead - 1) & 3], before = t.egPr[(t.egPrHead - 2) & 3];
+        t.egPr[t.egPrHead] = now;
+        t.egPrHead = (t.egPrHead + 1) & 3;
+        if (rel == Track.NEVER || first == Track.NEVER || last != first || now - rel > 2 || t.egDsPendN >= 4) return;
+        int fresh = Track.NEVER;
+        for (int k = rel - 1; k >= rel - 3; k--) {
+            Sample q = t.atTick(k);
+            if (q == null) break;
+            if (q.updated) {
+                fresh = k;
+                break;
+            }
+        }
+        if (fresh == Track.NEVER || now - fresh - 1 > 2) return;
+        int i = t.egDsPendN++;
+        t.egDsRelP[i] = rel;
+        t.egDsPressP[i] = now;
+        t.egDsFirstP[i] = first;
+        t.egDsBeforeP[i] = before;
+    }
+
+    /**
+     * Double shifts waiting 6 ticks after their press (judged at press + 7, after a press at press + 6 was recorded).
+     * One counts when: no other press within those 6 ticks and the
+     * crouch before it started 6+ ticks after the press before (a teabag / sneak spam toggles all the time), a swing
+     * (place) within 4 ticks of the release, holding a block and looking down (65+) at the first press, the release and
+     * the new press, nothing that pushes since 30 ticks before (eagleClean).
+     */
+    static void eagleDoubleJudge(Track t, Params p, int now) {
+        int w = 0;
+        for (int i = 0; i < t.egDsPendN; i++) {
+            int rel = t.egDsRelP[i], press = t.egDsPressP[i], first = t.egDsFirstP[i], before = t.egDsBeforeP[i];
+            if (now - press < 7) {
+                t.egDsRelP[w] = rel;
+                t.egDsPressP[w] = press;
+                t.egDsFirstP[w] = first;
+                t.egDsBeforeP[w] = before;
+                w++;
+                continue;
+            }
+            if (!p.on(Check.EAGLE) || p.special || !p.rateSafe || !eagleClean(t, first)) continue;
+            boolean spam = before != Track.NEVER && first - before < 6;
+            for (int k = 0; k < 4 && !spam; k++) {
+                int q = t.egPr[k];
+                if (q != Track.NEVER && q > press && q <= press + 6) spam = true;
+            }
+            if (spam || !t.swungIn(rel - 4, rel + 4)) continue;
+            Sample a = t.atTick(first), r = t.atTick(rel), b = t.atTick(press);
+            if (a == null || r == null || b == null || !a.heldBlock || !r.heldBlock || !b.heldBlock) continue;
+            if (Math.min(a.pitch, Math.min(r.pitch, b.pitch)) < 65f) continue;
+            t.egDs[t.egDsHead] = rel;
+            t.egDsHead = (t.egDsHead + 1) & 7;
+            if (t.egDsN < 8) t.egDsN++;
+            t.egSince++;
+            eagleEvidence(t, p, now);
+        }
+        t.egDsPendN = w;
+    }
+
+    /**
+     * Like cleanSince, but a lag mark only matters from the crouch start on: it is the catch-up packet after a
+     * silence, which bunches what happened during the silence (a crouch starting after it is timed normally).
+     * Only timing is judged here, not movement, so ice does not matter. In a replay the 2-tick packets leave a
+     * walking player silent for 4 ticks now and then, which cleanSince takes as lag for 2 s.
+     */
+    static boolean eagleClean(Track t, int start) {
+        if (t.size == 0 || start - t.firstTick < 40 || t.lastLag >= start) return false;
+        if (t.lastHurt >= start - 30 || t.lastTeleport >= start - 40 || t.lastRide >= start - 40) return false;
+        return t.lastEnv < start - 10;
+    }
+
+    /** Taps in the last 10 s (for /fzac debug). */
+    static int eagleTaps(Track t, int now) {
+        int c = 0;
+        for (int k = 0; k < t.egN; k++) {
+            int idx = (t.egHead - 1 - k) & 31;
+            if (now - t.egRel[idx] <= 200 && t.egTap[idx]) c++;
+        }
+        return c;
+    }
+
+    /** Double shifts in the last 10 s. */
+    static int eagleDs(Track t, int now) {
+        int c = 0;
+        for (int k = 0; k < t.egDsN; k++) if (now - t.egDs[(t.egDsHead - 1 - k) & 7] <= 200) c++;
+        return c;
     }
 
     // ---------------------------------------------------------------- OmniSprint

@@ -417,17 +417,9 @@ public final class AntiCheat implements Params.Listener {
         return (s.x - px) * (s.x - px) + (s.z - pz) * (s.z - pz);
     }
 
-    @SubscribeEvent
-    public void onOverlay(net.minecraftforge.client.event.RenderGameOverlayEvent.Post e) {
-        if (!debug || e.type != net.minecraftforge.client.event.RenderGameOverlayEvent.ElementType.ALL || DEBUG_LINES.isEmpty()) return;
-        Minecraft mc = Minecraft.getMinecraft();
-        if (mc.gameSettings.showDebugInfo) return;
-        FontRenderer fr = mc.fontRendererObj;
-        int y = e.resolution.getScaledHeight() / 3;
-        for (String l : DEBUG_LINES) {
-            fr.drawStringWithShadow(l, 3, y, 0xFFFFFF);
-            y += 10;
-        }
+    /** The /fzac debug lines (drawn by the movable HUD element AcDebugHud). */
+    static java.util.List<String> debugLines() {
+        return DEBUG_LINES;
     }
 
     private static void worldChanged(Minecraft mc) {
@@ -507,7 +499,7 @@ public final class AntiCheat implements Params.Listener {
             PARAMS.on[Check.VELOCITY.ordinal()] = false;
             PARAMS.rateSafe = ReplayState.normalSpeed();
             if (!PARAMS.rateSafe) {
-                for (Check c : new Check[]{Check.AUTOBLOCK, Check.NOSLOW, Check.SCAFFOLD, Check.SPEED, Check.FLY, Check.KILLAURA}) PARAMS.on[c.ordinal()] = false;
+                for (Check c : new Check[]{Check.AUTOBLOCK, Check.NOSLOW, Check.SCAFFOLD, Check.EAGLE, Check.SPEED, Check.FLY, Check.KILLAURA}) PARAMS.on[c.ordinal()] = false;
             }
         }
         PARAMS.listener = INSTANCE;
@@ -518,6 +510,7 @@ public final class AntiCheat implements Params.Listener {
             case AUTOBLOCK: return Modules.cheatAutoBlock.get();
             case NOSLOW: return Modules.cheatNoSlow.get();
             case SCAFFOLD: return Modules.cheatScaffold.get();
+            case EAGLE: return Modules.cheatEagle.get();
             case OMNISPRINT: return Modules.cheatOmni.get();
             case VELOCITY: return Modules.cheatVelocity.get();
             case SPEED: return Modules.cheatSpeed.get();
@@ -569,6 +562,7 @@ public final class AntiCheat implements Params.Listener {
             s.using = p.isEating() && !USE_OFF.contains(id);
             s.held = held(p.getHeldItem());
             s.heldCount = p.getHeldItem() == null ? 0 : (byte) Math.min(127, p.getHeldItem().stackSize);
+            s.heldBlock = p.getHeldItem() != null && p.getHeldItem().getItem() instanceof net.minecraft.item.ItemBlock;
             s.speedMul = speedMul(p);
             s.riding = p.ridingEntity != null;
             if (!s.updated && t.size > 0 && t.at(0).tick == tick - 1) {
@@ -591,7 +585,8 @@ public final class AntiCheat implements Params.Listener {
                     && (AcRecorder.only != null || p.getDistanceSqToEntity(mc.thePlayer) <= recMax)) {
                 recN++;
                 AcRecorder.row(t, t.at(0), t.swungIn(tick, tick), t.lastHurt == tick, replayMode,
-                        replayMode ? ReplayState.speedText() + (ReplayState.isPaused() ? "p" : "") : "1x", PARAMS.judge);
+                        replayMode ? ReplayState.speedText() + (ReplayState.isPaused() ? "p" : "") : "1x", PARAMS.judge,
+                        t.recPlaceTick == tick ? t.recPlaceN : 0, t.recPlaceY);
             }
         }
         MOVED.clear();
