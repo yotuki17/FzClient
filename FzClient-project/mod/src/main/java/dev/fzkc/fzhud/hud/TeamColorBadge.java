@@ -1,38 +1,19 @@
 package dev.fzkc.fzhud.hud;
 
-import dev.fzkc.fzhud.Modules;
 import dev.fzkc.fzhud.feature.BedwarsTeam;
 import dev.fzkc.fzhud.render.R;
 
 /**
- * Bed Wars: your team as a small badge (a square in the team colour and its name) for the whole game. Its ON/OFF is
- * the same as "ずっと画面のすみに小さく出す" on the Chat → Bed Wars page (kept in step by {@link #sync()}).
+ * Bed Wars: your team as a small HUD badge (a square in the team colour and its name) for the whole game.
+ * A normal HUD element: switched and moved in the HUD editor. On by default (it only shows in a Bed Wars game).
  */
 public class TeamColorBadge extends HudElement {
     public static TeamColorBadge instance;
-    private static boolean synced, lastEnabled, lastSetting;
 
     public TeamColorBadge(float defX, float defY) {
-        super("teamcolor", "Team Color", "Bed Wars：自分のチームの色を試合中ずっと小さく出す", defX, defY, CENTER);
+        super("bwteam", "Team Color", "Bed Wars：自分のチームの色を試合中ずっと出す", defX, defY, CENTER, true);
         withBackground();
         instance = this;
-    }
-
-    /** The HUD switch and the Bed Wars page switch are one: whichever changed last wins (the saved page one at start). */
-    public static void sync() {
-        TeamColorBadge b = instance;
-        if (b == null) return;
-        boolean setting = Modules.bwTeamBadge.value;
-        if (!synced) {
-            synced = true;
-            b.enabled = setting;
-        } else if (b.enabled != lastEnabled) {
-            Modules.bwTeamBadge.value = b.enabled;
-        } else if (setting != lastSetting) {
-            b.enabled = setting;
-        }
-        lastEnabled = b.enabled;
-        lastSetting = Modules.bwTeamBadge.value;
     }
 
     private float lastW = 60f;

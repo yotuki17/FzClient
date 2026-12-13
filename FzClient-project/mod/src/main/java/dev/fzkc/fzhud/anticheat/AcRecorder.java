@@ -13,10 +13,10 @@ import java.util.Locale;
 
 /**
  * /fzac rec: writes what the cheat detection sees of the watched players, one line per player and tick, to
- * .minecraft/fzclient-ac/rec-<date>.csv (for tuning the checks with real data). Local file only: positions, look,
- * flags (sprint, sneak, using), held item, swings, hurts and blocks that appeared under the player (how many in
- * that tick and the height of the last: the same blocks Scaffold counts); no chat and nothing else. Stops by itself on a world
- * change or after 10 minutes. At most the 12 nearest watched players are written each tick.
+ * .minecraft/fzclient-ac/rec-<date>.csv (for testing the checks with real data). Local file only: positions, look,
+ * flags (sprint, sneak, using), held item, swings and hurts; no chat and nothing else. Stops by itself on a world
+ * change or after 10 minutes. At most the 12 nearest watched players are written each tick. The self test (acrec)
+ * plays such a file back through vanilla entity behaviour and the real checks.
  */
 public final class AcRecorder {
     private AcRecorder() {}
@@ -43,7 +43,7 @@ public final class AcRecorder {
             String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
             File f = new File(dir, "rec-" + stamp + ".csv");
             out = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(f), StandardCharsets.UTF_8), 1 << 16);
-            out.write("tick,name,entity,x,y,z,yaw,pitch,updated,pktGround,support,sprint,sneak,using,held,speedMul,swing,hurt,replay,speed,judge,place,placeY\n");
+            out.write("tick,name,entity,x,y,z,yaw,pitch,updated,sprint,sneak,using,held,swing,hurt,replay,speed\n");
             file = f;
             only = name == null || name.isEmpty() ? null : name.toLowerCase(Locale.ROOT);
             started = tick;
@@ -75,18 +75,22 @@ public final class AcRecorder {
         return out != null && tick - started > MAX_TICKS;
     }
 
-    static void row(Track t, Sample s, boolean swing, boolean hurt, boolean replay, String speed, boolean judge, int place, int placeY) {
+    /**
+     * One player in one tick: the raw server position (serverPosX / 32), the look, whether a move packet came,
+     * the flags, the held item (0 none, 1 sword, 2 food / potion / milk, 3 bow, 4 a block, 5 anything else), and
+     * whether a swing or a hurt packet came this tick.
+     */
+    static void row(Track t, int tick, double x, double y, double z, float yaw, float pitch, boolean updated, boolean sprint,
+                    boolean sneak, boolean using, int held, boolean swing, boolean hurt, boolean replay, String speed) {
         if (out == null) return;
         try {
-            StringBuilder b = new StringBuilder(160);
-            b.append(s.tick).append(',').append(t.name == null ? "?" : t.name).append(',').append(t.entityId).append(',')
-                    .append(r3(s.x)).append(',').append(r3(s.y)).append(',').append(r3(s.z)).append(',')
-                    .append(Math.round(s.yaw * 10) / 10.0).append(',').append(Math.round(s.pitch * 10) / 10.0).append(',')
-                    .append(b(s.updated)).append(',').append(b(s.pktGround)).append(',').append(b(s.support)).append(',')
-                    .append(b(s.sprint)).append(',').append(b(s.sneak)).append(',').append(b(s.using)).append(',')
-                    .append(s.held).append(',').append(s.speedMul).append(',').append(b(swing)).append(',').append(b(hurt)).append(',')
-                    .append(b(replay)).append(',').append(speed).append(',').append(b(judge)).append(',')
-                    .append(place).append(',').append(place > 0 ? String.valueOf(placeY) : "").append('\n');
+            StringBuilder b = new StringBuilder(128);
+            b.append(tick).append(',').append(t.name == null ? "?" : t.name).append(',').append(t.entityId).append(',')
+                    .append(r3(x)).append(',').append(r3(y)).append(',').append(r3(z)).append(',')
+                    .append(Math.round(yaw * 10) / 10.0).append(',').append(Math.round(pitch * 10) / 10.0).append(',')
+                    .append(b(updated)).append(',').append(b(sprint)).append(',').append(b(sneak)).append(',').append(b(using)).append(',')
+                    .append(held).append(',').append(b(swing)).append(',').append(b(hurt)).append(',')
+                    .append(b(replay)).append(',').append(speed).append('\n');
             out.write(b.toString());
             if (++rows % 2000 == 0) out.flush();
         } catch (Exception e) {

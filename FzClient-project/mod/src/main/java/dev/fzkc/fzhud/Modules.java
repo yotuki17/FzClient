@@ -365,22 +365,19 @@ public final class Modules {
     public static final BoolSetting denickShare = stats.add(new BoolSetting("denickshare", "見破ったニックを共有する（スキン・数字で見つけた人を送り、ほかの人が見つけた人も表示）", true));
     public static final HeaderSetting denickHeadShow = stats.add(new HeaderSetting("h_denickshow", "表示"));
     public static final BoolSetting denickShowReal = stats.add(new BoolSetting("denickshowreal", "見破ったニックはタブとネームタグで本名にする（後ろにニックを小さく）", true));
-    // cheat detection: watches other players in Hypixel games, flags only after repeated evidence (anticheat/AntiCheat)
+    // cheat detection: the Mellow mod's anticheat checks on every other player while on Hypixel (anticheat/AntiCheat)
     public static final dev.fzkc.fzhud.config.PageSetting statsPageCheat = stats.add(new dev.fzkc.fzhud.config.PageSetting("p_cheat", "チート検知"));
-    public static final HeaderSetting cheatHead = stats.add(new HeaderSetting("h_cheat", "チート検知 (ほかの人の動きを見て怪しい人を探す・試合中とリプレイ)"));
+    public static final HeaderSetting cheatHead = stats.add(new HeaderSetting("h_cheat", "チート検知 (Mellow と同じ判定でほかの人の動きを見る・Hypixel のどこでも)"));
     public static final BoolSetting cheatOn = stats.add(new BoolSetting("cheat", "チート検知を使う", true));
-    /** 0 = careful (fewest false flags), 1 = normal. */
-    public static final ChoiceSetting cheatLevel = stats.add(new ChoiceSetting("cheatlevel", "判定の厳しさ", 0, "慎重（誤検知が少ない）", "普通"));
     public static final HeaderSetting cheatHeadChecks = stats.add(new HeaderSetting("h_cheatchecks", "調べるチート"));
-    public static final BoolSetting cheatAutoBlock = stats.add(new BoolSetting("cheatab", "AutoBlock [AB] (ガード中・食事中に攻撃)", true));
-    public static final BoolSetting cheatNoSlow = stats.add(new BoolSetting("cheatns", "NoSlow [NS] (食事中・弓を引きながら速く歩く)", true));
-    public static final BoolSetting cheatScaffold = stats.add(new BoolSetting("cheatsc", "Scaffold [SC] (足元にありえない速さでブロックを置く)", true));
-    public static final BoolSetting cheatEagle = stats.add(new BoolSetting("cheateg", "Eagle [EG] (一瞬しゃがんで立った瞬間にブロックを置くのを繰り返す)", true));
-    public static final BoolSetting cheatOmni = stats.add(new BoolSetting("cheatos", "Omni Sprint [OS] (後ろ向きにダッシュ)", true));
-    public static final BoolSetting cheatVelocity = stats.add(new BoolSetting("cheatvl", "Velocity [VL] (自分が殴ってもノックバックしない)", true));
-    public static final BoolSetting cheatSpeed = stats.add(new BoolSetting("cheatsp", "Speed [SP] (ありえない速さで移動)", true));
-    public static final BoolSetting cheatFly = stats.add(new BoolSetting("cheatfl", "Fly [FL] (足場なしで浮いている)", true));
-    public static final BoolSetting cheatAura = stats.add(new BoolSetting("cheatka", "KillAura [KA] 実験的 (別方向の2人を同時に殴る)", false));
+    public static final BoolSetting cheatNoSlow = stats.add(new BoolSetting("cheatns", "NoSlow [NS] (剣でガード・食事・弓を引きながらダッシュ)", true));
+    public static final BoolSetting cheatAutoBlock = stats.add(new BoolSetting("cheatab", "AutoBlock [AB] (ガードしたまま攻撃)", true));
+    public static final BoolSetting cheatEagle = stats.add(new BoolSetting("cheateg", "Eagle [EG] (一瞬しゃがんで立った瞬間にブロックを置く)", true));
+    public static final BoolSetting cheatScaffold = stats.add(new BoolSetting("cheatsc", "Scaffold [SC] (下を見て後ろ向きに速く進みながらブロックを置く)", true));
+    /** Violation level at which a player is flagged (Mellow: 10); levels only go up. */
+    public static final SliderSetting cheatThreshold = stats.add(new SliderSetting("cheatthreshold", "VL のしきい値 (ここまで上がったら怪しいと判定)", 1, 100, 1, 10, ""));
+    /** Seconds before the same player and check is announced again (while the level keeps going up). */
+    public static final SliderSetting cheatCooldown = stats.add(new SliderSetting("cheatcooldown", "同じ人・同じチートをもう一度知らせるまでの秒数", 0, 60, 1, 5, "秒"));
     public static final HeaderSetting cheatHeadShow = stats.add(new HeaderSetting("h_cheatshow", "表示"));
     public static final BoolSetting cheatTab = stats.add(new BoolSetting("cheattab", "タブにチートのタグを表示", true));
     public static final BoolSetting cheatNametag = stats.add(new BoolSetting("cheatnametag", "ネームタグの上にマークを表示", true));
@@ -686,7 +683,6 @@ public final class Modules {
     /** Your team colour when a Bed Wars game starts (BedwarsTeam); the badge is the Team Color HUD element too. */
     public static final HeaderSetting bwHeadTeam = chat.add(new HeaderSetting("h_team", "自分のチームの色"));
     public static final BoolSetting bwTeamTitle = chat.add(new BoolSetting("teamtitle", "試合が始まったら自分のチームの色を画面の真ん中に出す", true));
-    public static final BoolSetting bwTeamBadge = chat.add(new BoolSetting("teambadge", "ずっと画面のすみに小さく出す", false));
 
     public static final dev.fzkc.fzhud.config.PageSetting chatPage_relay = chat.add(new dev.fzkc.fzhud.config.PageSetting("p_relay", "転送"));
     public static final HeaderSetting chatHeadRelay = chat.add(new HeaderSetting("h_relay", "Discordへ転送（/fzrelay test でテスト）"));

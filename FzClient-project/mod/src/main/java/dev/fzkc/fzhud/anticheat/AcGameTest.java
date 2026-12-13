@@ -19,7 +19,6 @@ import net.minecraft.network.play.server.S19PacketEntityHeadLook;
 import net.minecraft.network.play.server.S19PacketEntityStatus;
 import net.minecraft.network.play.server.S38PacketPlayerListItem;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.util.BlockPos;
 import net.minecraft.util.IChatComponent;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -32,7 +31,7 @@ import java.util.UUID;
 
 /**
  * Dev check (-Dfzclient.uitest=anticheat), in the test copy's single player world: made-up players (client side
- * only, moved through the real packet handlers so the hooks run) cheat or play legit next to you for 60 s; then
+ * only, moved through the real packet handlers) cheat (NoSlow, AutoBlock, Eagle, Scaffold) or play legit next to you for 60 s; then
  * the flags are checked and pictures saved (screenshots/ac_*.png). Plus 80 idle walkers for the time per tick.
  */
 public final class AcGameTest {
@@ -47,7 +46,7 @@ public final class AcGameTest {
         EntityOtherPlayerMP e;
         long sx, sy, sz;
         double x, y, z;
-        float yaw;
+        float yaw, pitch;
         boolean ground = true;
 
         Fake(String name, int eid) {
@@ -67,7 +66,7 @@ public final class AcGameTest {
             long tx = Math.round(nx * 32), ty = Math.round(ny * 32), tz = Math.round(nz * 32);
             byte yb = (byte) Math.round(nyaw * 256f / 360f);
             mc.getNetHandler().handleEntityMovement(new S14PacketEntity.S17PacketEntityLookMove(eid,
-                    (byte) (tx - sx), (byte) (ty - sy), (byte) (tz - sz), yb, (byte) 0, onGround));
+                    (byte) (tx - sx), (byte) (ty - sy), (byte) (tz - sz), yb, pb(), onGround));
             sx = tx;
             sy = ty;
             sz = tz;
@@ -81,7 +80,7 @@ public final class AcGameTest {
 
         void look(Minecraft mc, float nyaw) {
             byte yb = (byte) Math.round(nyaw * 256f / 360f);
-            mc.getNetHandler().handleEntityMovement(new S14PacketEntity.S16PacketEntityLook(eid, yb, (byte) 0, ground));
+            mc.getNetHandler().handleEntityMovement(new S14PacketEntity.S16PacketEntityLook(eid, yb, pb(), ground));
             mc.getNetHandler().handleEntityHeadLook(new S19PacketEntityHeadLook(e, yb));
             yaw = nyaw;
         }
@@ -91,7 +90,7 @@ public final class AcGameTest {
             sy = Math.round(ny * 32);
             sz = Math.round(nz * 32);
             byte yb = (byte) Math.round(nyaw * 256f / 360f);
-            mc.getNetHandler().handleEntityTeleport(new S18PacketEntityTeleport(eid, (int) sx, (int) sy, (int) sz, yb, (byte) 0, true));
+            mc.getNetHandler().handleEntityTeleport(new S18PacketEntityTeleport(eid, (int) sx, (int) sy, (int) sz, yb, pb(), true));
             mc.getNetHandler().handleEntityHeadLook(new S19PacketEntityHeadLook(e, yb));
             x = nx;
             y = ny;
@@ -102,6 +101,11 @@ public final class AcGameTest {
         void walk(Minecraft mc, double speed, float moveYaw, float headYaw) {
             double nx = x - Math.sin(Math.toRadians(moveYaw)) * speed, nz = z + Math.cos(Math.toRadians(moveYaw)) * speed;
             move(mc, nx, y, nz, headYaw, true);
+        }
+
+        /** The pitch as a packet byte. */
+        byte pb() {
+            return (byte) Math.round(pitch * 256f / 360f);
         }
 
         void swing(Minecraft mc) {
@@ -190,8 +194,7 @@ public final class AcGameTest {
         return FAKES.get(n);
     }
 
-    private static int scaffoldCol, scaffoldStart;
-    private static boolean fzTabWas;
+    private static boolean fzTabWas, ok1310;
 
     public static void tick(Minecraft mc, int w) {
         if (w == 10) {
@@ -201,7 +204,12 @@ public final class AcGameTest {
             Modules.cheatTab.value = true;
             Modules.cheatNametag.value = true;
             Modules.cheatChat.value = true;
-            Modules.cheatAura.value = true;
+            Modules.cheatNoSlow.value = true;
+            Modules.cheatAutoBlock.value = true;
+            Modules.cheatEagle.value = true;
+            Modules.cheatScaffold.value = true;
+            Modules.cheatThreshold.set(10);
+            Modules.cheatCooldown.set(5);
             Modules.nametags.enabled = false;
             server("/gamemode 1 @p", "/time set 6000", "/gamerule doDaylightCycle false", "/gamerule doMobSpawning false",
                     "/tp @p 0 100 0 0 0");
@@ -217,18 +225,10 @@ public final class AcGameTest {
             String[][] defs = {
                     {"AcAutoBlock", "6", "-10"}, {"AcDummy", "6", "-7.5"},
                     {"AcLegitBlock", "6", "-18"}, {"AcDummy4", "6", "-15.5"},
-                    {"AcNoSlow", "-4", "-12"}, {"AcOmni", "-8", "-12"}, {"AcSpeed", "-12", "-18"},
-                    {"AcLegitRun", "-17", "-10"}, {"AcScaffold", "9.5", "15"}, {"AcFly", "15", "-5"},
-                    {"AcVelocity", "0", "2.5"}, {"AcKa", "6", "10"}, {"AcDummy2", "6", "12.5"},
+                    {"AcNoSlow", "-4", "-12"}, {"AcEagle", "-8", "-6"},
+                    {"AcLegitRun", "-17", "-10"}, {"AcScaffold", "2", "-15"},
             };
-            for (String[] d : defs) {
-                double y = "AcFly".equals(d[0]) ? 102 : 100;
-                FAKES.put(d[0], spawn(mc, d[0], Double.parseDouble(d[1]), y, Double.parseDouble(d[2]), 0));
-            }
-            // AcDummy3: 150 degrees away from AcDummy2 as seen from AcKa
-            Fake ka = f("AcKa");
-            double bx = ka.x - Math.sin(Math.toRadians(150)) * 2.5, bz = ka.z + Math.cos(Math.toRadians(150)) * 2.5;
-            FAKES.put("AcDummy3", spawn(mc, "AcDummy3", bx, 100, bz, 0));
+            for (String[] d : defs) FAKES.put(d[0], spawn(mc, d[0], Double.parseDouble(d[1]), 100, Double.parseDouble(d[2]), 0));
             // 80 idle walkers far away (time per tick)
             java.util.Random r = new java.util.Random(3);
             for (int i = 0; i < 80; i++) {
@@ -236,10 +236,10 @@ public final class AcGameTest {
             }
             f("AcAutoBlock").hold(Items.diamond_sword);
             f("AcLegitBlock").hold(Items.diamond_sword);
-            f("AcNoSlow").hold(Items.bow);   // food would be eaten up on this client after 32 ticks
-            f("AcKa").hold(Items.diamond_sword);
-            f("AcScaffold").hold(net.minecraft.item.Item.getItemFromBlock(Blocks.wool));
-            scaffoldStart = 80;
+            f("AcNoSlow").hold(Items.diamond_sword);
+            f("AcEagle").hold(Item.getItemFromBlock(Blocks.wool));
+            f("AcScaffold").hold(Item.getItemFromBlock(Blocks.wool));
+            f("AcLegitRun").hold(Item.getItemFromBlock(Blocks.wool));
         }
         if (w >= 80 && w < 1290) script(mc, w);
         if (w == 400) LOG.info("ac game time per tick (93 players) = " + Math.round(AntiCheat.devMicros()) + " us, tracks=" + AntiCheat.devTracks());
@@ -248,32 +248,36 @@ public final class AcGameTest {
             Map<String, String> want = new LinkedHashMap<String, String>();
             want.put("AcAutoBlock", "AB");
             want.put("AcNoSlow", "NS");
+            want.put("AcEagle", "EG");
             want.put("AcScaffold", "SC");
-            want.put("AcOmni", "OS");
-            want.put("AcVelocity", "VL");
-            want.put("AcSpeed", "SP");
-            want.put("AcFly", "FL");
-            want.put("AcKa", "KA");
             for (Fake fk : FAKES.values()) {
-                String got = AntiCheat.devFlags(fk.id);
+                String got = AntiCheat.devFlags(fk.id), vl = AntiCheat.devVl(fk.id);
+                if ("AcLegitBlock".equals(fk.name)) {
+                    // every sword drop only in metadata packets within the tick: Mellow sees the sword up all the time
+                    LOG.info("ac game REPORT " + fk.name + " (block-hitting, drops never seen) flags=" + got + " vl=" + vl);
+                    continue;
+                }
                 String w1 = want.get(fk.name);
-                boolean ok;
-                if (w1 == null) ok = got.isEmpty();
-                else if ("SC".equals(w1)) ok = got.equals("SC") || got.equals("SC,OS") || got.equals("OS,SC");
-                else ok = got.equals(w1);
-                check("ac game " + fk.name + " flags=" + got + " want=" + (w1 == null ? "" : w1), ok);
+                check("ac game " + fk.name + " flags=" + got + " want=" + (w1 == null ? "" : w1) + " vl=" + vl,
+                        w1 == null ? got.isEmpty() : got.equals(w1));
             }
-            // AcLegitBlock's drops only exist in metadata packets: unflagged only because they were seen there
-            check("ac game bunched block-hit drops seen=" + AntiCheat.devUseOffs, AntiCheat.devUseOffs >= 20);
             int crowd = 0;
             for (Fake fk : CROWD) if (!AntiCheat.devFlags(fk.id).isEmpty()) crowd++;
             check("ac game crowd flagged=" + crowd, crowd == 0);
             String self = AntiCheat.devFlags(mc.thePlayer.getUniqueID());
-            check("ac game self flags=" + self, self.isEmpty());
-            check("ac game chat lines=" + AntiCheat.devAlertLines(), AntiCheat.devAlertLines() >= 1 && AntiCheat.devAlertLines() <= 10);
-            for (String n : new String[]{"AcAutoBlock", "AcFly", "AcDummy"}) {
+            check("ac game self flags=" + self + " tracked=" + AntiCheat.devTracked(mc.thePlayer.getEntityId()),
+                    self.isEmpty() && !AntiCheat.devTracked(mc.thePlayer.getEntityId()));
+            IChatComponent last = AntiCheat.devLastLine();
+            String lastText = last == null ? "" : last.getUnformattedText();
+            LOG.info("ac game chat lines=" + AntiCheat.devAlertLines() + " last: " + lastText);
+            // 4 cheaters, repeated after the 5 s cooldown while their levels go up
+            check("ac game chat lines=" + AntiCheat.devAlertLines() + " (repeats after the cooldown)", AntiCheat.devAlertLines() >= 8);
+            check("ac game alert shows the VL", lastText.contains("(VL "));
+            for (String n : new String[]{"AcAutoBlock", "AcEagle", "AcDummy"}) {
                 LOG.info("ac game tab badges " + n + " = '" + AntiCheat.tabBadges(mc.getNetHandler().getPlayerInfo(f(n).id)) + "'");
             }
+            AntiCheat.debug = true;
+            ok1310 = true;
             // the crowd leaves (the tab list shows 80 at most)
             try {
                 PacketBuffer buf = new PacketBuffer(Unpooled.buffer());
@@ -287,6 +291,12 @@ public final class AcGameTest {
                 LOG.error("ac tab remove", ex);
             }
             for (Fake c : CROWD) mc.theWorld.removeEntityFromWorld(c.eid);
+        }
+        if (w == 1312 && ok1310) {
+            List<String> dbg = AntiCheat.devDebugLines();
+            LOG.info("ac game debug lines: " + dbg);
+            check("ac game /fzac debug shows Mellow VLs", dbg.toString().replaceAll("§.", "").matches(".*AcEagle Eagle [0-9.]+/10.*"));
+            AntiCheat.debug = false;
         }
         if (w == 1305) KeyBinding.setKeyBindState(mc.gameSettings.keyBindPlayerList.getKeyCode(), true);
         if (w == 1322) shot(mc, "ac_tab_vanilla");
@@ -373,10 +383,10 @@ public final class AcGameTest {
 
     /**
      * A Hypixel replay, simulated: the recorded players are NPCs (UUID version 2, no tab entry); another viewer is
-     * in the tab as "[Viewer]" in spectator mode, and a real player (version 4) stands there too. In the replay the
-     * NPCs are watched (the backwards sprinter flagged, the runner not) and the real ones are not; after a speed
-     * click only the speed-free checks run; as a live game again the NPCs are not watched. Plus /fzac debug,
-     * /fzac replay and /fzac rec.
+     * in the tab as "[Viewer]" (one in spectator mode, one not), and a real player (version 4) stands there too. Like
+     * Mellow, the checks run on every player in the replay (the viewers excepted) at any playback speed: the
+     * sprint-blocking NPC is flagged (the alert says "replay"), the runner is not. As a live game again everyone is
+     * still watched. Plus /fzac debug, /fzac replay, /fzac rec and the replay speed tracking (shown in the alerts).
      */
     public static void replayTick(Minecraft mc, int w) {
         if (w == 10) {
@@ -386,7 +396,6 @@ public final class AcGameTest {
             Modules.cheatTab.value = true;
             Modules.cheatNametag.value = true;
             Modules.cheatChat.value = true;
-            Modules.cheatLevel.index = 0;
             server("/gamemode 1 @p", "/time set 6000", "/gamerule doDaylightCycle false", "/gamerule doMobSpawning false",
                     "/tp @p 0 100 0 0 0");
         }
@@ -396,23 +405,18 @@ public final class AcGameTest {
         }
         if (w == 60) {
             AntiCheat.devReplay(true, 2);
-            // the replay's sidebar names a plain PvP game (otherwise only AB / NS run)
-            AntiCheat.devReplayGame("Game: Bed Wars");
-            check("ac replay game unknown = special", AntiCheat.replaySpecial("") && AntiCheat.replaySpecial("Game: Housing"));
-            check("ac replay game bed wars = normal", !AntiCheat.replaySpecial("Game: Bed Wars Mode: Doubles")
-                    && !AntiCheat.replaySpecial("Game: Duels"));
-            check("ac replay game ability modes = special", AntiCheat.replaySpecial("Game: Bed Wars Mode: Rush")
-                    && AntiCheat.replaySpecial("Game: Mega Walls") && AntiCheat.replaySpecial("Game: Duels Mode: Combo"));
             check("ac replay play button", ReplayState.isPlayButton("PLAY") && ReplayState.isPlayButton("CLICK TO PLAY")
                     && !ReplayState.isPlayButton("REPLAY SETTINGS") && !ReplayState.isPlayButton("PLAY AGAIN")
                     && !ReplayState.isPlayButton("DISPLAY"));
             AntiCheat.debug = true;
             mc.thePlayer.rotationYaw = 0f;
-            FAKES.put("RpOmni", spawn(mc, "RpOmni", -6, 100, -12, 0, 2, false, 0, null));
+            FAKES.put("RpNoSlow", spawn(mc, "RpNoSlow", -6, 100, -12, 0, 2, false, 0, null));
             FAKES.put("RpRunner", spawn(mc, "RpRunner", -15, 100, -10, 0, 2, false, 0, null));
             FAKES.put("RpViewer", spawn(mc, "RpViewer", 3, 100, 5, 0, 4, true, 3, "{\"text\":\"§7[Viewer] RpViewer\"}"));
             FAKES.put("RpViewer2", spawn(mc, "RpViewer2", 4, 100, 6, 0, 4, true, 0, "{\"text\":\"§7[Viewer] RpViewer2\"}"));
             FAKES.put("RpReal", spawn(mc, "RpReal", -2, 100, 8, 0, 4, true, 0, null));
+            f("RpNoSlow").hold(Items.diamond_sword);
+            for (String n : new String[]{"RpViewer", "RpViewer2", "RpReal"}) f(n).hold(Items.diamond_sword);
         }
         if (w == 120) {
             recFile = null;
@@ -422,10 +426,7 @@ public final class AcGameTest {
         if (w == 320) AntiCheat.toggleRecording(mc, null);
         if (w >= 80 && w < 700) {
             int s = w - 80;
-            Fake os = f("RpOmni");
-            boolean osf = (s / 86) % 2 == 0;
-            os.e.setSprinting(true);
-            os.walk(mc, 0.28, osf ? 0 : 180, osf ? 180 : 0);
+            replayNoSlow(mc, s);
             Fake lr = f("RpRunner");
             lr.e.setSprinting(true);
             int side = (s / 24) % 4;
@@ -434,61 +435,59 @@ public final class AcGameTest {
             double yOff = 1.25 * Math.sin(Math.PI * jp / 12.0);
             double nx = lr.x - Math.sin(Math.toRadians(dir)) * 0.3, nz = lr.z + Math.cos(Math.toRadians(dir)) * 0.3;
             lr.move(mc, nx, 100 + yOff, nz, dir, jp == 0);
-            // the other viewers and the real player sprint backwards too: never watched here
+            // the other viewers and the real player sprint with the sword up too until 2 s in: the viewers are never
+            // watched; the real player is (every player is, like Mellow) but stops before a flag (VL 5 or so)
             for (String n : new String[]{"RpViewer", "RpViewer2", "RpReal"}) {
                 Fake v = f(n);
-                boolean vf = (s / 60) % 2 == 0;
-                v.e.setSprinting(true);
-                v.walk(mc, 0.28, vf ? 0 : 180, vf ? 180 : 0);
+                boolean on = s < 40;
+                v.e.setSprinting(on);
+                v.e.setEating(on);
+                v.walk(mc, on ? 0.28 : 0.1, (s / 60) % 2 == 0 ? 0 : 180, (s / 60) % 2 == 0 ? 0 : 180);
             }
         }
         if (w == 400) {
             check("ac replay status " + AntiCheat.devStatus(), AntiCheat.devStatus().contains("replay=true"));
             String on = AntiCheat.devParamsOn();
-            check("ac replay 1x checks " + on, on.contains("SP") && on.contains("NS") && on.contains("OS") && !on.contains("VL")
-                    && on.contains("rateSafe=true"));
-            check("ac replay NPC watched", AntiCheat.devTracked(f("RpOmni").eid) && AntiCheat.devTracked(f("RpRunner").eid));
+            check("ac replay checks " + on, on.startsWith("NS,AB,EG,SC") && on.contains("threshold=10"));
+            check("ac replay NPCs watched", AntiCheat.devTracked(f("RpNoSlow").eid) && AntiCheat.devTracked(f("RpRunner").eid));
             check("ac replay viewer (spectator) not watched", !AntiCheat.devTracked(f("RpViewer").eid));
             check("ac replay viewer ([Viewer]) not watched", !AntiCheat.devTracked(f("RpViewer2").eid));
-            check("ac replay real player not watched", !AntiCheat.devTracked(f("RpReal").eid));
+            check("ac replay real player watched (every player, like Mellow)", AntiCheat.devTracked(f("RpReal").eid));
             List<String> dbg = AntiCheat.devDebugLines();
             LOG.info("ac replay debug lines: " + dbg);
-            check("ac replay debug lines", dbg.size() >= 3 && dbg.toString().contains("RpOmni"));
+            check("ac replay debug lines show VLs", dbg.size() >= 3 && dbg.toString().replaceAll("§.", "").contains("RpNoSlow NoSlow ") && dbg.toString().contains("/10"));
             net.minecraftforge.client.ClientCommandHandler.instance.executeCommand(mc.thePlayer, "/fzac replay");
             net.minecraftforge.client.ClientCommandHandler.instance.executeCommand(mc.thePlayer, "/fzac help");
+            net.minecraftforge.client.ClientCommandHandler.instance.executeCommand(mc.thePlayer, "/fzac");
             int rows = -1;
+            String head = "";
             if (recFile != null) {
                 try {
-                    rows = java.nio.file.Files.readAllLines(recFile.toPath(), java.nio.charset.StandardCharsets.UTF_8).size() - 1;
+                    List<String> lines = java.nio.file.Files.readAllLines(recFile.toPath(), java.nio.charset.StandardCharsets.UTF_8);
+                    rows = lines.size() - 1;
+                    head = lines.isEmpty() ? "" : lines.get(0);
                 } catch (Exception ex) {
                     LOG.error("ac rec read", ex);
                 }
             }
-            LOG.info("ac replay rec file " + recFile + " rows=" + rows);
-            check("ac replay recorder rows=" + rows, recFile != null && rows >= 200 && !AcRecorder.on());
+            LOG.info("ac replay rec file " + recFile + " rows=" + rows + " header=" + head);
+            check("ac replay recorder rows=" + rows, recFile != null && rows >= 200 && !AcRecorder.on()
+                    && head.equals("tick,name,entity,x,y,z,yaw,pitch,updated,sprint,sneak,using,held,swing,hurt,replay,speed"));
             shot(mc, "ac_replay_debug");
         }
         if (w == 680) {
-            String omni = AntiCheat.devReplayFlags("RpOmni"), run = AntiCheat.devReplayFlags("RpRunner");
-            check("ac replay RpOmni flags=" + omni + " want=OS", omni.equals("OS"));
+            String ns = AntiCheat.devReplayFlags("RpNoSlow"), run = AntiCheat.devReplayFlags("RpRunner");
+            check("ac replay RpNoSlow flags=" + ns + " want=NS vl=" + AntiCheat.devVl(AntiCheat.devReplayKey("RpNoSlow")), ns.equals("NS"));
             check("ac replay RpRunner flags=" + run + " want=", run.isEmpty());
             for (String n : new String[]{"RpViewer", "RpViewer2", "RpReal"}) {
                 String g = AntiCheat.devFlags(f(n).id);
-                check("ac replay " + n + " flags=" + g + " want=", g.isEmpty());
+                check("ac replay " + n + " flags=" + g + " want= vl=" + AntiCheat.devVl(f(n).id), g.isEmpty());
             }
             IChatComponent line = AntiCheat.devLastLine();
             String txt = line == null ? "" : line.getUnformattedText();
             LOG.info("ac replay last chat line: " + txt);
-            check("ac replay alert says replay", txt.contains("リプレイ") || txt.contains("Replay"));
+            check("ac replay alert says replay and VL", (txt.contains("リプレイ") || txt.contains("Replay")) && txt.contains("(VL "));
             shot(mc, "ac_replay_chat");
-        }
-        if (w == 682) AntiCheat.devReplayGame("");
-        if (w == 686) {
-            String on = AntiCheat.devParamsOn();
-            // special: Scaffold, Speed, Fly, Omni Sprint and Velocity are skipped by the checks themselves
-            check("ac replay game unknown: special " + on + " " + AntiCheat.devStatus(), on.contains("AB") && on.contains("NS")
-                    && on.contains("special=true") && AntiCheat.devStatus().contains("能力のあるモード"));
-            AntiCheat.devReplayGame("Game: Bed Wars");
         }
         if (w == 688) {
             // the verdict drops for a moment and comes back: the speed is no longer known to be 1x
@@ -510,20 +509,18 @@ public final class AcGameTest {
         }
         if (w == 700) AntiCheat.devUse("Increase Speed");
         if (w == 703) AntiCheat.devUse("Increase Speed");   // within 3 ticks: the same click
+        if (w >= 700 && w < 760) replayNoSlow(mc, w - 80);
         if (w == 712) {
+            // Mellow does not know replays: all checks keep running at any speed
             String on = AntiCheat.devParamsOn();
-            check("ac replay after a speed click " + on, on.contains("OS") && !on.contains("AB") && !on.contains("SP") && !on.contains("NS")
-                    && !on.contains("SC") && !on.contains("FL") && !on.contains("VL") && on.contains("rateSafe=false"));
+            check("ac replay after a speed click: speed unknown, checks still on " + on, !ReplayState.speedKnown
+                    && on.startsWith("NS,AB,EG,SC") && AntiCheat.devTracked(f("RpNoSlow").eid));
             AntiCheat.devReplay(false, 2);
         }
-        if (w >= 712 && w < 760) {
-            Fake os = f("RpOmni");
-            os.e.setSprinting(true);
-            os.walk(mc, 0.28, 0, 180);
-            f("RpReal").walk(mc, 0.1, 0, 0);
-        }
+        if (w >= 712 && w < 760) f("RpReal").walk(mc, 0.1, 0, 0);
         if (w == 760) {
-            check("ac live NPCs not watched", !AntiCheat.devTracked(f("RpOmni").eid) && !AntiCheat.devTracked(f("RpRunner").eid));
+            check("ac live: NPCs watched too (every player, like Mellow)", AntiCheat.devTracked(f("RpNoSlow").eid)
+                    && AntiCheat.devTracked(f("RpRunner").eid));
             check("ac live real player watched", AntiCheat.devTracked(f("RpReal").eid));
             check("ac live status " + AntiCheat.devStatus(), AntiCheat.devStatus().contains("replay=false"));
             Modules.cheatOn.value = false;
@@ -550,6 +547,15 @@ public final class AcGameTest {
             LOG.info("ac replay done");
             mc.shutdown();
         }
+    }
+
+    /** The replayed NPC that sprints back and forth with the sword up. */
+    private static void replayNoSlow(Minecraft mc, int s) {
+        Fake ns = f("RpNoSlow");
+        boolean fwd = (s / 50) % 2 == 0;
+        ns.e.setSprinting(true);
+        ns.e.setEating(true);
+        ns.walk(mc, 0.28, fwd ? 0 : 180, fwd ? 0 : 180);
     }
 
     /** A metadata packet setting a fake's "using an item" bit, through the real packet handler. */
@@ -584,7 +590,7 @@ public final class AcGameTest {
             ab.look(mc, yawTo(ab, dummy) + (ph % 4 == 1 ? 1 : -1));
         }
         // ---- legit block-hitting, every drop bunched: the sword goes down and up again within the tick of each
-        // hit (two real metadata packets), so the sampled flag never shows the gap
+        // hit (two real metadata packets), so the entity never shows the gap (report only)
         Fake lb = f("AcLegitBlock"), d4 = f("AcDummy4");
         int lp = s % 160;
         boolean fighting = lp < 60;
@@ -597,7 +603,7 @@ public final class AcGameTest {
             mc.getNetHandler().handleEntityStatus(new S19PacketEntityStatus(d4.e, (byte) 2));
             useFlag(mc, lb, true);
         }
-        // ---- NoSlow: walks back and forth at sprint speed drawing a bow (bow down 24 ticks at each end)
+        // ---- NoSlow: sprints back and forth with the sword up (sword down 24 ticks at each end)
         Fake ns = f("AcNoSlow");
         int np = s % 110;
         boolean forward = (s / 110) % 2 == 0;
@@ -607,19 +613,31 @@ public final class AcGameTest {
             ns.walk(mc, 0.28, forward ? 0 : 180, forward ? 0 : 180);
         } else {
             ns.e.setEating(false);
+            ns.e.setSprinting(false);
             if (np % 2 == 0) ns.look(mc, forward ? 0 : 180);
         }
-        // ---- OmniSprint: sprints backwards (looks one way, runs the other)
-        Fake os = f("AcOmni");
-        boolean osf = (s / 86) % 2 == 0;
-        os.e.setSprinting(true);
-        os.walk(mc, 0.28, osf ? 0 : 180, osf ? 180 : 0);
-        // ---- Speed: 0.7 b/t back and forth
-        Fake sp = f("AcSpeed");
-        boolean spf = (s / 51) % 2 == 0;
-        sp.e.setSprinting(true);
-        sp.walk(mc, 0.7, spf ? 0 : 180, spf ? 0 : 180);
-        // ---- legit runner: sprint-jumps around a square
+        // ---- Eagle: walks backwards looking down with wool, a 2-tick crouch every 8 ticks, swing as it stands up
+        Fake eg = f("AcEagle");
+        boolean egf = (s / 80) % 2 == 0;
+        eg.pitch = 80f;
+        int ep = s % 8;
+        if (ep == 0) eg.e.setSneaking(true);
+        if (ep == 2) {
+            eg.e.setSneaking(false);
+            eg.swing(mc);
+        }
+        eg.walk(mc, ep < 2 ? 0.05 : 0.15, egf ? 180 : 0, egf ? 0 : 180);
+        // ---- Scaffold: sprint-jumps backwards at 6 b/s looking down with wool, a swing every 3 ticks
+        Fake sc = f("AcScaffold");
+        boolean scf = (s / 60) % 2 == 0;
+        sc.pitch = 80f;
+        sc.e.setSprinting(true);
+        if (s % 3 == 0) sc.swing(mc);
+        int sj = s % 12;
+        double sy = 100 + 1.25 * Math.sin(Math.PI * sj / 12.0);
+        double sz = sc.z + (scf ? 0.3 : -0.3);
+        sc.move(mc, sc.x, sy, sz, scf ? 180 : 0, sj == 0);
+        // ---- legit runner: sprint-jumps around a square holding wool
         Fake lr = f("AcLegitRun");
         lr.e.setSprinting(true);
         int side = (s / 24) % 4;
@@ -628,55 +646,6 @@ public final class AcGameTest {
         double yOff = 1.25 * Math.sin(Math.PI * jp / 12.0);
         double nx = lr.x - Math.sin(Math.toRadians(dir)) * 0.3, nz = lr.z + Math.cos(Math.toRadians(dir)) * 0.3;
         lr.move(mc, nx, 100 + yOff, nz, dir, jp == 0);
-        // ---- Scaffold: sprints backwards off the platform edge placing a block under itself in each new column
-        Fake sc = f("AcScaffold");
-        int sp2 = (w - scaffoldStart) % 145;
-        if (sp2 == 0) {
-            sc.teleport(mc, 9.5, 100, 15, 90);
-            sc.e.setSprinting(false);
-            server("/fill 11 99 -20 40 99 20 air");
-            scaffoldCol = 9;
-        } else if (sp2 >= 45) {
-            sc.e.setSprinting(true);
-            sc.walk(mc, 0.28, 270, 90);
-            int col = (int) Math.floor(sc.x);
-            if (col != scaffoldCol) {
-                scaffoldCol = col;
-                sc.swing(mc);
-                final BlockPos pos = new BlockPos(col, 99, (int) Math.floor(sc.z));
-                final MinecraftServer server = MinecraftServer.getServer();
-                if (server != null) server.addScheduledTask(() -> server.worldServers[0].setBlockState(pos, Blocks.wool.getDefaultState()));
-            }
-        } else if (sp2 % 2 == 0) {
-            sc.look(mc, 90);
-        }
-        // ---- Fly: floats along at y 102 with nothing under it
-        Fake fl = f("AcFly");
-        boolean flf = (s / 100) % 2 == 0;
-        double fx = fl.x + (flf ? 0.2 : -0.2);
-        fl.move(mc, fx, 102 + (s % 2 == 0 ? 0.01 : -0.01), fl.z, flf ? 270 : 90, false);
-        // ---- Velocity: you hit it every 25 ticks, it never moves (but keeps looking around)
-        Fake vl = f("AcVelocity");
-        vl.look(mc, 180 + (float) Math.sin(s * 0.3) * 20);
-        if (s % 25 == 0) {
-            mc.thePlayer.rotationYaw = 0f;
-            mc.playerController.attackEntity(mc.thePlayer, vl.e);
-        }
-        if (s % 25 == 1) mc.getNetHandler().handleEntityStatus(new S19PacketEntityStatus(vl.e, (byte) 2));
-        // ---- KillAura: hits two players 150 degrees apart within one tick, every 4 s
-        Fake ka = f("AcKa"), d2 = f("AcDummy2"), d3 = f("AcDummy3");
-        int kp = s % 80;
-        if (kp == 0) {
-            ka.look(mc, yawTo(ka, d2));
-            ka.swing(mc);
-            mc.getNetHandler().handleEntityStatus(new S19PacketEntityStatus(d2.e, (byte) 2));
-        } else if (kp == 1) {
-            ka.look(mc, yawTo(ka, d3));
-            ka.swing(mc);
-            mc.getNetHandler().handleEntityStatus(new S19PacketEntityStatus(d3.e, (byte) 2));
-        } else if (kp % 2 == 0) {
-            ka.look(mc, yawTo(ka, d2) + (kp % 4 == 0 ? 3 : -3));
-        }
         // ---- the crowd strolls around
         for (int i = 0; i < CROWD.size(); i++) {
             Fake c = CROWD.get(i);

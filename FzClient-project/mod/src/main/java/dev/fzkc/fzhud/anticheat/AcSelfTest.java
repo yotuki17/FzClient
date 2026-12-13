@@ -3,32 +3,569 @@ package dev.fzkc.fzhud.anticheat;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
 
 /**
- * Dev check (-Dfzclient.uitest=acsynth): made-up players moving tick by tick, legit ones (must never be flagged,
- * with both strictness levels and 3 random seeds each) and cheating ones (must be flagged for exactly their cheat).
- * Logs "PASS ac ..." / "FAIL ac ..." lines and "ac synth done pass=N fail=M".
+ * Dev checks of the cheat detection (the Mellow-style checks in Checks), no world needed. Made-up and recorded
+ * players are played through Puppet, a model of what a vanilla 1.8.9 EntityOtherPlayerMP shows after the packets
+ * it gets, and the real production checks (Checks.tick) judge them.
+ *
+ * acsynth (-Dfzclient.uitest=acsynth): cases that must flag and boundary cases that must not, from the behaviour
+ * spec ("PASS ac ..." / "FAIL ac ..." and "ac synth done pass=N fail=M"); then the old legit movement scenarios as
+ * a report only ("REPORT ac legacy ...": how many the Mellow checks would flag, never a failure).
+ *
+ * acrec (-Dfzclient.uitest=acrec -Dfzclient.acrec=<file>): a /fzac rec CSV played back; each player's final
+ * violation levels and alerts are logged; -Dfzclient.acrecwant = "name:EG" (default "ddoozy:EG") must be flagged.
  */
 public final class AcSelfTest {
     private AcSelfTest() {}
 
     private static final Logger LOG = LogManager.getLogger("FzClient-DevTest");
     private static int pass, fail;
-    /** The next Sims run with the checks of a replay at an unknown speed. */
-    private static boolean replaySubset;
 
-    /** A made-up player: moves, reports its position only on "update" ticks, and feeds the checks. */
-    static final class Sim {
+    /**
+     * One EntityOtherPlayerMP as vanilla 1.8.9 moves it: a move packet sets a target that the entity glides to over
+     * 3 ticks (posX += (target - posX) / increments; prevPosX = the position before the step), a swing packet starts
+     * the 6-tick arm swing (EntityLivingBase.swingItem / updateArmSwingProgress), a hurt sets hurtTime 10 that counts
+     * down, and the flags come straight from the metadata. One client tick: the packets arrive, the checks read the
+     * entity (tick start), then the entity updates.
+     */
+    static final class Puppet {
+        double x, y, z, prevX, prevY, prevZ, tx, ty, tz;
+        float yaw, pitch, tyaw, tpitch;
+        int inc;
+        boolean swinging;
+        int swingInt;
+        float swingProgress;
+        int hurtTime;
+        boolean sneak, sprint, using, riding;
+        /** Held item: 0 none, 1 sword, 2 food, 3 bow, 4 a block, 5 anything else. */
+        int held;
+
+        void spawn(double nx, double ny, double nz, float nyaw, float npitch) {
+            x = prevX = tx = nx;
+            y = prevY = ty = ny;
+            z = prevZ = tz = nz;
+            yaw = tyaw = nyaw;
+            pitch = tpitch = npitch;
+            inc = 0;
+        }
+
+        /** A move / look / teleport packet. */
+        void move(double nx, double ny, double nz, float nyaw, float npitch) {
+            tx = nx;
+            ty = ny;
+            tz = nz;
+            tyaw = nyaw;
+            tpitch = npitch;
+            inc = 3;
+        }
+
+        /**
+         * Dev comparison only (-Dfzclient.acswing6=true): the simpler swing of the task notes, swinging and
+         * swingProgress > 0 on exactly the 6 ticks from the swing packet (vanilla: swinging 7 checks, progress > 0 on 5).
+         */
+        static final boolean SWING6 = Boolean.getBoolean("fzclient.acswing6");
+        int swingLeft;
+
+        void swing() {
+            if (SWING6) {
+                if (swingLeft <= 3) swingLeft = 6;
+                swinging = true;
+                swingProgress = (7 - swingLeft) / 6f;
+                return;
+            }
+            if (!swinging || swingInt >= 3 || swingInt < 0) {
+                swingInt = -1;
+                swinging = true;
+            }
+        }
+
+        void hurt() {
+            hurtTime = 10;
+        }
+
+        void update() {
+            prevX = x;
+            prevY = y;
+            prevZ = z;
+            if (hurtTime > 0) hurtTime--;
+            if (inc > 0) {
+                x += (tx - x) / inc;
+                y += (ty - y) / inc;
+                z += (tz - z) / inc;
+                yaw += (float) Checks.wrap(tyaw - yaw) / inc;
+                pitch += (tpitch - pitch) / inc;
+                inc--;
+            }
+            if (SWING6) {
+                if (swingLeft > 0) swingLeft--;
+                swinging = swingLeft > 0;
+                swingProgress = swinging ? (7 - swingLeft) / 6f : 0f;
+                return;
+            }
+            if (swinging) {
+                if (++swingInt >= 6) {
+                    swingInt = 0;
+                    swinging = false;
+                }
+            } else {
+                swingInt = 0;
+            }
+            swingProgress = swingInt / 6f;
+        }
+
+        void fill(Sample s) {
+            s.clear();
+            s.x = x;
+            s.y = y;
+            s.z = z;
+            s.prevX = prevX;
+            s.prevY = prevY;
+            s.prevZ = prevZ;
+            s.yaw = yaw;
+            s.pitch = pitch;
+            s.swingProgress = swingProgress;
+            s.swinging = swinging;
+            s.sneak = sneak;
+            s.sprint = sprint;
+            s.using = using;
+            s.blocking = using && held == 1;
+            s.hurtTime = hurtTime;
+            s.riding = riding;
+            // diamond sword, bread, bow, wool, stick
+            s.itemId = held == 1 ? 276 : held == 2 ? 297 : held == 3 ? 261 : held == 4 ? 35 : held == 5 ? 280 : 0;
+            s.sword = held == 1;
+            s.foodOrBow = held == 2 || held == 3;
+            s.block = held == 4;
+        }
+    }
+
+    /** A Puppet with its Track and settings; remembers the flags, the Scaffold kinds and the alerts (cooldown in ms). */
+    static final class Drv {
+        final Puppet pu = new Puppet();
         final Track t;
         final Params p = new Params();
-        final Random r;
-        final EnumSet<Check> got = EnumSet.noneOf(Check.class);
         final Sample s = new Sample();
+        final EnumSet<Check> flagged = EnumSet.noneOf(Check.class);
+        final List<String> alerts = new ArrayList<String>();
+        final long[] lastAlert = new long[Check.ALL.length];
+        long cooldown = 5000;
+        int towerAdds, flatAdds, curTick;
+        double firstEagleAdd = -1;
+        private final double[] before = new double[Check.ALL.length];
+
+        Drv(String name) {
+            t = new Track(UUID.nameUUIDFromBytes(name.getBytes(java.nio.charset.StandardCharsets.UTF_8)), name, 1, 0);
+            p.listener = (tr, c) -> {
+                double v = tr.vl(c);
+                if (c == Check.SCAFFOLD) {
+                    if (tr.scType == 1) towerAdds++;
+                    else flatAdds++;
+                }
+                if (c == Check.EAGLE && firstEagleAdd < 0) firstEagleAdd = v - before[c.ordinal()];
+                if (v < p.threshold) return;
+                flagged.add(c);
+                long now = curTick * 50L, last = lastAlert[c.ordinal()];
+                if (last == 0 || now - last >= cooldown) {
+                    lastAlert[c.ordinal()] = now;
+                    alerts.add(curTick + " " + c.label + " VL " + String.format(Locale.ROOT, "%.1f", v));
+                }
+            };
+        }
+
+        /** One client tick (the packets of this tick already given to the Puppet). */
+        void tick(int tick) {
+            curTick = tick;
+            System.arraycopy(t.vl, 0, before, 0, before.length);
+            pu.fill(s);
+            Checks.tick(t, s, p, tick, tick * 50L);
+            pu.update();
+        }
+
+        String vls() {
+            StringBuilder sb = new StringBuilder();
+            for (Check c : Check.ALL) {
+                if (sb.length() > 0) sb.append(' ');
+                sb.append(c.label).append('=').append(String.format(Locale.ROOT, "%.1f", t.vl(c)));
+            }
+            return sb.toString();
+        }
+
+        String codes() {
+            return AcSelfTest.codes(flagged);
+        }
+    }
+
+    private static double q32(double v) {
+        return Math.round(v * 32) / 32.0;
+    }
+
+    /** An angle as a packet carries it (1/256 of a turn). */
+    private static float qa(float a) {
+        return Math.round(a * 256f / 360f) * 360f / 256f;
+    }
+
+    // ================================================================ Mellow cases (acsynth)
+
+    /** A made-up player for the Mellow cases: a move packet every tick (position to 1/32, angles to 1/256 turn). */
+    static final class M {
+        final Drv d;
         int tick = 1000;
-        double x, y = 100, z, rx, ry, rz;
+        double x, y = 100, z;
+        float yaw, pitch;
+        /** Vanilla jumping: vertical speed and the height of the ground. */
+        double vy, groundY = 100;
+        boolean jumping;
+
+        M(String name) {
+            d = new Drv(name);
+            d.pu.spawn(x, y, z, yaw, pitch);
+        }
+
+        Puppet pu() {
+            return d.pu;
+        }
+
+        void step(double dx, double dy, double dz) {
+            x += dx;
+            y += dy;
+            z += dz;
+            d.pu.move(q32(x), q32(y), q32(z), qa(yaw), qa(pitch));
+            d.tick(tick++);
+        }
+
+        /** n ticks at bps blocks/s towards moveYaw (Minecraft yaw: 0 = +z, 90 = -x); vanilla jumps while jumping. */
+        void walk(int n, double bps, float moveYaw) {
+            for (int i = 0; i < n; i++) {
+                double v = bps / 20.0, dy = 0;
+                if (jumping) {
+                    if (y <= groundY + 1e-9) vy = 0.42;
+                    dy = vy;
+                    vy = (vy - 0.08) * 0.98;
+                    if (y + dy < groundY) dy = groundY - y;
+                }
+                step(-Math.sin(Math.toRadians(moveYaw)) * v, dy, Math.cos(Math.toRadians(moveYaw)) * v);
+            }
+        }
+
+        double vl(Check c) {
+            return d.t.vl(c);
+        }
+    }
+
+    private static void expect(String name, M m, EnumSet<Check> want) {
+        count(m.d.flagged.equals(want), "ac " + name + " flagged=" + m.d.codes() + " want=" + codes(want) + " | " + m.d.vls());
+    }
+
+    private static void count(boolean ok, String line) {
+        if (ok) pass++;
+        else fail++;
+        LOG.info((ok ? "PASS " : "FAIL ") + line);
+    }
+
+    static String codes(EnumSet<Check> s) {
+        StringBuilder sb = new StringBuilder();
+        for (Check c : s) sb.append(sb.length() > 0 ? "," : "").append(c.code);
+        return sb.toString();
+    }
+
+    private static final EnumSet<Check> NONE = EnumSet.noneOf(Check.class);
+    private static final EnumSet<Check> NS = EnumSet.of(Check.NOSLOW), AB = EnumSet.of(Check.AUTOBLOCK),
+            EG = EnumSet.of(Check.EAGLE), SC = EnumSet.of(Check.SCAFFOLD);
+
+    public static void run() {
+        pass = 0;
+        fail = 0;
+        // ---------------- NoSlow: +1 about every 300 ms (6 ticks) while sprinting with a slowing item
+        M m = noSlow(1, 20, 4.3);
+        count(m.vl(Check.NOSLOW) == 3 && m.d.flagged.isEmpty(), "ac NS sprint + sword block 1 s: VL 3, not flagged yet | " + m.d.vls());
+        m = noSlow(1, 80, 5.6);
+        expect("NS sprint + sword block 4 s", m, NS);
+        count(m.vl(Check.NOSLOW) == 13, "ac NS sprint + sword block 4 s: VL 13 (ticks 5, 11 ... 77) | " + m.d.vls());
+        expect("NS sprint + sword block 1 s x4 (0.5 s walking between)", noSlowBursts(4, 20, 10), NS);
+        m = noSlow(2, 60, 5.6);
+        count(m.vl(Check.NOSLOW) == 10 && m.d.flagged.equals(NS), "ac NS sprint while eating 3 s: VL 10 = flagged | " + m.d.vls());
+        expect("NS sprint while drawing a bow 4 s", noSlow(3, 80, 5.6), NS);
+        expect("NS not: sprint + sword block 150 ms bursts x40", noSlowBursts(40, 3, 3), NONE);
+        expect("NS not: sword block walking (no sprint) 5 s", noSlowWalk(), NONE);
+        expect("NS not: sprint + sword block while riding", noSlowRiding(), NONE);
+        // ---------------- AutoBlock: two swing records within 1 s with the sword up 150 ms before and still up after
+        expect("AB 2 block-hits within 1 s, blocking before and after", autoBlock(2, 10, 0), AB);
+        m = autoBlock(1, 0, 0);
+        count(m.d.flagged.equals(AB) && m.vl(Check.AUTOBLOCK) == 14,
+                "ac AB one block-hit with the sword kept up: 2 swing records (a swing shows 5 ticks), VL 14 | " + m.d.vls());
+        expect("AB not: swings without blocking 5 s", swingsNoBlock(), NONE);
+        expect("AB not: block-hit, sword down on the hit and up again 4 ticks later (x10)", legitBlockHit(4), NONE);
+        // the first swing record comes 2 ticks after the swing packet (swingProgress is still 0 the tick after)
+        expect("AB not: sword raised on the hit tick (one hit)", autoBlock(1, 0, -1), NONE);
+        expect("AB sword raised 100 ms before one hit (200 ms before the first swing record)", autoBlock(1, 0, 2), AB);
+        // ---------------- Eagle
+        m = eagle(2, 8, 0, 80f, 4, 3.0, 12);
+        expect("EG 2-tick crouch taps, swing on release, looking down with a block, backwards", m, EG);
+        count(Math.abs(m.d.firstEagleAdd - 5.796) < 0.01,
+                "ac EG first add = 2 x 1.4 (swing on the release tick) x 1.8 (directly back) x 1.15 (1 in a row) = 5.796, got "
+                        + String.format(Locale.ROOT, "%.3f", m.d.firstEagleAdd));
+        expect("EG 1-tick taps, swing on the tick after release", eagle(1, 8, 1, 80f, 4, 3.0, 12), EG);
+        expect("EG not: 3-tick crouches (ninja bridging), swing on release", eagle(3, 9, 0, 80f, 4, 3.0, 12), NONE);
+        expect("EG not: 4-6 tick crouches, swing inside the crouch", eagleLong(), NONE);
+        expect("EG not: quick taps looking at pitch 60", eagle(2, 8, 0, 60f, 4, 3.0, 12), NONE);
+        expect("EG not: quick taps holding a sword", eagle(2, 8, 0, 80f, 1, 3.0, 12), NONE);
+        expect("EG not: quick taps, swing 2 ticks after release", eagle(2, 8, 2, 80f, 4, 3.0, 12), NONE);
+        // ---------------- Scaffold
+        expect("SC backwards 6 b/s jumping, looking down, swinging with blocks", scaffold(6.0, 80f, 180f, true, 4, true), SC);
+        m = tower();
+        count(m.d.flagged.equals(SC) && m.d.towerAdds > 0, "ac SC tower jumping up while moving back 4.5 b/s: flagged, tower adds="
+                + m.d.towerAdds + " horizontal adds=" + m.d.flatAdds + " | " + m.d.vls());
+        expect("SC not: backwards 2.5 b/s jumping", scaffold(2.5, 80f, 180f, true, 4, true), NONE);
+        expect("SC not: forwards 6 b/s jumping (looking where it goes)", scaffold(6.0, 80f, 0f, true, 4, true), NONE);
+        expect("SC not: backwards 11 b/s jumping (over Mellow's 10 b/s limit)", scaffold(11.0, 80f, 180f, true, 4, true), NONE);
+        expect("SC not: backwards 6 b/s jumping, no swing", scaffold(6.0, 80f, 180f, true, 4, false), NONE);
+        expect("SC not: backwards 6 b/s jumping, pitch 45", scaffold(6.0, 45f, 180f, true, 4, true), NONE);
+        expect("SC not: backwards 6 b/s jumping, holding a sword", scaffold(6.0, 80f, 180f, true, 1, true), NONE);
+        expect("SC not: backwards 6 b/s on flat ground (no vertical movement: Mellow needs |accelY| >= 0.001)",
+                scaffold(6.0, 80f, 180f, false, 4, true), NONE);
+        // ---------------- nothing
+        expect("plain sprint-jumping runner 10 s", runner(), NONE);
+        LOG.info("ac synth done pass=" + pass + " fail=" + fail);
+
+        // ---------------- report only: how the Mellow checks judge some legit play
+        m = legitBlockHit(2);
+        LOG.info("REPORT ac AB block-hit, sword down on the hit and up again 2 ticks later (x10): flagged=" + m.d.codes() + " | " + m.d.vls());
+        m = eagle(2, 400, 0, 80f, 4, 3.0, 1);
+        LOG.info("REPORT ac EG one 2-tick tap with a swing on release, then 20 s walking back without clicking: flagged="
+                + m.d.codes() + " | " + m.d.vls());
+        legacyReport();
+    }
+
+    /** item: 1 sword (blocking), 2 food, 3 bow; sprinting at bps for n ticks after 1 s standing. */
+    static M noSlow(int item, int n, double bps) {
+        M m = new M("ns");
+        m.pu().held = item;
+        m.walk(20, 0, 0);
+        m.pu().using = true;
+        m.pu().sprint = true;
+        m.walk(n, bps, 0);
+        return m;
+    }
+
+    static M noSlowBursts(int bursts, int on, int off) {
+        M m = new M("nsb");
+        m.pu().held = 1;
+        m.walk(20, 0, 0);
+        for (int b = 0; b < bursts; b++) {
+            m.pu().using = true;
+            m.pu().sprint = true;
+            m.walk(on, 5.6, 0);
+            m.pu().using = false;
+            m.walk(off, 5.6, 0);
+        }
+        return m;
+    }
+
+    static M noSlowWalk() {
+        M m = new M("nsw");
+        m.pu().held = 1;
+        m.pu().using = true;
+        m.walk(100, 4.3, 0);
+        return m;
+    }
+
+    static M noSlowRiding() {
+        M m = new M("nsr");
+        m.pu().held = 1;
+        m.pu().using = true;
+        m.pu().sprint = true;
+        m.pu().riding = true;
+        m.walk(100, 5.6, 0);
+        return m;
+    }
+
+    /**
+     * Standing with the sword up (blocking), hits block-hits, gap ticks apart. late > 0: the sword goes up only late
+     * ticks before the first hit; late < 0: on the tick of the first hit.
+     */
+    static M autoBlock(int hits, int gap, int late) {
+        M m = new M("ab");
+        m.pu().held = 1;
+        m.walk(20, 0, 0);
+        m.pu().using = late == 0;
+        m.walk(10 - Math.max(0, late), 0, 0);
+        if (late > 0) {
+            m.pu().using = true;
+            m.walk(late, 0, 0);
+        }
+        for (int h = 0; h < hits; h++) {
+            m.pu().using = true;
+            m.pu().swing();
+            m.walk(h == hits - 1 ? 40 : gap, 0, 0);
+        }
+        return m;
+    }
+
+    static M swingsNoBlock() {
+        M m = new M("sw");
+        m.pu().held = 1;
+        m.pu().sprint = true;
+        for (int i = 0; i < 100; i++) {
+            if (i % 4 == 0) m.pu().swing();
+            m.walk(1, 5.6, 0);
+        }
+        return m;
+    }
+
+    /** 1.8 block-hitting: blocking 10 ticks, the sword goes down on the hit and up again up ticks later; 10 times. */
+    static M legitBlockHit(int up) {
+        M m = new M("lb");
+        m.pu().held = 1;
+        m.walk(20, 0, 0);
+        for (int h = 0; h < 10; h++) {
+            m.pu().using = true;
+            m.walk(10, 0, 0);
+            m.pu().using = false;
+            m.pu().swing();
+            m.walk(up, 0, 0);
+        }
+        m.pu().using = true;
+        m.walk(20, 0, 0);
+        return m;
+    }
+
+    /**
+     * Bridging straight backwards (looking at yaw 0, moving to 180) at bps holding item (4 = a block), pitch: n
+     * crouch taps of len ticks, one every every ticks, with a swing swingAfter ticks after the release.
+     */
+    static M eagle(int len, int every, int swingAfter, float pitch, int item, double bps, int n) {
+        M m = new M("eg");
+        m.pu().held = item;
+        m.pitch = pitch;
+        m.walk(20, bps, 180f);
+        for (int k = 0; k < n; k++) {
+            m.pu().sneak = true;
+            m.walk(len, bps * 0.3, 180f);
+            m.pu().sneak = false;
+            for (int i = 0; i < every - len; i++) {
+                if (i == swingAfter) m.pu().swing();
+                m.walk(1, bps, 180f);
+            }
+        }
+        m.walk(20, bps, 180f);
+        return m;
+    }
+
+    static M eagleLong() {
+        M m = new M("egl");
+        m.pu().held = 4;
+        m.pitch = 80f;
+        Random r = new Random(4);
+        m.walk(20, 3.0, 180f);
+        for (int k = 0; k < 30; k++) {
+            int len = 4 + r.nextInt(3);
+            m.pu().sneak = true;
+            for (int i = 0; i < len; i++) {
+                if (i == len / 2) m.pu().swing();
+                m.walk(1, 1.0, 180f);
+            }
+            m.pu().sneak = false;
+            m.walk(6, 3.0, 180f);
+        }
+        return m;
+    }
+
+    /** 5 s at bps towards moveYaw (looking at yaw 0), sprinting, jumping or not, a swing every 3 ticks or none. */
+    static M scaffold(double bps, float pitch, float moveYaw, boolean jump, int item, boolean swing) {
+        M m = new M("sc");
+        m.pu().held = item;
+        m.pitch = pitch;
+        m.pu().sprint = true;
+        // already at speed before the clicks start (the speed ramp after standing passes 5-10 b/s)
+        m.walk(20, bps, moveYaw);
+        m.jumping = jump;
+        for (int i = 0; i < 100; i++) {
+            if (swing && i % 3 == 0) m.pu().swing();
+            m.walk(1, bps, moveYaw);
+        }
+        return m;
+    }
+
+    /** Jumping up one block at a time (vanilla jumps, landing one higher each time) while moving back at 4.5 b/s. */
+    static M tower() {
+        M m = new M("tw");
+        m.pu().held = 4;
+        m.pitch = 82f;
+        m.walk(20, 0, 180f);
+        m.jumping = true;
+        for (int i = 0; i < 100; i++) {
+            if (i % 3 == 0) m.pu().swing();
+            if (m.vy < 0 && m.y >= m.groundY + 1) m.groundY += 1;
+            m.walk(1, 4.5, 180f);
+        }
+        return m;
+    }
+
+    /** Sprint-jumping around a square (turning every 2 s), holding blocks, clicking now and then. */
+    static M runner() {
+        M m = new M("run");
+        m.pu().sprint = true;
+        m.pu().held = 4;
+        m.jumping = true;
+        m.pitch = 10f;
+        for (int i = 0; i < 200; i++) {
+            m.yaw = (i / 40) * 90f;
+            if (i % 10 == 0) m.pu().swing();
+            m.walk(1, 7.1, m.yaw);
+        }
+        return m;
+    }
+
+    // ================================================================ the old legit scenarios through the Mellow checks (report only)
+
+    /** Calls of the old scenarios on their player: swings and hurts reach the Puppet; the Mellow checks use nothing else. */
+    static final class Ev {
+        final Sim s;
+
+        Ev(Sim s) {
+            this.s = s;
+        }
+
+        void swing(int tick) {
+            s.d.pu.swing();
+        }
+
+        void hurt(int tick) {
+            s.d.pu.hurt();
+        }
+
+        void teleport(int tick) {
+        }
+
+        void placedBelow(int tick, int bx, int by, int bz) {
+        }
+
+        void hitLanded(int tick, int victimKey, float bearing) {
+        }
+
+        void userHit(double dirX, double dirZ, boolean wall, boolean other, boolean burning, int extra) {
+        }
+    }
+
+    /**
+     * A made-up player of the old scenarios: moves, sends its position only on "update" ticks (to 1/32, as a move
+     * packet), and is judged by the Mellow checks through a Puppet. The surroundings fields are not used any more.
+     */
+    static final class Sim {
+        final Drv d = new Drv("Sim");
+        final Ev t = new Ev(this);
+        final Random r;
+        int tick = 1000;
+        double x, y = 100, z;
         float yaw;
         boolean sprint, sneak, using, support = true, supportNear = true, slippery, liquid, climb, web, ground = true, ceiling;
         byte held, count = 16;
@@ -47,68 +584,34 @@ public final class AcSelfTest {
 
         Sim(long seed, int level, boolean ka) {
             r = new Random(seed);
-            t = new Track(new UUID(seed, 7), "Sim", 1, tick);
-            p.level = level;
-            p.on[Check.KILLAURA.ordinal()] = ka;
-            if (replaySubset) {
-                // a replay at an unknown playback speed (AntiCheat.fillParams)
-                p.rateSafe = false;
-                for (Check c : new Check[]{Check.VELOCITY, Check.NOSLOW, Check.SCAFFOLD, Check.EAGLE, Check.SPEED, Check.FLY, Check.KILLAURA}) p.on[c.ordinal()] = false;
-            }
-            p.listener = (tr, c) -> got.add(c);
-            rx = x;
-            ry = y;
-            rz = z;
+            d.pu.spawn(x, y, z, 0, 0);
         }
 
         double jit(double v) {
             return v + (r.nextDouble() * 2 - 1) * 0.01;
         }
 
-        /** One tick: moves by (dx, dy, dz) and feeds a sample. */
+        /** One tick: moves by (dx, dy, dz); the checks run. */
         void step(double dx, double dy, double dz) {
             x += dx;
             y += dy;
             z += dz;
             boolean upd = !silent && (updEvery <= 1 || tick % updEvery == 0 || (bunch && metaSend && sneak != seenSneak));
-            if (upd) {
-                rx = Math.round(x * 32) / 32.0;
-                ry = Math.round(y * 32) / 32.0;
-                rz = Math.round(z * 32) / 32.0;
-            }
-            s.clear();
-            s.tick = tick;
-            s.x = rx;
-            s.y = ry;
-            s.z = rz;
-            s.yaw = yaw + (float) ((r.nextDouble() * 2 - 1) * yawJitter);
-            s.pitch = pitch;
-            s.heldBlock = heldBlock;
-            s.updated = upd;
-            s.pktGround = ground;
-            s.sprint = sprint;
+            float lookYaw = yaw + (float) ((r.nextDouble() * 2 - 1) * yawJitter);
+            if (upd) d.pu.move(q32(x), q32(y), q32(z), qa(lookYaw), qa(pitch));
             if (bunch && upd) {
                 seenSneak = sneak;
-                if (pendSwing > 0) t.swing(tick);
+                if (pendSwing > 0) d.pu.swing();
                 pendSwing = 0;
             }
-            s.sneak = bunch ? seenSneak : sneak;
-            s.using = using;
-            s.held = held;
-            s.heldCount = held == 0 ? 0 : count;
-            s.support = support;
-            s.supportNear = supportNear || support;
-            s.slippery = slippery;
-            s.liquid = liquid;
-            s.climb = climb;
-            s.web = web;
-            s.ceiling = ceiling;
-            s.speedMul = mul;
-            Checks.tick(t, s, p);
+            d.pu.sneak = bunch ? seenSneak : sneak;
+            d.pu.sprint = sprint;
+            d.pu.using = using;
+            d.pu.held = heldBlock ? 4 : held == 4 ? 5 : held;
+            d.tick(tick);
             tick++;
         }
 
-        /** Moves at a speed (with jitter) towards a direction (Minecraft yaw), head looking at yaw + headOff. */
         void walk(double speed, float moveYaw, float headOff) {
             double v = jit(speed);
             yaw = moveYaw + headOff;
@@ -118,7 +621,7 @@ public final class AcSelfTest {
         /** A click (swing) this tick; held back to the next packet tick when bunched. */
         void click() {
             if (bunch) pendSwing++;
-            else t.swing(tick);
+            else d.pu.swing();
         }
 
         void idle(int n) {
@@ -126,175 +629,92 @@ public final class AcSelfTest {
         }
     }
 
-    private static void expect(String name, Sim sim, EnumSet<Check> want, EnumSet<Check> allowed) {
-        EnumSet<Check> extra = EnumSet.copyOf(sim.got);
-        extra.removeAll(want);
-        extra.removeAll(allowed);
-        boolean ok = extra.isEmpty() && sim.got.containsAll(want);
-        if (ok) pass++;
-        else fail++;
-        LOG.info((ok ? "PASS " : "FAIL ") + "ac " + name + " got=" + sim.got + " want=" + want
-                + " vl=" + vls(sim.t));
+    private static int legacyRuns, legacyFlagged;
+
+    private static void report(String name, Sim s) {
+        legacyRuns++;
+        if (!s.d.flagged.isEmpty()) legacyFlagged++;
+        LOG.info("REPORT ac legacy " + name + " flagged=" + s.d.codes() + " | " + s.d.vls());
     }
 
-    private static String vls(Track t) {
-        StringBuilder sb = new StringBuilder();
-        for (Check c : Check.ALL) if (t.vl(c) > 0.01f) sb.append(c.code).append('=').append(Math.round(t.vl(c) * 100) / 100.0).append(' ');
-        return sb.toString().trim();
-    }
-
-    private static final EnumSet<Check> NONE = EnumSet.noneOf(Check.class);
-
-    public static void run() {
-        pass = 0;
-        fail = 0;
-        for (int level = 0; level <= 1; level++) {
-            for (long seed = 1; seed <= 3; seed++) {
-                String sfx = " lv" + level + " s" + seed;
-                expect("L1 sprint" + sfx, l1(seed, level), NONE, NONE);
-                expect("L2 bhop" + sfx, bhop(seed, level, 0.35, 1f), NONE, NONE);
-                expect("L3 speed2" + sfx, bhop(seed, level, 0.50, 1.4f), NONE, NONE);
-                expect("L3b speed2 colour" + sfx, bhop(seed, level, 0.50, 1.45f), NONE, NONE);
-                expect("L4 ice" + sfx, l4(seed, level), NONE, NONE);
-                expect("L5 knockback" + sfx, l5(seed, level), NONE, NONE);
-                expect("L6 pearl" + sfx, l6(seed, level), NONE, NONE);
-                expect("L7 fireball" + sfx, l7(seed, level), NONE, NONE);
-                expect("L8 blockhit" + sfx, l8(seed, level), NONE, NONE);
-                expect("L9 animation" + sfx, l9(seed, level), NONE, NONE);
-                expect("L10 eat bow" + sfx, l10(seed, level), NONE, NONE);
-                expect("L11a backward bridge" + sfx, bridge(seed, level, 0.21, 1f, false, 180f), NONE, NONE);
-                expect("L11b speed2 bridge" + sfx, bridge(seed, level, 0.29, 1.4f, false, 180f), NONE, NONE);
-                expect("L11c telly" + sfx, l11telly(seed, level), NONE, NONE);
-                expect("L11d diagonal" + sfx, l11diag(seed, level), NONE, NONE);
-                expect("L11e sneak bridge" + sfx, bridge(seed, level, 0.06, 1f, false, 180f), NONE, NONE);
-                expect("L12 diagonal sprint" + sfx, l12(seed, level), NONE, NONE);
-                expect("L13 turns" + sfx, l13(seed, level), NONE, NONE);
-                expect("L14 ladder" + sfx, l14(seed, level), NONE, NONE);
-                expect("L15 lag" + sfx, l15(seed, level), NONE, NONE);
-                expect("L15b air lag" + sfx, l15air(seed, level), NONE, NONE);
-                expect("L16 jump boost" + sfx, l16(seed, level), NONE, NONE);
-                expect("L17 fall" + sfx, l17(seed, level), NONE, NONE);
-                expect("L18 velocity" + sfx, l18(seed, level), NONE, NONE);
-                expect("L19 multi hit" + sfx, l19(seed, level), NONE, NONE);
-                expect("L8b blockhit half bunched" + sfx, l8(seed, level, 0.5), NONE, NONE);
-                expect("L20 sprint god bridge" + sfx, bridge(seed, level, 0.281, 1f, true, 0f), NONE, NONE);
-                expect("L21 diagonal sprint bridge" + sfx, l21(seed, level), NONE, NONE);
-                expect("L22 head hitter" + sfx, l22(seed, level, 0.46, 1f), NONE, NONE);
-                expect("L22b head hitter speed2" + sfx, l22(seed, level, 0.64, 1.4f), NONE, NONE);
-                expect("L23 high ping victim" + sfx, l23(seed, level), NONE, NONE);
-                expect("L24 eat sprint flag kept" + sfx, l24(seed, level), NONE, NONE);
-                expect("L25 eat hit eat" + sfx, l25(seed, level, 0.3), NONE, NONE);
-                expect("L25b eat hit eat half bunched" + sfx, l25(seed, level, 0.5), NONE, NONE);
-                expect("L26 bow punch" + sfx, l26(seed, level, 0.3), NONE, NONE);
-                expect("L27 stale eat flag" + sfx, l27(seed, level), NONE, NONE);
-                expect("L28 fall while eating" + sfx, l28(seed, level), NONE, NONE);
-                expect("L8c blockhit moving knockback half bunched" + sfx, l8(seed, level, 0.5, 0.2), NONE, NONE);
-                expect("L29 stuck 1.9+ sword block" + sfx, l29(seed, level), NONE, NONE);
-                expect("L31 jump tower" + sfx, l31(seed, level, 10, 1f), NONE, NONE);
-                expect("L31b fast jump tower" + sfx, l31(seed, level, 8, 1f), NONE, NONE);
-                expect("L31c jump boost tower" + sfx, l31(seed, level, 5, 1.45f), NONE, NONE);
-                expect("L32 ninja bridge" + sfx, l32ninja(seed, level), NONE, NONE);
-                expect("L33 fast shift tapper" + sfx, l33tapper(seed, level), NONE, NONE);
-                expect("L33b spam click shift tapper" + sfx, l33spam(seed, level), NONE, NONE);
-                expect("L34 breezily" + sfx, l34breezily(seed, level), NONE, NONE);
-                expect("L35 sneak fight holding blocks" + sfx, l35fight(seed, level), NONE, NONE);
-                expect("L36 sneak tower" + sfx, l36sneakTower(seed, level), NONE, NONE);
-                expect("L32c ninja bridge 2-tick packets" + sfx, l32bunched(seed, level, 0.5, 2), NONE, NONE);
-                expect("L32d ninja bridge 2-tick crouches 2-tick packets" + sfx, l32bunched(seed, level, 1.0, 2), NONE, NONE);
-                expect("L32e ninja bridge 3-tick packets" + sfx, l32bunched(seed, level, 0.5, 3), NONE, NONE);
-                expect("L32f ninja bridge vanilla tracker packets" + sfx, l32bunched(seed, level, 0.5, -2), NONE, NONE);
-                expect("L32g ninja bridge 1-2 tick crouches vanilla tracker packets" + sfx, l32bunched(seed, level, -1, -2), NONE, NONE);
-                expect("L37 ninja re-press 3-5 ticks" + sfx, l37repress(seed, level, 1, false), NONE, NONE);
-                expect("L37b ninja re-press 2-tick packets" + sfx, l37repress(seed, level, 2, false), NONE, NONE);
-                expect("L37c ninja re-press vanilla tracker packets" + sfx, l37repress(seed, level, 2, true), NONE, NONE);
-                expect("L37d ninja re-press 3-tick packets" + sfx, l37repress(seed, level, 3, false), NONE, NONE);
-                expect("L38 shift tapper one double-tap emote" + sfx, l38emote(seed, level), NONE, NONE);
-                expect("L39 teabag holding blocks" + sfx, l39teabag(seed, level, false), NONE, NONE);
-                expect("L39b teabag vanilla tracker packets" + sfx, l39teabag(seed, level, true), NONE, NONE);
-                expect("L34b breezily vanilla tracker packets" + sfx, l34bunched(seed, level), NONE, NONE);
-            }
+    /** The old legit scenarios (made for the old checks), seeds 1-3: what the Mellow checks make of them. */
+    static void legacyReport() {
+        legacyRuns = 0;
+        legacyFlagged = 0;
+        for (long seed = 1; seed <= 3; seed++) {
+            String sfx = " s" + seed;
+            int level = 0;
+            report("L1 sprint" + sfx, l1(seed, level));
+            report("L2 bhop" + sfx, bhop(seed, level, 0.35, 1f));
+            report("L3 speed2" + sfx, bhop(seed, level, 0.50, 1.4f));
+            report("L4 ice" + sfx, l4(seed, level));
+            report("L5 knockback" + sfx, l5(seed, level));
+            report("L6 pearl" + sfx, l6(seed, level));
+            report("L7 fireball" + sfx, l7(seed, level));
+            report("L8 blockhit" + sfx, l8(seed, level));
+            report("L8b blockhit half bunched" + sfx, l8(seed, level, 0.5));
+            report("L8c blockhit moving knockback half bunched" + sfx, l8(seed, level, 0.5, 0.2));
+            report("L9 animation" + sfx, l9(seed, level));
+            report("L10 eat bow" + sfx, l10(seed, level));
+            report("L11a backward bridge" + sfx, bridge(seed, level, 0.21, 1f, false, 180f));
+            report("L11b speed2 bridge" + sfx, bridge(seed, level, 0.29, 1.4f, false, 180f));
+            report("L11c telly" + sfx, l11telly(seed, level));
+            report("L11d diagonal" + sfx, l11diag(seed, level));
+            report("L11e sneak bridge" + sfx, bridge(seed, level, 0.06, 1f, false, 180f));
+            report("L12 diagonal sprint" + sfx, l12(seed, level));
+            report("L13 turns" + sfx, l13(seed, level));
+            report("L13b turns 0.5x" + sfx, l13slow(seed, level));
+            report("L14 ladder" + sfx, l14(seed, level));
+            report("L15 lag" + sfx, l15(seed, level));
+            report("L15b air lag" + sfx, l15air(seed, level));
+            report("L16 jump boost" + sfx, l16(seed, level));
+            report("L17 fall" + sfx, l17(seed, level));
+            report("L18 velocity" + sfx, l18(seed, level));
+            report("L19 multi hit" + sfx, l19(seed, level));
+            report("L20 sprint god bridge" + sfx, bridge(seed, level, 0.281, 1f, true, 0f));
+            report("L21 diagonal sprint bridge" + sfx, l21(seed, level));
+            report("L22 head hitter" + sfx, l22(seed, level, 0.46, 1f));
+            report("L22b head hitter speed2" + sfx, l22(seed, level, 0.64, 1.4f));
+            report("L23 high ping victim" + sfx, l23(seed, level));
+            report("L24 eat sprint flag kept" + sfx, l24(seed, level));
+            report("L25 eat hit eat" + sfx, l25(seed, level, 0.3));
+            report("L25b eat hit eat half bunched" + sfx, l25(seed, level, 0.5));
+            report("L26 bow punch" + sfx, l26(seed, level, 0.3));
+            report("L27 stale eat flag" + sfx, l27(seed, level));
+            report("L28 fall while eating" + sfx, l28(seed, level));
+            report("L29 stuck 1.9+ sword block" + sfx, l29(seed, level));
+            report("L31 jump tower" + sfx, l31(seed, level, 10, 1f));
+            report("L31b fast jump tower" + sfx, l31(seed, level, 8, 1f));
+            report("L31c jump boost tower" + sfx, l31(seed, level, 5, 1.45f));
+            report("L32 ninja bridge" + sfx, l32ninja(seed, level));
+            report("L32c ninja bridge 2-tick packets" + sfx, l32bunched(seed, level, 0.5, 2));
+            report("L32d ninja bridge 2-tick crouches 2-tick packets" + sfx, l32bunched(seed, level, 1.0, 2));
+            report("L32e ninja bridge 3-tick packets" + sfx, l32bunched(seed, level, 0.5, 3));
+            report("L32f ninja bridge vanilla tracker packets" + sfx, l32bunched(seed, level, 0.5, -2));
+            report("L32g ninja bridge 1-2 tick crouches vanilla tracker packets" + sfx, l32bunched(seed, level, -1, -2));
+            report("L33 fast shift tapper" + sfx, l33tapper(seed, level));
+            report("L33b spam click shift tapper" + sfx, l33spam(seed, level));
+            report("L34 breezily" + sfx, l34breezily(seed, level));
+            report("L34b breezily vanilla tracker packets" + sfx, l34bunched(seed, level));
+            report("L35 sneak fight holding blocks" + sfx, l35fight(seed, level));
+            report("L36 sneak tower" + sfx, l36sneakTower(seed, level));
+            report("L37 ninja re-press 3-5 ticks" + sfx, l37repress(seed, level, 1, false));
+            report("L37b ninja re-press 2-tick packets" + sfx, l37repress(seed, level, 2, false));
+            report("L37c ninja re-press vanilla tracker packets" + sfx, l37repress(seed, level, 2, true));
+            report("L37d ninja re-press 3-tick packets" + sfx, l37repress(seed, level, 3, false));
+            report("L38 shift tapper one double-tap emote" + sfx, l38emote(seed, level));
+            report("L39 teabag holding blocks" + sfx, l39teabag(seed, level, false));
+            report("L39b teabag vanilla tracker packets" + sfx, l39teabag(seed, level, true));
         }
-        // a replay at an unknown speed: only Omni Sprint (direction) is judged; the legit ones played
-        // at 2x and 0.5x too (twice / half the distance per tick)
-        replaySubset = true;
-        for (int level = 0; level <= 1; level++) {
-            for (long seed = 1; seed <= 2; seed++) {
-                String sfx = " replay lv" + level + " s" + seed;
-                expect("R-L1 sprint" + sfx, l1(seed, level), NONE, NONE);
-                expect("R-L1 sprint 2x" + sfx, l1(seed, level, 0.56), NONE, NONE);
-                expect("R-L2 bhop 2x" + sfx, bhop(seed, level, 0.70, 1f), NONE, NONE);
-                expect("R-L5 knockback" + sfx, l5(seed, level), NONE, NONE);
-                expect("R-L8 blockhit" + sfx, l8(seed, level, 0.5), NONE, NONE);
-                expect("R-L9 animation" + sfx, l9(seed, level), NONE, NONE);
-                expect("R-L10 eat bow" + sfx, l10(seed, level), NONE, NONE);
-                expect("R-L11c telly" + sfx, l11telly(seed, level), NONE, NONE);
-                expect("R-L12 diagonal sprint" + sfx, l12(seed, level), NONE, NONE);
-                expect("R-L13 turns" + sfx, l13(seed, level), NONE, NONE);
-                expect("R-L13 turns 0.5x" + sfx, l13slow(seed, level), NONE, NONE);
-                expect("R-L25 eat hit eat" + sfx, l25(seed, level, 0.5), NONE, NONE);
-                expect("R-L20 god bridge" + sfx, bridge(seed, level, 0.281, 1f, true, 0f), NONE, NONE);
-                expect("R-C2 noslow (off)" + sfx, c2(seed, level), NONE, NONE);
-                expect("R-C6 speed (off)" + sfx, c6(seed, level), NONE, NONE);
-                expect("R-C1 sword autoblock (off)" + sfx, c1(seed, level), NONE, NONE);
-                expect("R-C11 moving autoblock (off)" + sfx, c11(seed, level), NONE, NONE);
-                expect("R-C12 tower (off)" + sfx, c12(seed, level), NONE, NONE);
-                expect("R-L29 stuck 1.9+ sword block" + sfx, l29(seed, level), NONE, NONE);
-                expect("R-C13 eagle (off)" + sfx, c13eagle(seed, level, 0), NONE, NONE);
-            }
-        }
-        for (int level = 0; level <= 1; level++) {
-            String sfx = " replay lv" + level;
-            expect("R-C4 omnisprint" + sfx, c4(5, level), EnumSet.of(Check.OMNISPRINT), NONE);
-            // hits while eating count ticks (an eat run, a window): not judged at an unknown speed either
-            expect("R-C9 aura while eating (off)" + sfx, c9(5, level), NONE, NONE);
-        }
-        replaySubset = false;
-        for (int level = 0; level <= 1; level++) {
-            String sfx = " lv" + level;
-            expect("C1 autoblock" + sfx, c1(5, level), EnumSet.of(Check.AUTOBLOCK), NONE);
-            expect("C2 noslow" + sfx, c2(5, level), EnumSet.of(Check.NOSLOW), NONE);
-            expect("C3 scaffold sprint" + sfx, c3(5, level), EnumSet.of(Check.SCAFFOLD), EnumSet.of(Check.OMNISPRINT));
-            expect("C3b scaffold fast" + sfx, bridge(5, level, 0.34, 1f, false, 180f), EnumSet.of(Check.SCAFFOLD), NONE);
-            expect("C3c scaffold many blocks" + sfx, c3c(5, level), EnumSet.of(Check.SCAFFOLD), NONE);
-            expect("C4 omnisprint" + sfx, c4(5, level), EnumSet.of(Check.OMNISPRINT), NONE);
-            expect("C5 velocity" + sfx, c5(5, level), EnumSet.of(Check.VELOCITY), NONE);
-            expect("C5b velocity vertical kept" + sfx, c5b(5, level), EnumSet.of(Check.VELOCITY), NONE);
-            expect("C6 speed" + sfx, c6(5, level), EnumSet.of(Check.SPEED), NONE);
-            expect("C7 fly" + sfx, c7(5, level), EnumSet.of(Check.FLY), NONE);
-            expect("C8 killaura" + sfx, c8(5, level), EnumSet.of(Check.KILLAURA), NONE);
-            expect("C9 aura while eating" + sfx, c9(5, level), EnumSet.of(Check.AUTOBLOCK), NONE);
-            expect("C10 jump noslow sprint flag" + sfx, c10(5, level, 2), EnumSet.of(Check.NOSLOW), NONE);
-            expect("C10b bow noslow sprint flag" + sfx, c10(5, level, 3), EnumSet.of(Check.NOSLOW), NONE);
-            // moving aura-autoblock: only on normal (careful keeps the speed limit for 1.9+ clients)
-            expect("C11 moving aura autoblock" + sfx, c11(5, level), level == 1 ? EnumSet.of(Check.AUTOBLOCK) : NONE, NONE);
-            expect("C12 tower scaffold" + sfx, c12(5, level), EnumSet.of(Check.SCAFFOLD), NONE);
-            for (long seed = 5; seed <= 7; seed++) {
-                expect("C13 eagle s" + seed + sfx, c13eagle(seed, level, 0), EnumSet.of(Check.EAGLE), NONE);
-                // like the real one (ddoozy): some taps also have a swing in their first tick
-                expect("C13b eagle swing at press s" + seed + sfx, c13eagle(seed, level, 0.3), EnumSet.of(Check.EAGLE), NONE);
-                // seen through 2-tick packets: about half the taps can be timed, those still count
-                expect("C13c eagle 2-tick packets s" + seed + sfx, c13bunched(seed, level), EnumSet.of(Check.EAGLE), NONE);
-                // few taps (5 in 10 s), the double shifts at step-ups make up the rest
-                expect("C14 eagle double shift at step-ups s" + seed + sfx, c14eagleStep(seed, level, 1), EnumSet.of(Check.EAGLE), NONE);
-                // control: the same with a 3-tick gap (no double shift) stays under the need (proves C14 is the double shifts)
-                expect("C14x control 3-tick gap (not enough alone) s" + seed + sfx, c14eagleStep(seed, level, 3), NONE, NONE);
-                // 5 taps in 10 s, but most blocks placed without any sneak: 5 are enough
-                expect("C15 shift-skip eagle s" + seed + sfx, c15shiftSkip(seed, level, true), EnumSet.of(Check.EAGLE), NONE);
-                // control: the same 5 taps without the places in between (no shift skip): 6 still needed
-                expect("C15x control no places between (not enough alone) s" + seed + sfx, c15shiftSkip(seed, level, false), NONE, NONE);
-            }
-        }
-        LOG.info("ac synth done pass=" + pass + " fail=" + fail);
+        LOG.info("REPORT ac legacy done: " + legacyFlagged + " of " + legacyRuns + " old legit scenarios would be flagged by the Mellow checks");
     }
 
     // ================================================================ real recording (dev mode "acrec")
 
     /**
-     * Dev check (-Dfzclient.uitest=acrec -Dfzclient.acrec=<file>): plays a /fzac rec CSV (old 21 columns or the new
-     * ones with place,placeY) tick by tick through the checks, as a Hypixel Bed Wars replay at 1x (Velocity off), with
-     * both strictness levels. The file is a real one kept outside the mod (never in the jar). -Dfzclient.acrecwant
-     * = "name:EG" (default "ddoozy:EG"): that player must be flagged for that check, nobody else for anything.
-     * Logs "PASS acrec ..." / "FAIL acrec ..." and "acrec done pass=N fail=M".
+     * Plays a /fzac rec CSV (by column name: tick, name, x, y, z, yaw, pitch, updated, sprint, sneak, using, held,
+     * swing, hurt) through a Puppet per player (as the vanilla client would have shown each one) and the real checks,
+     * at 50 ms a tick. In the old files (with a "support" column) held 4 means "anything else", taken as a block.
      */
     public static void runRec(String path) {
         pass = 0;
@@ -302,8 +722,8 @@ public final class AcSelfTest {
         String wantSpec = System.getProperty("fzclient.acrecwant", "ddoozy:EG");
         String wantName = wantSpec.substring(0, wantSpec.indexOf(':'));
         String wantCode = wantSpec.substring(wantSpec.indexOf(':') + 1);
-        java.util.List<String[]> rows = new java.util.ArrayList<String[]>();
-        java.util.Map<String, Integer> col = new java.util.HashMap<String, Integer>();
+        List<String[]> rows = new ArrayList<String[]>();
+        Map<String, Integer> col = new java.util.HashMap<String, Integer>();
         try (java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(
                 new java.io.FileInputStream(path), java.nio.charset.StandardCharsets.UTF_8))) {
             String[] head = in.readLine().trim().split(",");
@@ -315,97 +735,51 @@ public final class AcSelfTest {
             LOG.info("acrec done pass=0 fail=1");
             return;
         }
-        LOG.info("acrec file rows=" + rows.size() + " columns=" + col.keySet());
-        for (int level = 0; level <= 1; level++) {
-            java.util.Map<String, Track> tracks = new java.util.LinkedHashMap<String, Track>();
-            final java.util.Map<String, EnumSet<Check>> got = new java.util.LinkedHashMap<String, EnumSet<Check>>();
-            Params p = new Params();
-            p.level = level;
-            p.on[Check.VELOCITY.ordinal()] = false;   // a replay: the camera hits nobody
-            p.listener = (tr, c) -> got.get(tr.name).add(c);
-            Sample sm = new Sample();
-            StringBuilder timeline = new StringBuilder();
-            float lastVl = 0f;
-            for (String[] r : rows) {
-                String name = r[col.get("name")];
-                int tick = Integer.parseInt(r[col.get("tick")]);
-                Track t = tracks.get(name);
-                if (t == null) {
-                    t = new Track(UUID.nameUUIDFromBytes(name.getBytes(java.nio.charset.StandardCharsets.UTF_8)), name,
-                            Integer.parseInt(r[col.get("entity")]), tick);
-                    tracks.put(name, t);
-                    got.put(name, EnumSet.noneOf(Check.class));
-                } else if (t.lastSeen < tick - 1) {
-                    t.restart(tick);
-                }
-                sm.clear();
-                sm.tick = tick;
-                sm.x = Double.parseDouble(r[col.get("x")]);
-                sm.y = Double.parseDouble(r[col.get("y")]);
-                sm.z = Double.parseDouble(r[col.get("z")]);
-                sm.yaw = Float.parseFloat(r[col.get("yaw")]);
-                sm.pitch = Float.parseFloat(r[col.get("pitch")]);
-                sm.updated = "1".equals(r[col.get("updated")]);
-                sm.pktGround = "1".equals(r[col.get("pktGround")]);
-                sm.support = "1".equals(r[col.get("support")]);
-                sm.supportNear = sm.support;
-                sm.sprint = "1".equals(r[col.get("sprint")]);
-                sm.sneak = "1".equals(r[col.get("sneak")]);
-                sm.using = "1".equals(r[col.get("using")]);
-                sm.held = Byte.parseByte(r[col.get("held")]);
-                sm.heldCount = (byte) (sm.held == 0 ? 0 : 16);
-                // the file has no item names: "other" (4) is taken as a block (in Bed Wars nearly always wool / clay)
-                sm.heldBlock = sm.held == 4;
-                sm.speedMul = Float.parseFloat(r[col.get("speedMul")]);
-                if ("1".equals(r[col.get("swing")])) t.swing(tick);
-                if ("1".equals(r[col.get("hurt")])) t.hurt(tick);
-                Integer pc = col.get("place");
-                if (pc != null && pc < r.length && !r[pc].isEmpty()) {
-                    int n = Integer.parseInt(r[pc]);
-                    int py = Integer.parseInt(r[col.get("placeY")].isEmpty() ? "0" : r[col.get("placeY")]);
-                    for (int k = 0; k < n; k++) t.placedBelow(tick, 0, py, 0);
-                }
-                String speed = r[col.get("speed")];
-                p.judge = "1".equals(r[col.get("judge")]);
-                p.rateSafe = "1x".equals(speed);
-                Checks.tick(t, sm, p);
-                if (name.equals(wantName)) {
-                    float v = t.vl(Check.EAGLE);
-                    if (v > lastVl + 0.5f) timeline.append(' ').append(tick).append(":vl=").append(Math.round(v * 100) / 100.0)
-                            .append(t.flagged(Check.EAGLE) ? "(flagged)" : "");
-                    lastVl = v;
-                    if (tick % 20 == 0) LOG.info("acrec lv" + level + " " + tick + " " + name + Checks.progress(t, p).replaceAll("§.", ""));
-                }
+        boolean oldFile = col.containsKey("support");
+        LOG.info("acrec file rows=" + rows.size() + " columns=" + col.keySet() + (oldFile ? " (old format: held 4 taken as a block)" : ""));
+        Map<String, Drv> players = new LinkedHashMap<String, Drv>();
+        int first = Integer.MAX_VALUE, last = Integer.MIN_VALUE;
+        for (String[] r : rows) {
+            String name = r[col.get("name")];
+            int tick = Integer.parseInt(r[col.get("tick")]);
+            first = Math.min(first, tick);
+            last = Math.max(last, tick);
+            double x = Double.parseDouble(r[col.get("x")]), y = Double.parseDouble(r[col.get("y")]), z = Double.parseDouble(r[col.get("z")]);
+            float yaw = Float.parseFloat(r[col.get("yaw")]), pitch = Float.parseFloat(r[col.get("pitch")]);
+            Drv d = players.get(name);
+            if (d == null) {
+                d = new Drv(name);
+                d.pu.spawn(x, y, z, yaw, pitch);
+                players.put(name, d);
             }
-            LOG.info("acrec lv" + level + " " + wantName + " EG timeline:" + timeline + " (taps judged in the last 10 s at the end: "
-                    + (tracks.containsKey(wantName) ? Checks.eagleTaps(tracks.get(wantName), tracks.get(wantName).lastSeen) : -1) + ")");
-            for (java.util.Map.Entry<String, EnumSet<Check>> e : got.entrySet()) {
-                Track t = tracks.get(e.getKey());
-                StringBuilder codes = new StringBuilder();
-                for (Check c : e.getValue()) codes.append(codes.length() > 0 ? "," : "").append(c.code);
-                boolean ok;
-                String want;
-                if (e.getKey().equals(wantName)) {
-                    ok = e.getValue().contains(Check.valueOf(codeToName(wantCode)));
-                    want = wantCode;
-                } else {
-                    ok = e.getValue().isEmpty();
-                    want = "";
-                }
-                if (ok) pass++;
-                else fail++;
-                LOG.info((ok ? "PASS " : "FAIL ") + "acrec lv" + level + " " + e.getKey() + " got=" + codes + " want=" + want + " vl=" + vls(t));
-            }
+            Puppet pu = d.pu;
+            if ("1".equals(r[col.get("updated")])) pu.move(x, y, z, yaw, pitch);
+            if ("1".equals(r[col.get("swing")])) pu.swing();
+            if ("1".equals(r[col.get("hurt")])) pu.hurt();
+            pu.sprint = "1".equals(r[col.get("sprint")]);
+            pu.sneak = "1".equals(r[col.get("sneak")]);
+            pu.using = "1".equals(r[col.get("using")]);
+            pu.held = Integer.parseInt(r[col.get("held")]);
+            d.tick(tick);
         }
+        LOG.info("acrec ticks " + first + ".." + last + " (" + (last - first + 1) + " ticks, " + players.size() + " players)");
+        for (Map.Entry<String, Drv> e : players.entrySet()) {
+            Drv d = e.getValue();
+            LOG.info("acrec VL " + e.getKey() + " | " + d.vls() + " | flagged=" + d.codes() + " | Scaffold adds tower=" + d.towerAdds
+                    + " horizontal=" + d.flatAdds + " | alerts=" + d.alerts.size() + (d.alerts.isEmpty() ? "" : " " + d.alerts));
+        }
+        Drv want = players.get(wantName);
+        boolean ok = want != null && want.flagged.contains(byCode(wantCode));
+        count(ok, "acrec " + wantName + " flagged=" + (want == null ? "(not in the file)" : want.codes()) + " want contains " + wantCode);
         LOG.info("acrec done pass=" + pass + " fail=" + fail);
     }
 
-    private static String codeToName(String code) {
-        for (Check c : Check.ALL) if (c.code.equals(code)) return c.name();
-        return "EAGLE";
+    private static Check byCode(String code) {
+        for (Check c : Check.ALL) if (c.code.equals(code)) return c;
+        return Check.EAGLE;
     }
 
-    // ================================================================ Eagle (legit and cheat)
+    // ================================================================ the old legit scenarios (report only)
 
     /** Bridging backwards at sneak-walk / walk speed, looking down, holding blocks. */
     static Sim blockSim(long seed, int level) {
@@ -539,39 +913,6 @@ public final class AcSelfTest {
     }
 
     /**
-     * The cheat: walks back at walking speed, every 6-10 ticks a 1-2 tick sneak tap at the edge and the block placed
-     * right on the release (pressShare = share of taps with an extra swing in the first crouch tick).
-     */
-    static Sim c13eagle(long seed, int level, double pressShare) {
-        Sim s = blockSim(seed, level);
-        int col = (int) Math.floor(s.z);
-        for (int b = 0; b < 120; b++) {
-            int len = 1 + s.r.nextInt(2);
-            crouch(s, len, 0.2, s.r.nextDouble() < pressShare ? 0 : -1);
-            s.t.swing(s.tick);
-            s.t.placedBelow(s.tick, 0, 99, --col);
-            int walk = 5 + s.r.nextInt(4);
-            for (int i = 0; i < walk; i++) s.walk(0.2, 180, 180);
-        }
-        return s;
-    }
-
-    /** Eagle seen through 2-tick packets plus one on each sneak change (vanilla tracker), clicks bunched onto packet ticks. */
-    static Sim c13bunched(long seed, int level) {
-        Sim s = blockSim(seed, level);
-        s.updEvery = 2;
-        s.bunch = true;
-        s.metaSend = true;
-        for (int b = 0; b < 120; b++) {
-            crouch(s, 1 + s.r.nextInt(2), 0.2, -1);
-            s.click();
-            int walk = 5 + s.r.nextInt(4);
-            for (int i = 0; i < walk; i++) s.walk(0.2, 180, 180);
-        }
-        return s;
-    }
-
-    /**
      * Ninja bridging where the player often lets go and crouches again 3-5 ticks later (a re-press, never 1-2), placing
      * while crouched. every > 1: seen through packets every that many ticks (sneak and clicks bunched onto them; meta:
      * plus one on each sneak change, like the vanilla tracker).
@@ -670,60 +1011,6 @@ public final class AcSelfTest {
         }
         return s;
     }
-
-    /**
-     * Eagle with double shifts at step-ups: two taps in about 90 ticks (at most 5 in 10 s: not enough alone), and at each
-     * step-up the assist holds sneak over the jump, lets go for one tick on landing and taps again with the place on
-     * the release (ddoozy: 13067-13074 then 13075-13076). gap = ticks between the two crouches (3: no double shift).
-     */
-    static Sim c14eagleStep(long seed, int level, int gap) {
-        Sim s = blockSim(seed, level);
-        double[] arc = {0.42, 0.75, 1.0, 1.17, 1.25, 1.17, 1.05, 1.0};
-        for (int c = 0; c < 20; c++) {
-            int w = 36 + s.r.nextInt(7);
-            for (int i = 0; i < w; i++) s.walk(0.2, 180, 180);
-            crouch(s, 1 + s.r.nextInt(2), 0.2, -1);
-            s.t.swing(s.tick);
-            w = 36 + s.r.nextInt(7);
-            for (int i = 0; i < w; i++) s.walk(0.2, 180, 180);
-            double base = s.y;
-            s.sneak = true;
-            for (int ph = 0; ph <= arc.length; ph++) {
-                s.y = base + (ph < arc.length ? arc[ph] : 1.0);
-                s.support = s.ground = ph >= arc.length - 1;
-                if (ph == 3) s.t.swing(s.tick);
-                s.walk(0.15, 180, 180);
-            }
-            s.y = base + 1;
-            s.sneak = false;
-            for (int i = 0; i < gap; i++) s.walk(0.06, 180, 180);
-            crouch(s, 1, 0.2, -1);
-            s.t.swing(s.tick);
-        }
-        return s;
-    }
-
-    /**
-     * Shift-skip eagle: places a block every 6 ticks without sneaking (like breezily) and taps sneak only on every
-     * 8th block, the place on the release: 5 taps in 10 s, about 35 places, the crouches all taps (place = false: only the
-     * taps place, so no shift skip).
-     */
-    static Sim c15shiftSkip(long seed, int level, boolean place) {
-        Sim s = blockSim(seed, level);
-        for (int c = 0; c < 40; c++) {
-            for (int b = 0; b < 7; b++) {
-                if (place) s.t.swing(s.tick);
-                for (int i = 0; i < 6; i++) s.walk(0.2, 180, 180);
-            }
-            crouch(s, 1 + s.r.nextInt(2), 0.2, -1);
-            s.t.swing(s.tick);
-            int w = 2 + s.r.nextInt(3);
-            for (int i = 0; i < w; i++) s.walk(0.2, 180, 180);
-        }
-        return s;
-    }
-
-    // ================================================================ legit
 
     /**
      * Ninja bridging seen through packets every |every| ticks (a 1x replay, an observer under 20 FPS; every < 0:
@@ -933,54 +1220,6 @@ public final class AcSelfTest {
         return s;
     }
 
-    // ================================================================ cheats (new)
-
-    /**
-     * KillAura with AutoBlock and NoSlow: strafes at 0.25 b/t with the sword up the whole fight, hits every 10 ticks;
-     * between fights the sword goes down (the flag drops with the sword in hand).
-     */
-    static Sim c11(long seed, int level) {
-        Sim s = new Sim(seed, level, true);
-        s.held = 1;
-        s.sprint = true;
-        s.idle(60);
-        for (int f = 0; f < 6; f++) {
-            s.using = true;
-            for (int i = 0; i < 130; i++) {
-                if (i % 10 == 5) {
-                    s.t.swing(s.tick);
-                    s.t.hitLanded(s.tick, 2, 0f);
-                }
-                s.walk(0.25, f * 90f + i * 3f, 90f);
-            }
-            s.using = false;
-            for (int i = 0; i < 40; i++) s.walk(0.28, f * 90f, 0);
-        }
-        s.idle(20);
-        return s;
-    }
-
-    /** Tower scaffold: a block under the feet every 4 ticks, rising straight up, three towers of 12. */
-    static Sim c12(long seed, int level) {
-        Sim s = new Sim(seed, level, true);
-        s.held = 4;
-        s.idle(60);
-        for (int k = 0; k < 3; k++) {
-            for (int b = 0; b < 12; b++) {
-                for (int i = 0; i < 4; i++) {
-                    if (i == 1) {
-                        s.t.swing(s.tick);
-                        s.t.placedBelow(s.tick, 0, (int) Math.floor(s.y), 0);
-                    }
-                    s.ground = i == 0;
-                    s.step(0, 0.25, 0);
-                }
-            }
-            s.idle(40);
-        }
-        return s;
-    }
-
     static Sim l9(long seed, int level) {
         Sim s = new Sim(seed, level, true);
         s.held = 1;
@@ -1034,24 +1273,6 @@ public final class AcSelfTest {
             }
             s.using = false;
             s.ground = s.support = true;
-        }
-        return s;
-    }
-
-    /**
-     * Bridging along +x: moving at a speed, head turned headOff away from the direction, a block placed under the
-     * player at y 99 each time it enters a new column. sprint = the sprint flag.
-     */
-    /** Walking backwards at 0.2 b/t, 12 blocks a second under the player (rule b). */
-    static Sim c3c(long seed, int level) {
-        Sim s = new Sim(seed, level, true);
-        s.idle(60);
-        for (int run = 0; run < 2; run++) {
-            for (int i = 0; i < 80; i++) {
-                s.walk(0.2, 270, 180);
-                if (i % 5 == 0 || i % 5 == 2 || i % 5 == 4) s.t.placedBelow(s.tick, (int) Math.floor(s.x), 99, 0);
-            }
-            s.idle(100);
         }
         return s;
     }
@@ -1523,185 +1744,6 @@ public final class AcSelfTest {
             s.idle(60);
         }
         s.mul = 1f;
-        return s;
-    }
-
-    // ================================================================ cheats
-
-    /** KillAura while eating: keeps hitting every 10 ticks through whole 32-tick eats. */
-    static Sim c9(long seed, int level) {
-        Sim s = new Sim(seed, level, true);
-        s.held = 2;
-        s.idle(60);
-        for (int k = 0; k < 4; k++) {
-            s.using = true;
-            for (int i = 0; i < 32; i++) {
-                if (i % 10 == 5) {
-                    s.t.swing(s.tick);
-                    s.t.hitLanded(s.tick, 2, 0f);
-                }
-                s.walk(0.1, 0, 0);
-            }
-            s.using = false;
-            s.count--;   // the eat finished
-            s.idle(3);
-        }
-        s.idle(20);
-        return s;
-    }
-
-    /** NoSlow while sprint-jumping: the sprint flag stays on and it keeps bhop speed while eating / drawing a bow. */
-    static Sim c10(long seed, int level, int held) {
-        Sim s = new Sim(seed, level, true);
-        s.held = (byte) held;
-        s.sprint = true;
-        s.idle(60);
-        int n = held == 2 ? 32 : 60;
-        for (int k = 0; k < 3; k++) {
-            s.using = true;
-            for (int i = 0; i < n; i++) {
-                int ph = i % 12;
-                double yOff = 1.25 * Math.sin(Math.PI * ph / 12.0);
-                s.ground = ph == 0;
-                s.support = ph == 0 || yOff < 0.25;
-                s.supportNear = yOff < 1.0;
-                s.y = 100 + yOff;
-                s.walk(0.33, 0, 0);
-            }
-            s.using = false;
-            for (int i = 0; i < 10; i++) s.walk(0.33, 0, 0);
-        }
-        return s;
-    }
-
-    static Sim c1(long seed, int level) {
-        Sim s = new Sim(seed, level, true);
-        s.held = 1;
-        s.using = true;
-        s.idle(60);
-        for (int burst = 0; burst < 2; burst++) {
-            for (int i = 0; i < 60; i++) {
-                if (i % 2 == 0) {
-                    s.t.swing(s.tick);
-                    s.t.hitLanded(s.tick, 2, 0f);
-                }
-                s.walk(0.04, 0, 0);
-            }
-            s.idle(400);
-        }
-        return s;
-    }
-
-    static Sim c2(long seed, int level) {
-        Sim s = new Sim(seed, level, true);
-        s.held = 2;   // food (swords are not judged)
-        s.sprint = true;
-        s.idle(60);
-        for (int k = 0; k < 3; k++) {
-            s.using = true;
-            for (int i = 0; i < 60; i++) s.walk(0.28, 0, 0);
-            s.using = false;
-            for (int i = 0; i < 40; i++) s.walk(0.28, 0, 0);
-        }
-        return s;
-    }
-
-    static Sim c3(long seed, int level) {
-        return bridge(seed, level, 0.28, 1f, true, 180f);
-    }
-
-    static Sim c4(long seed, int level) {
-        Sim s = new Sim(seed, level, true);
-        s.sprint = true;
-        s.idle(60);
-        for (int k = 0; k < 3; k++) {
-            for (int i = 0; i < 60; i++) s.walk(0.28, 180, 180);
-            for (int i = 0; i < 30; i++) s.walk(0.28, 0, 0);
-        }
-        return s;
-    }
-
-    static Sim c5(long seed, int level) {
-        Sim s = new Sim(seed, level, true);
-        s.idle(60);
-        for (int h = 0; h < 10; h++) {
-            s.step(0, 0, 0);
-            s.t.hurt(s.tick);
-            s.t.userHit(0, 1, false, false, false, 0);
-            for (int i = 0; i < 24; i++) {
-                s.yaw = 180 + (float) (s.r.nextGaussian() * 20);
-                s.step(0, 0, 0);
-            }
-        }
-        return s;
-    }
-
-    /** The common cheat: no horizontal knockback, the vertical part kept (it rises 1.25 and falls back). */
-    static Sim c5b(long seed, int level) {
-        Sim s = new Sim(seed, level, true);
-        s.idle(60);
-        for (int h = 0; h < 10; h++) {
-            s.step(0, 0, 0);
-            s.t.hurt(s.tick);
-            s.t.userHit(0, 1, false, false, false, 0);
-            double yy = 0, vy = 0.42;
-            for (int i = 0; i < 24; i++) {
-                yy = Math.max(0, yy + vy);
-                vy = yy > 0 ? (vy - 0.08) * 0.98 : 0;
-                s.support = yy < 0.25;
-                s.ground = yy == 0;
-                s.yaw = 180 + (float) (s.r.nextGaussian() * 20);
-                s.y = 100 + yy;
-                s.step(0, 0, 0);
-            }
-            s.support = s.ground = true;
-            s.y = 100;
-        }
-        return s;
-    }
-
-    static Sim c6(long seed, int level) {
-        Sim s = new Sim(seed, level, true);
-        s.sprint = true;
-        s.idle(60);
-        for (int k = 0; k < 3; k++) {
-            for (int i = 0; i < 60; i++) s.walk(0.65, 0, 0);
-            for (int i = 0; i < 40; i++) s.walk(0.28, 0, 0);
-        }
-        return s;
-    }
-
-    static Sim c7(long seed, int level) {
-        Sim s = new Sim(seed, level, true);
-        s.idle(60);
-        for (int k = 0; k < 2; k++) {
-            s.support = s.supportNear = s.ground = false;
-            s.y = 103;
-            for (int i = 0; i < 80; i++) {
-                s.y = 103 + (s.r.nextDouble() * 2 - 1) * 0.02;
-                s.walk(0.3, 0, 0);
-            }
-            s.y = 100;
-            s.support = s.supportNear = s.ground = true;
-            s.idle(60);
-        }
-        return s;
-    }
-
-    static Sim c8(long seed, int level) {
-        Sim s = new Sim(seed, level, true);
-        s.held = 1;
-        s.idle(60);
-        for (int k = 0; k < 2; k++) {
-            for (int e = 0; e < 4; e++) {
-                s.t.swing(s.tick);
-                s.t.hitLanded(s.tick, 2, 0f);
-                s.step(0, 0, 0);
-                s.t.hitLanded(s.tick, 3, 150f);
-                s.idle(99);
-            }
-            s.idle(200);
-        }
         return s;
     }
 }

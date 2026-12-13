@@ -20,8 +20,8 @@ import java.util.Locale;
 
 /**
  * Is this world a Hypixel replay (watching a recorded game), and at what speed is it playing? Worked out once a
- * second from several signals; when they are not clear it says "no" (the detector then runs as in a live game,
- * where the replayed players, server NPCs, are never watched).
+ * second from several signals; when they are not clear it says "no". Like Mellow, the checks run on the replayed
+ * players either way: this only labels the alerts, keys the replayed players by name and fills /fzac debug and /fzac replay.
  *
  * Signals: the server's location says REPLAY (Hypixel Mod API / locraw gametype), the sidebar title says REPLAY or
  * ATLAS, the chat said "Attempting to load replay..." just before this world, the replay's hotbar items (pause,
@@ -30,7 +30,7 @@ import java.util.Locale;
  * Playback speed: a replay starts at 1x. A click on a speed item makes it unknown (the server may skip a click), until
  * an item name / the action bar shows the speed, or the world clock (once seen to follow the playback) runs at 1x
  * again. The pause item pauses and the 10s items seek. When the world clock runs clearly faster or slower than real
- * time, or stops after running, the speed counts as not 1x / paused too. Only at a known 1x does every check run.
+ * time, or stops after running, the speed counts as not 1x / paused too.
  */
 public final class ReplayState {
     private ReplayState() {}
@@ -127,7 +127,7 @@ public final class ReplayState {
         textIdx = -1;
     }
 
-    /** Every check runs (except Velocity): known 1x, not paused, and the world clock does not say otherwise. */
+    /** Playing at a known 1x, not paused, and the world clock does not say otherwise (the checks run at any speed; shown in /fzac debug and the alerts). */
     static boolean normalSpeed() {
         if (devForce) return speedKnown && speedIdx == 2 && !paused;
         return speedKnown && speedIdx == 2 && !paused && !clockNot1 && !clockPaused;
@@ -275,8 +275,8 @@ public final class ReplayState {
         lastUseTick = AntiCheat.tick;
         if (speed) {
             // counted for the display only: the server may skip a fast second click, so after a speed change the
-            // speed counts as unknown until the item text or the world clock shows it again (a wrong "1x" would let
-            // the speed checks judge a faster replay)
+            // speed counts as unknown until the item text or the world clock shows it again (a wrong "1x" would be
+            // shown in /fzac debug and the alerts)
             if (n.contains("INCREASE") || n.contains("FASTER") || n.contains("+")) speedIdx = Math.min(4, speedIdx + 1);
             else if (n.contains("DECREASE") || n.contains("SLOWER") || n.contains("-")) speedIdx = Math.max(0, speedIdx - 1);
             speedKnown = false;
@@ -355,7 +355,7 @@ public final class ReplayState {
         if (isPaused()) sb.append(' ').append(dev.fzkc.fzhud.util.Lang.t("一時停止中"));
         if (clockRate > 0) sb.append(" §8(clock ").append(Math.round(clockRate * 100) / 100.0).append("x)");
         if (!normalSpeed()) {
-            sb.append(" §e").append(dev.fzkc.fzhud.util.Lang.t("速度が1倍でないので一部の判定だけ"));
+            sb.append(" §e").append(dev.fzkc.fzhud.util.Lang.t("速度が1倍でないので VL の増え方が試合中と違う"));
             if (!speedKnown) sb.append(" §8(").append(dev.fzkc.fzhud.util.Lang.t("速度を変えたら1倍かわからない・リプレイを開き直すと1倍から")).append(')');
         }
         return sb.toString();

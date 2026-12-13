@@ -127,7 +127,6 @@ public final class BedwarsTeam {
     @SubscribeEvent
     public void onTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
-        TeamColorBadge.sync();
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.theWorld != world) {
             world = mc.theWorld;

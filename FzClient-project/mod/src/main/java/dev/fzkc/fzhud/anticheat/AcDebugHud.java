@@ -12,7 +12,7 @@ import java.util.List;
 public final class AcDebugHud extends HudElement {
     public static AcDebugHud instance;
 
-    private static final String[] PREVIEW = {"§bチート検知 §7: §a動作中", "§7見ている人: 7", "§fSteve §3EG 1.0/2 §7eg 6/6"};
+    private static final String[] PREVIEW = {"§bチート検知 §7: §a動作中", "§7見ている人: 7", "§fSteve §3Eagle 12.4/10"};
     private float lastW = 120f, lastH = 34f;
 
     public AcDebugHud(float defX, float defY) {

@@ -204,18 +204,18 @@ public class DevTest {
      * there is no team (Blue), English (Green), and giving up after 10 s. Pictures: screenshots/bwteam_*.png.
      */
     private void bwTeam(Minecraft mc, int w) {
-        dev.fzkc.fzhud.hud.HudElement badge = hud("teamcolor");
+        dev.fzkc.fzhud.hud.HudElement badge = hud("bwteam");
         if (w == 30) {
             saveHud();
             badge.resetPosition();   // an earlier run may have saved another place
             teamChatBefore = Modules.chat.enabled;
             teamTitleBefore = Modules.bwTeamTitle.value;
-            teamBadgeBefore = Modules.bwTeamBadge.value;
+            teamBadgeBefore = badge.enabled;
             langBefore = Modules.langChoice.index;
             Modules.langChoice.index = 0;
             Modules.chat.enabled = true;
             Modules.bwTeamTitle.value = true;
-            Modules.bwTeamBadge.value = false;
+            badge.enabled = false;
             dev.fzkc.fzhud.feature.BedwarsTeam.devOn = true;
             dev.fzkc.fzhud.stats.TagAlert.devPhase(0);   // the waiting lobby
             mc.thePlayer.rotationPitch = -10;
@@ -244,10 +244,10 @@ public class DevTest {
         if (w == 140) serverChat(mc, "§f§l    Protect your bed and destroy the enemy beds.");   // once per game
         if (w == 200) {
             LOG.info("bwteam second start line titles=" + dev.fzkc.fzhud.feature.BedwarsTeam.devTitles + " (want 1)");
-            Modules.bwTeamBadge.value = true;
+            badge.enabled = true;
         }
         if (w == 230) {
-            LOG.info("bwteam badge setting on: hud enabled=" + badge.enabled + " active=" + badge.active() + " (want true true)");
+            LOG.info("bwteam badge hud on: hud enabled=" + badge.enabled + " active=" + badge.active() + " (want true true)");
             shot(mc, "bwteam_badge");
             // a new game with no team: the sidebar's YOU line (Blue)
             myTeam(mc, null, null);
@@ -262,8 +262,8 @@ public class DevTest {
             badge.enabled = false;
         }
         if (w == 275) {
-            LOG.info("bwteam hud off: setting=" + Modules.bwTeamBadge.value + " (want false)");
-            Modules.bwTeamBadge.value = true;
+            LOG.info("bwteam hud off: active-drawn=" + (badge.enabled && badge.active()) + " (want false)");
+            badge.enabled = true;
             Modules.langChoice.index = 1;
             myTeam(mc, "fzgreen", "§aG ");
             dev.fzkc.fzhud.feature.BedwarsTeam.devNewGame();
@@ -293,7 +293,7 @@ public class DevTest {
             restoreHud();
             Modules.chat.enabled = teamChatBefore;
             Modules.bwTeamTitle.value = teamTitleBefore;
-            Modules.bwTeamBadge.value = teamBadgeBefore;
+            badge.enabled = teamBadgeBefore;
             restoreLang();
             LOG.info("bwteam done");
             mc.shutdown();

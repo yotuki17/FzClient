@@ -51,7 +51,7 @@ public abstract class MixinNetHandlerPlayClient {
         ci.cancel();
     }
 
-    // ---- Overlay cheat detection (anticheat/AntiCheat): only records what is seen, never changes or cancels
+    // ---- Overlay cheat detection (anticheat/AntiCheat): only notes what is seen for /fzac rec, never changes or cancels
     // anything. Each handler runs twice (network thread, then main thread): AntiCheat only acts on the main thread.
 
     @Inject(require = 0, method = "handleEntityMovement", at = @At("HEAD"))
@@ -74,37 +74,9 @@ public abstract class MixinNetHandlerPlayClient {
         if (dev.fzkc.fzhud.anticheat.AntiCheat.ACTIVE) dev.fzkc.fzhud.anticheat.AntiCheat.onStatus(packet);
     }
 
-    @Inject(require = 0, method = "handleEntityMetadata", at = @At("HEAD"))
-    private void fzhud$acMetadata(net.minecraft.network.play.server.S1CPacketEntityMetadata packet, CallbackInfo ci) {
-        if (dev.fzkc.fzhud.anticheat.AntiCheat.ACTIVE) dev.fzkc.fzhud.anticheat.AntiCheat.onMetadata(packet);
-    }
-
-    @Inject(require = 0, method = "handleEntityVelocity", at = @At("HEAD"))
-    private void fzhud$acVelocity(net.minecraft.network.play.server.S12PacketEntityVelocity packet, CallbackInfo ci) {
-        if (dev.fzkc.fzhud.anticheat.AntiCheat.ACTIVE) dev.fzkc.fzhud.anticheat.AntiCheat.onVelocity(packet);
-    }
-
-    @Inject(require = 0, method = "handleExplosion", at = @At("HEAD"))
-    private void fzhud$acExplosion(net.minecraft.network.play.server.S27PacketExplosion packet, CallbackInfo ci) {
-        if (dev.fzkc.fzhud.anticheat.AntiCheat.ACTIVE) dev.fzkc.fzhud.anticheat.AntiCheat.onExplosion(packet);
-    }
-
     /** The world clock: in a Hypixel replay it tells whether playback is paused, jumped or runs at another speed. */
     @Inject(require = 0, method = "handleTimeUpdate", at = @At("HEAD"))
     private void fzhud$acTime(net.minecraft.network.play.server.S03PacketTimeUpdate packet, CallbackInfo ci) {
         dev.fzkc.fzhud.anticheat.AntiCheat.onTime(packet.getTotalWorldTime());
-    }
-
-    @Inject(require = 0, method = "handleBlockChange", at = @At("HEAD"))
-    private void fzhud$acBlock(net.minecraft.network.play.server.S23PacketBlockChange packet, CallbackInfo ci) {
-        if (dev.fzkc.fzhud.anticheat.AntiCheat.ACTIVE) dev.fzkc.fzhud.anticheat.AntiCheat.onBlock(packet.getBlockPosition(), packet.getBlockState());
-    }
-
-    @Inject(require = 0, method = "handleMultiBlockChange", at = @At("HEAD"))
-    private void fzhud$acMultiBlock(net.minecraft.network.play.server.S22PacketMultiBlockChange packet, CallbackInfo ci) {
-        if (!dev.fzkc.fzhud.anticheat.AntiCheat.ACTIVE || !net.minecraft.client.Minecraft.getMinecraft().isCallingFromMinecraftThread()) return;
-        for (net.minecraft.network.play.server.S22PacketMultiBlockChange.BlockUpdateData d : packet.getChangedBlocks()) {
-            dev.fzkc.fzhud.anticheat.AntiCheat.onBlock(d.getPos(), d.getBlockState());
-        }
     }
 }

@@ -1469,75 +1469,37 @@ VC: マイク オフ	VC: microphone off
 雨雲	Rain Cloud
 煙	Smoke
 チート検知	Cheat detection
-チート検知 (ほかの人の動きを見て怪しい人を探す・試合中だけ)	Cheat detection (watches other players' movement; in games only)
 チート検知を使う	Use cheat detection
-判定の厳しさ	Strictness
-慎重（誤検知が少ない）	Careful (fewer false flags)
-普通	Normal
 調べるチート	Checks
 AutoBlock [AB] (ガードしたまま攻撃)	AutoBlock [AB] (attacking while blocking)
-NoSlow [NS] (食事中・弓を引きながら速く歩く)	NoSlow [NS] (moving fast while eating or drawing a bow)
-Scaffold [SC] (足元にありえない速さでブロックを置く)	Scaffold [SC] (placing blocks underfoot impossibly fast)
-Eagle [EG] (一瞬しゃがんで立った瞬間にブロックを置くのを繰り返す)	Eagle [EG] (tapping sneak for an instant and placing the block right as they stand up, again and again)
-Omni Sprint [OS] (後ろ向きにダッシュ)	Omni Sprint [OS] (sprinting backwards)
-Velocity [VL] (自分が殴ってもノックバックしない)	Velocity [VL] (no knockback when you hit them)
-Speed [SP] (ありえない速さで移動)	Speed [SP] (moving impossibly fast)
-Fly [FL] (足場なしで浮いている)	Fly [FL] (floating with nothing below)
-KillAura [KA] 実験的 (別方向の2人を同時に殴る)	KillAura [KA] experimental (hitting two players in different directions at once)
+チート検知 (Mellow と同じ判定でほかの人の動きを見る・Hypixel のどこでも)	Cheat detection (watches other players with the same checks as Mellow; anywhere on Hypixel)
+NoSlow [NS] (剣でガード・食事・弓を引きながらダッシュ)	NoSlow [NS] (sprinting while blocking with a sword, eating or drawing a bow)
+Eagle [EG] (一瞬しゃがんで立った瞬間にブロックを置く)	Eagle [EG] (tapping sneak for an instant and placing the block right as they stand up)
+Scaffold [SC] (下を見て後ろ向きに速く進みながらブロックを置く)	Scaffold [SC] (placing blocks while moving fast backwards, looking down)
+VL のしきい値 (ここまで上がったら怪しいと判定)	VL threshold (flagged when a violation level reaches this)
+同じ人・同じチートをもう一度知らせるまでの秒数	Seconds before the same player and cheat is announced again
+{0} が {1} の疑い (VL {2})	{0} may be using {1} (VL {2})
 タブにチートのタグを表示	Show cheat tags in the tab list
 ネームタグの上にマークを表示	Show a mark above the nametag
 チャットで知らせる (/wdr を入れるボタン付き・送信はしない)	Tell me in chat (with a button that types /wdr, never sends it)
 知らせる時に音を鳴らす	Play a sound with the chat alert
 ワールドが変わってもタグを残す (ゲームを閉じるまで)	Keep tags after the world changes (until the game closes)
-オートブロック	AutoBlock
-ノースロー	NoSlow
-スキャフォールド	Scaffold
-自動しゃがみ (Eagle)	Eagle (auto sneak)
-全方向ダッシュ	Omni Sprint
-ノックバック無効	Velocity
-スピード	Speed
-フライ	Fly
-キルオーラ	KillAura
-{0} が {1} の疑い	{0} may be using {1}
 クリックで /wdr を入力 (送信はしません)	Click to type /wdr (it is not sent)
 /fzac で一覧	/fzac lists everyone flagged
-ガードしたまま{0}回中{1}回攻撃	{1} of {0} hits while blocking
-食事中に {0} ブロック/秒で移動	moving at {0} blocks/s while eating
-弓を引きながら {0} ブロック/秒で移動	moving at {0} blocks/s while drawing a bow
-足元に{0}個置きながら {1} ブロック/秒で移動	{0} blocks placed underfoot while moving {1} blocks/s
-足元に毎秒{0}個設置	placing {0} blocks/s underfoot
-後ろ向きにダッシュしながら足元に設置	placing blocks underfoot while sprinting backwards
-しゃがみ{0}回中{1}回が一瞬だけで、立った瞬間にブロックを設置	{1} of {0} crouches were 1-2 tick taps with the block placed right as they stood up
-後ろ向きにダッシュ	sprinting backwards
-{0}回殴って{1}回ノックバックなし	no knockback on {1} of {0} hits
-{0} ブロック/秒で移動	moving at {0} blocks/s
-足場なしで {0} 秒浮いている	floating {0}s with nothing below
-別方向の2人を同時に攻撃	hit two players in different directions at once
 怪しいプレイヤーはまだいません	No suspicious players yet
 チート検知で見つけたプレイヤー	Players flagged by cheat detection
 チート検知で見つけた人と理由を出す	Lists the players flagged by cheat detection and why
-チート検知 (ほかの人の動きを見て怪しい人を探す・試合中とリプレイ)	Cheat detection (watches other players' movement; in games and replays)
-AutoBlock [AB] (ガード中・食事中に攻撃)	AutoBlock [AB] (attacking while blocking or eating)
-食事中に{0}回攻撃	{0} hits while eating
-ダッシュのまま食事中に {0} ブロック/秒で移動	moving at {0} blocks/s while eating, still sprinting
-ダッシュのまま弓を引きながら {0} ブロック/秒で移動	moving at {0} blocks/s while drawing a bow, still sprinting
 リプレイ	Replay
 速度	speed
 一時停止中	paused
-速度が1倍でないので一部の判定だけ	not at 1x speed: only some checks
+速度が1倍でないので VL の増え方が試合中と違う	not at 1x speed: the levels grow differently than in a live game
 設定でオフ	off in settings
 ワールドにいない	not in a world
 Hypixel ではない	not on Hypixel
-ロビー (または場所を確認中)	lobby (or location not known yet)
-PvP のゲームではない	not a PvP game
-能力のあるモード (一部の判定だけ)	mode with abilities (only some checks)
-リプレイ (ゲームが不明か能力のあるモード・一部の判定だけ)	replay (game unknown or a mode with abilities: only some checks)
-PvP のゲーム	PvP game
 テスト	test
 動作中	running
 停止中	stopped
 見ている人: {0}	watching: {0}
-判定を一時停止中 (ラグ・準備中)	judging paused (lag / warming up)
 記録を止めました: {0}	Recording stopped: {0}
 10分たったので	After 10 minutes:
 ワールドが変わったので	The world changed:
@@ -1555,8 +1517,6 @@ PvP のゲーム	PvP game
 [debug|rec [名前]|replay|help]	[debug|rec [name]|replay|help]
 チート検知で見つけた人と理由を出す・debug で状態を画面に出す・rec で記録	Lists the players flagged by cheat detection and why; debug shows the status, rec records
 /fzac rec [名前]	/fzac rec [name]
-{0}段のタワーを毎秒{1}個で積んだ	built a {0}-block tower at {1} blocks/s
-しゃがみ{0}回中{1}回が一瞬だけで、立った瞬間にブロックを設置・すぐしゃがみ直し{2}回	{1} of {0} crouches were 1-2 tick taps with the block placed right as they stood up; re-crouched instantly {2} times
 速度を変えたら1倍かわからない・リプレイを開き直すと1倍から	after a speed change it is not known to be 1x; reopening the replay starts at 1x
 {0} の統計を更新中…	Refreshing {0}'s stats…
 更新中…	Refreshing…
@@ -1564,8 +1524,7 @@ PvP のゲーム	PvP game
 更新失敗	refresh failed
 自分のチームの色	Your team color
 試合が始まったら自分のチームの色を画面の真ん中に出す	When the game starts, show your team color in the middle of the screen
-ずっと画面のすみに小さく出す	Keep a small badge in the corner during the game
-Bed Wars：自分のチームの色を試合中ずっと小さく出す	Bed Wars: your team color as a small badge for the whole game
+Bed Wars：自分のチームの色を試合中ずっと出す	Bed Wars: your team color for the whole game
 /fzac debug の表示 (チート検知が動いているか・判定の進み具合)	/fzac debug panel (whether cheat detection runs and how far the checks are)
 あなたは	You are on the
 赤チーム	Red team
