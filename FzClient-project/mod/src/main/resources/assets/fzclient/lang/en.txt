@@ -178,6 +178,7 @@ FzClient 日本語入力	FzClient Japanese input
 DeepLのAPIキーが設定されていません	No DeepL API key set
 APIキーが正しくありません (	Invalid API key (
 DeepLの今月の上限に達しました	DeepL monthly limit reached
+DeepLが使えないのでGoogleで翻訳します: 	DeepL is not working, translating with Google: 
 翻訳の回数が多すぎます。少し待ってください	Too many translations, please wait a moment
 古いメッセージなので翻訳できません	That message is too old to translate
 /tr [en|ja|ko|zh|...] メッセージ	/tr [en|ja|ko|zh|...] message
@@ -1512,3 +1513,7 @@ KillAura [KA] 実験的 (別方向の2人を同時に殴る)	KillAura [KA] exper
 怪しいプレイヤーはまだいません	No suspicious players yet
 チート検知で見つけたプレイヤー	Players flagged by cheat detection
 チート検知で見つけた人と理由を出す	Lists the players flagged by cheat detection and why
+{0} の統計を更新中…	Refreshing {0}'s stats…
+更新中…	Refreshing…
+更新できませんでした。前のデータです	Couldn't refresh, showing older data
+更新失敗	refresh failed

@@ -79,6 +79,7 @@ public class DevTest {
         if ("itempos".equals(MODE)) itemPos(mc, w);
         else if ("namehider".equals(MODE)) nameHider(mc, w);
         else if ("pv".equals(MODE)) pv(mc, w);
+        else if ("pvfresh".equals(MODE)) pvFresh(mc, w);
         else if ("denick".equals(MODE)) denick(w);
         else if ("denickshare".equals(MODE)) denickShare(w);
         else if ("settings".equals(MODE)) settings(mc, w);
@@ -92,6 +93,7 @@ public class DevTest {
         else if ("xbutton".equals(MODE)) xbutton(mc, w);
         else if ("ime".equals(MODE)) ime(mc, w);
         else if ("romaji".equals(MODE)) romaji(mc, w);
+        else if ("romajiin".equals(MODE)) romajiIn(mc, w);
         else if ("chunks".equals(MODE)) ChunkBench.tick(mc, w);
         else if ("vc".equals(MODE)) vc(mc, w);
         else if ("badge".equals(MODE)) badge(mc, w);
@@ -389,6 +391,96 @@ public class DevTest {
     /** Fzkc's real UUID (looked up at the start), so the made-up numbers come with the real skin. */
     private volatile java.util.UUID pvId;
 
+    private int pvFreshMode;
+    private long pvFreshAt;
+    private int pvLoads;
+
+    /**
+     * /pv fetches the player again every time: chat mode (fresh, reused within a few seconds, offline = the older copy
+     * with a note), then the window (older copy with "更新中…", the new one, offline = the note).
+     */
+    private void pvFresh(Minecraft mc, int w) {
+        net.minecraftforge.client.ClientCommandHandler cmd = net.minecraftforge.client.ClientCommandHandler.instance;
+        if (w == 20) {
+            pvFreshMode = Modules.statsPvMode.index;
+            Modules.statsPvMode.index = 1;
+            new Thread(() -> pvId = dev.fzkc.fzhud.stats.StatsCommand.lookup("Technoblade"), "FzClient-DevTest-Lookup").start();
+        }
+        if (w == 60) cmd.executeCommand(mc.thePlayer, "/pv Technoblade");
+        if (w == 200) {
+            dev.fzkc.fzhud.stats.PlayerData d = pvId == null ? null : dev.fzkc.fzhud.stats.StatsApi.peek(pvId);
+            check("first /pv fetched (" + (d == null ? "none" : d.source) + ")", d != null && System.currentTimeMillis() - d.fetchedAt < 15_000L);
+            pvFreshAt = d == null ? 0 : d.fetchedAt;
+            cmd.executeCommand(mc.thePlayer, "/pv Technoblade");
+        }
+        if (w == 260) {
+            dev.fzkc.fzhud.stats.PlayerData d = pvId == null ? null : dev.fzkc.fzhud.stats.StatsApi.peek(pvId);
+            check("second /pv within 30 s reused the copy", d != null && d.fetchedAt == pvFreshAt);
+        }
+        if (w == 300 && pvId != null) {
+            // two /pv at once: one request, both answered
+            dev.fzkc.fzhud.stats.StatsApi.devForget(pvId);
+            pvLoads = dev.fzkc.fzhud.stats.StatsApi.devPvLoads.get();
+            cmd.executeCommand(mc.thePlayer, "/pv Technoblade");
+            cmd.executeCommand(mc.thePlayer, "/pv Technoblade");
+        }
+        if (w == 420) {
+            dev.fzkc.fzhud.stats.PlayerData d = pvId == null ? null : dev.fzkc.fzhud.stats.StatsApi.peek(pvId);
+            int n = dev.fzkc.fzhud.stats.StatsApi.devPvLoads.get() - pvLoads;
+            check("two /pv at once sent one request (" + n + ")", n == 1 && d != null && d.fetchedAt > pvFreshAt);
+            if (d != null) pvFreshAt = d.fetchedAt;
+        }
+        if (w == 500) {
+            if (pvId != null) dev.fzkc.fzhud.stats.StatsApi.devForget(pvId);
+            dev.fzkc.fzhud.stats.StatsApi.devOffline = true;
+            cmd.executeCommand(mc.thePlayer, "/pv Technoblade");
+        }
+        if (w == 580) {
+            dev.fzkc.fzhud.stats.PlayerData d = pvId == null ? null : dev.fzkc.fzhud.stats.StatsApi.peek(pvId);
+            check("offline /pv kept the cached copy", d != null && d.fetchedAt == pvFreshAt);
+            dev.fzkc.fzhud.stats.StatsApi.devOffline = false;
+            // right after a failure: the older copy again, no new request
+            pvLoads = dev.fzkc.fzhud.stats.StatsApi.devPvLoads.get();
+            cmd.executeCommand(mc.thePlayer, "/pv Technoblade");
+        }
+        if (w == 600) {
+            check("/pv right after a failure sent no request",
+                    dev.fzkc.fzhud.stats.StatsApi.devPvLoads.get() == pvLoads);
+            logChat(mc, "pvfresh chat");
+        }
+        if (w == 610) shot(mc, "pvfresh_chat");
+        if (w == 620) {
+            if (pvId != null) dev.fzkc.fzhud.stats.StatsApi.devForget(pvId);
+            Modules.statsPvMode.index = 0;
+            cmd.executeCommand(mc.thePlayer, "/pv Technoblade");   // the window opens on the next tick
+        }
+        if (w == 623) shot(mc, "pvfresh_refreshing");
+        if (w == 720) {
+            shot(mc, "pvfresh_done");
+            dev.fzkc.fzhud.stats.PlayerData d = pvId == null ? null : dev.fzkc.fzhud.stats.StatsApi.peek(pvId);
+            check("window /pv fetched again (" + (d == null ? "none" : d.source) + ")", d != null && d.fetchedAt > pvFreshAt);
+            mc.displayGuiScreen(null);
+        }
+        if (w == 900) {
+            if (pvId != null) dev.fzkc.fzhud.stats.StatsApi.devForget(pvId);
+            dev.fzkc.fzhud.stats.StatsApi.devOffline = true;
+            cmd.executeCommand(mc.thePlayer, "/pv Technoblade");
+        }
+        if (w == 960) {
+            shot(mc, "pvfresh_failed");
+            check("offline window shows the cached copy", mc.currentScreen instanceof dev.fzkc.fzhud.gui.StatsScreen
+                    && ((dev.fzkc.fzhud.gui.StatsScreen) mc.currentScreen).devData() != null);
+        }
+        if (w == 980) {
+            dev.fzkc.fzhud.stats.StatsApi.devOffline = false;
+            mc.displayGuiScreen(null);
+            Modules.statsPvMode.index = pvFreshMode;
+            dev.fzkc.fzhud.Config.save();
+            LOG.info("pvfresh done");
+            mc.shutdown();
+        }
+    }
+
     /**
      * The /pv window: loading, every game and mode with made-up numbers, the mode list, the three looks, the smallest
      * and biggest menu size, Japanese; then the real numbers (fetched while the made-up ones were shown) and a name
@@ -399,7 +491,7 @@ public class DevTest {
             pvStyle = Modules.uiStyle.index;
             pvSize = Modules.uiSize.value;
             pvLang = Modules.langChoice.index;
-            new Thread(() -> pvId = dev.fzkc.fzhud.stats.StatsCommand.lookup("Fzkc"), "FzClient-DevTest-Lookup").start();
+            new Thread(() -> pvId = dev.fzkc.fzhud.stats.StatsCommand.lookup("Technoblade"), "FzClient-DevTest-Lookup").start();
         }
         if (w == 60) {
             pv = new dev.fzkc.fzhud.gui.StatsScreen("Fzkc", dev.fzkc.fzhud.stats.Game.BEDWARS, null, dev.fzkc.fzhud.stats.History.Period.TOTAL);
@@ -610,6 +702,83 @@ public class DevTest {
     private static String sentTail(Minecraft mc) {
         java.util.List<String> s = mc.ingameGUI.getChatGUI().getSentMessages();
         return s.isEmpty() ? "(none)" : s.get(s.size() - 1);
+    }
+
+    /** Hypixel-style chat lines from other players (ranks, colours, party / guild / DM / Bed Wars / team prefixes). */
+    private static final String[] ROMAJI_IN = {
+            "§b[MVP§c+§b] Taro§f: konnitiha",
+            "§7Hanako§7: arigatou!",
+            "§9Party §8> §a[VIP] Ken§f: bed mamotte",
+            "§2Guild > §6Yuki §2[Officer]§f: otukare",
+            "§dFrom §a[VIP] Sora§7: ima doko?",
+            "§7[1✫] §a[VIP] Riku§f: yabai w",
+            "§c[RED] §6[MVP§a++§6] Mei§f: ore no bed kowasareta",
+            "§6[SHOUT] §9[BLUE] §bKai§f: Hayaku kite",
+            "§b[MVP§c+§b] Taro§f: deeple nisuruto nihongo no yatu tukaenaippoi",
+            "§a[VIP] Bob§f: where are you guys",
+    };
+
+    /** One line as the server would send it (through the real packet handler, so every chat feature sees it). */
+    private static void serverChat(Minecraft mc, net.minecraft.util.IChatComponent c) {
+        mc.getNetHandler().handleChat(new net.minecraft.network.play.server.S02PacketChat(c, (byte) 0));
+    }
+
+    private static void romajiInLines(Minecraft mc) {
+        for (String s : ROMAJI_IN) serverChat(mc, new net.minecraft.util.ChatComponentText(s));
+        // the way Hypixel often sends it: name with a hover in its own piece, the message in another
+        serverChat(mc, net.minecraft.util.IChatComponent.Serializer.jsonToComponent("{\"text\":\"\",\"extra\":["
+                + "{\"text\":\"[MVP+] Alex\",\"color\":\"aqua\",\"hoverEvent\":{\"action\":\"show_text\",\"value\":\"Alex\"}},"
+                + "{\"text\":\": \",\"color\":\"white\"},{\"text\":\"tasukete kure\",\"color\":\"white\"}]}"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void logChat(Minecraft mc, String label) {
+        try {
+            java.lang.reflect.Field f = null;
+            for (String n : new String[]{"chatLines", "field_146252_h"}) {
+                try { f = net.minecraft.client.gui.GuiNewChat.class.getDeclaredField(n); break; } catch (NoSuchFieldException ignored) { }
+            }
+            f.setAccessible(true);
+            java.util.List<net.minecraft.client.gui.ChatLine> lines = (java.util.List<net.minecraft.client.gui.ChatLine>) f.get(mc.ingameGUI.getChatGUI());
+            for (int i = lines.size() - 1; i >= 0; i--) {
+                LOG.info(label + " | " + net.minecraft.util.EnumChatFormatting.getTextWithoutFormattingCodes(lines.get(i).getChatComponent().getUnformattedText()));
+            }
+        } catch (Throwable e) {
+            LOG.error("logChat", e);
+        }
+    }
+
+    /**
+     * Other people's romaji shown as Japanese, with the translator on: Google ([訳] buttons), then DeepL with a key
+     * that does not work (automatic translation): the romaji lines are converted both times, the English line is
+     * translated by Google with a red line saying why DeepL was not used.
+     */
+    private void romajiIn(Minecraft mc, int w) {
+        if (w == 40) {
+            Modules.chat.enabled = true;
+            Modules.romajiOn.value = true;
+            Modules.romajiIncoming.value = true;
+            Modules.romajiKanji.value = true;
+            Modules.translatorOn.value = true;
+            Modules.trTarget.index = 0;
+            Modules.trMode.index = 0;
+            Modules.trProvider.index = 0;
+            romajiInLines(mc);
+        }
+        if (w == 130) { logChat(mc, "google"); shot(mc, "romajiin_google"); }
+        if (w == 140) {
+            mc.ingameGUI.getChatGUI().clearChatMessages();
+            Modules.trProvider.index = 1;
+            Modules.trDeeplKey.value = "00000000-0000-0000-0000-000000000000:fx";   // made up: DeepL answers 403
+            Modules.trMode.index = 1;
+            romajiInLines(mc);
+        }
+        if (w == 330) {
+            logChat(mc, "deepl");
+            LOG.info("deepl problem: " + dev.fzkc.fzhud.chat.Translator.deeplProblem);
+            shot(mc, "romajiin_deepl");
+        }
+        if (w == 345) { LOG.info("romajiin done"); mc.shutdown(); }
     }
 
     /**

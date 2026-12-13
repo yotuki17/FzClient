@@ -111,7 +111,7 @@ public class StatsCommand extends CommandBase {
         final History.Period per = period;
         final String nm = name;
         UUID known = uuidInTab(name);
-        say("§7" + Lang.f("{0} の統計を取得中…", name));
+        say("§7" + Lang.f("{0} の統計を更新中…", name));
         if (known != null) show(known, nm, g, md, per);
         else {
             new Thread(() -> {
@@ -163,7 +163,8 @@ public class StatsCommand extends CommandBase {
     private static void show(UUID id, String name, Game game, Game.Mode mode, History.Period period) {
         Tags.get(id, name);   // start the tag lookups at the same time
         if (game == Game.BEDWARS) Sessions.get(id, period);
-        StatsApi.fetch(id, name, d -> {
+        // /pv always fetches this player again (a copy from the last few seconds is reused)
+        StatsApi.fetchFresh(id, name, (d, stale) -> {
             // give the tags a moment (they are fetched in parallel), then print everything together
             new Thread(() -> {
                 for (int i = 0; i < 40 && (Tags.loading(id) || Sessions.loading(id, period)); i++) {
@@ -173,7 +174,11 @@ public class StatsCommand extends CommandBase {
                         return;
                     }
                 }
-                Minecraft.getMinecraft().addScheduledTask(() -> print(d, game, mode, period));
+                Minecraft.getMinecraft().addScheduledTask(() -> {
+                    // (no full-width brackets: the chat font drops everything after one)
+                    if (stale != null) say("§e" + Lang.t("更新できませんでした。前のデータです") + " §8(" + stale + ")");
+                    print(d, game, mode, period);
+                });
             }, "FzClient-StatsWait").start();
         }, err -> say("§c" + Lang.t("統計を取得できませんでした: ") + err));
     }

@@ -128,6 +128,145 @@ public final class StatsApi {
         });
     }
 
+    /** /pv: a copy fetched fresh this recently is shown again (several clicks on the chat buttons, one request). */
+    private static final long PV_REUSE_MS = 30_000L;
+    /** When each player was last fetched fresh for /pv. */
+    private static final Map<UUID, Long> pvAt = new ConcurrentHashMap<>();
+    private static final org.apache.logging.log4j.Logger LOG = org.apache.logging.log4j.LogManager.getLogger("FzClient-Stats");
+    /** DevTest: every request fails as if offline. */
+    public static volatile boolean devOffline;
+    /** DevTest: how many /pv refreshes were sent. */
+    public static final AtomicInteger devPvLoads = new AtomicInteger();
+
+    /** DevTest: the next /pv of this player is not served from the last refresh or failure. */
+    public static void devForget(UUID id) {
+        pvAt.remove(id);
+        pvFail.remove(id);
+    }
+
+    /**
+     * /pv: fetches this one player again now, past the cache (and past Bordic's or Bedlify's copy when a key is set
+     * and "Bordic fresh" is on). The answer goes into the cache, so the overlay shows it too. On the game thread,
+     * done gets the data and null, or, when the refresh failed, the older cached copy and why; failed is called only
+     * when there is nothing to show.
+     */
+    public static void fetchFresh(UUID id, String name, java.util.function.BiConsumer<PlayerData, String> done, Consumer<String> failed) {
+        Entry e = CACHE.computeIfAbsent(id, k -> new Entry());
+        long now = System.currentTimeMillis();
+        PlayerData d = e.data;
+        Long last = pvAt.get(id);
+        if (d != null && last != null && now - last < PV_REUSE_MS) {
+            LOG.info("pv refresh {}: reused ({} ms old, {})", name, now - d.fetchedAt, d.source);
+            done.accept(d, null);
+            return;
+        }
+        String[] lastFail = pvFail.get(id);
+        if (d != null && lastFail != null && now - Long.parseLong(lastFail[0]) < PV_FAIL_MS) {
+            // failed a moment ago: the older copy again, no new request
+            LOG.info("pv refresh {}: failed recently, not asked again ({})", name, lastFail[1]);
+            done.accept(d, lastFail[1]);
+            return;
+        }
+        Pending p = new Pending(done, failed);
+        synchronized (pvPending) {
+            List<Pending> waiting = pvPending.get(id);
+            if (waiting != null) {
+                // already being fetched for /pv: answered together, one request
+                waiting.add(p);
+                LOG.info("pv refresh {}: joined the request in flight", name);
+                return;
+            }
+            waiting = new ArrayList<>();
+            waiting.add(p);
+            pvPending.put(id, waiting);
+        }
+        Source src = freshSource(now);
+        POOL.execute(() -> {
+            devPvLoads.incrementAndGet();
+            PlayerData before = e.data;
+            // fetched into its own entry, so a load of the overlay at the same time cannot mix with this answer
+            Entry mine = new Entry();
+            mine.data = before;
+            boolean claimed = !e.loading;   // keeps the overlay from asking for this player at the same time
+            if (claimed) e.loading = true;
+            boolean keyTried = src == Source.HYPIXEL && useHypixel() || src == Source.URCHIN && useUrchin();
+            PlayerData r = null;
+            String err = null;
+            boolean ok = false;
+            try {
+                load(id, name, mine, src, true);
+                r = mine.data;
+                err = mine.error;
+                if (r != before && r != null) {
+                    e.data = r;   // the tab list and overlay get it too
+                    e.error = null;
+                }
+                // a key was asked but its answer did not come (Bordic's copy came instead): not refreshed
+                boolean keyFailed = keyTried && r != null && r != before && "Bordic".equals(r.source);
+                if (keyFailed && err == null) err = src.label + ": no answer";
+                // a new copy, or Bordic's answer was older than the one already shown (nothing newer exists then)
+                ok = r != null && !keyFailed && (r != before || err == null && mine.failedAt > 0);
+                if (!ok && r == null) {
+                    e.failedAt = mine.failedAt;
+                    e.error = err;
+                }
+            } catch (RuntimeException ex) {
+                err = String.valueOf(ex.getMessage());
+            } finally {
+                if (claimed) e.loading = false;
+                if (ok) {
+                    pvAt.put(id, System.currentTimeMillis());
+                    pvFail.remove(id);
+                } else {
+                    pvFail.put(id, new String[]{String.valueOf(System.currentTimeMillis()), err == null ? "?" : err});
+                }
+                List<Pending> all;
+                synchronized (pvPending) {
+                    all = pvPending.remove(id);
+                }
+                LOG.info("pv refresh {}: {} via {} ({}), {} waiting", name, ok ? "ok" : "failed", src.label,
+                        ok ? r.source : err, all == null ? 0 : all.size());
+                PlayerData show = r;
+                String why = ok ? null : err == null ? "?" : err;
+                net.minecraft.client.Minecraft.getMinecraft().addScheduledTask(() -> {
+                    if (all == null) return;
+                    for (Pending q : all) {
+                        if (show != null) q.done.accept(show, why);   // when not refreshed: the older copy, with why
+                        else q.failed.accept(why);
+                    }
+                });
+            }
+        });
+    }
+
+    /** /pv: after a failed refresh, the older copy is shown again this long without a new request. */
+    private static final long PV_FAIL_MS = 5_000L;
+    /** When each player's /pv refresh last failed, and why. */
+    private static final Map<UUID, String[]> pvFail = new ConcurrentHashMap<>();
+    /** /pv refreshes in flight; another /pv for the same player waits for the same answer. */
+    private static final Map<UUID, List<Pending>> pvPending = new java.util.HashMap<>();
+
+    private static final class Pending {
+        final java.util.function.BiConsumer<PlayerData, String> done;
+        final Consumer<String> failed;
+
+        Pending(java.util.function.BiConsumer<PlayerData, String> done, Consumer<String> failed) {
+            this.done = done;
+            this.failed = failed;
+        }
+    }
+
+    /** Where /pv asks: the source for commands, or a key instead of a cache when "Bordic fresh" allows it. */
+    private static Source freshSource(long now) {
+        Source s = effective(true);
+        if ((s == Source.BORDIC || s == Source.BEDLIFY) && Modules.statsBordicFresh.get()) {
+            Source k = useHypixel() ? Source.HYPIXEL : useUrchin() ? Source.URCHIN : null;
+            // shares the 30 a minute of the Bordic top-ups, well inside the key's limit
+            if (k != null && topUpBudget(now)) return k;
+        }
+        return s;
+    }
+
     /** Prefetch a whole list (tab list) in as few requests as possible. */
     public static void prefetch(List<UUID> ids, List<String> names) {
         long now = System.currentTimeMillis();
@@ -306,18 +445,27 @@ public final class StatsApi {
      * /v3/player/profile (needs "Player Data"). A normal personal key may have neither; then Bordic for 30 minutes.
      * max_cache_age lets Urchin answer from its own copy, which saves Hypixel requests and works when Hypixel is down.
      */
-    private static JsonObject urchinPlayer(String hex) throws Exception {
+    /** Urchin turned down max_cache_age=1m once: /pv asks with 10m for the rest of the session. */
+    private static volatile boolean urchinNo1m;
+
+    private static JsonObject urchinPlayer(String hex, boolean fresh) throws Exception {
         String key = Sessions.urchinKey();
+        fresh = fresh && !urchinNo1m;
+        String age = fresh ? "1m" : "10m";   // /pv: a copy at most a minute old
         boolean denied = false;
         try {
-            String body = Http.get("Urchin", "https://api.urchin.gg/v3/hypixel/player?player=" + hex + "&max_cache_age=10m", "X-API-Key", key);
+            String body = Http.get("Urchin", "https://api.urchin.gg/v3/hypixel/player?player=" + hex + "&max_cache_age=" + age, "X-API-Key", key);
             return Slim.parse(body);   // {"player": {...}} unchanged
         } catch (Http.Status st) {
+            if (fresh && st.code >= 400 && st.code < 500 && st.code != 401 && st.code != 403 && st.code != 404 && st.code != 429) {
+                urchinNo1m = true;   // "1m" not accepted: 10m from now on (this session)
+                return urchinPlayer(hex, false);
+            }
             if (st.code == 401 || st.code == 403) denied = true;
             else if (st.code != 404) throw st;
         }
         try {
-            String body = Http.get("Urchin", "https://api.urchin.gg/v3/player/profile?player=" + hex + "&max_cache_age=10m", "X-API-Key", key);
+            String body = Http.get("Urchin", "https://api.urchin.gg/v3/player/profile?player=" + hex + "&max_cache_age=" + age, "X-API-Key", key);
             JsonObject o = Slim.parse(body);
             JsonObject wrap = new JsonObject();
             JsonElement h = o.get("hypixel");
@@ -345,6 +493,16 @@ public final class StatsApi {
     // ------------------------------------------------------------------ loading
 
     private static void load(UUID id, String name, Entry e, Source src) {
+        load(id, name, e, src, false);
+    }
+
+    /** fresh: for /pv, ask Urchin for a newer copy than usual. */
+    private static void load(UUID id, String name, Entry e, Source src, boolean fresh) {
+        if (devOffline) {
+            e.failedAt = System.currentTimeMillis();
+            e.error = "offline (test)";
+            return;
+        }
         String hex = id.toString().replace("-", "");
         if (src == Source.HYPIXEL && useHypixel()) {
             try {
@@ -366,7 +524,7 @@ public final class StatsApi {
         }
         if (src == Source.URCHIN && useUrchin()) {
             try {
-                accept(id, name, e, urchinPlayer(hex), "Urchin");
+                accept(id, name, e, urchinPlayer(hex, fresh), "Urchin");
                 urchinProblem = null;
                 return;
             } catch (Http.Status s) {
@@ -401,7 +559,8 @@ public final class StatsApi {
             String body = Http.post("Bordic", "https://api.bordic.xyz/v3/cache/hypixel", "{\"uuids\":[\"" + hex + "\"]}", null, null);
             JsonElement one = Slim.parse(body).get(hex);
             if (one == null || !one.isJsonObject()) throw new java.io.IOException("Bordic: no data");
-            accept(id, name, e, one.getAsJsonObject(), "Bordic");
+            // /pv already asked a key when it could: no second key request from here
+            accept(id, name, e, one.getAsJsonObject(), "Bordic", !fresh);
         } catch (Exception ex) {
             e.failedAt = System.currentTimeMillis();
             e.error = ex.getMessage();
@@ -440,6 +599,10 @@ public final class StatsApi {
     }
 
     private static void accept(UUID id, String name, Entry e, JsonObject response, String source) {
+        accept(id, name, e, response, source, true);
+    }
+
+    private static void accept(UUID id, String name, Entry e, JsonObject response, String source, boolean mayTopUp) {
         JsonElement ok = response.get("success");
         if (ok != null && ok.isJsonPrimitive() && !ok.getAsBoolean()) {
             e.failedAt = System.currentTimeMillis();
@@ -460,7 +623,7 @@ public final class StatsApi {
         }
         if ("Bordic".equals(source) && !d.nicked) {
             PlayerData old = e.data;
-            topUp(id, name, e, d);   // a key user gets a fresh copy fetched either way
+            if (mayTopUp) topUp(id, name, e, d);   // a key user gets a fresh copy fetched either way
             if (old != null && !old.nicked && old.dataAt > d.dataAt) {
                 // Bordic answered with an older copy than the one shown: keep showing the newer numbers
                 // (failedAt holds the next Bordic request back for a while)

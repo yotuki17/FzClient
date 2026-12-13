@@ -111,6 +111,15 @@ public class RomajiIncoming {
 
     // ------------------------------------------------------------------ reading and rewriting the line
 
+    /**
+     * The message part of a chat line as Japanese pieces, or null when it is not someone's romaji (or the
+     * conversion is off). The translator asks this too, so it leaves those lines to us.
+     */
+    static List<String[]> romajiParts(String body) {
+        if (!on() || body == null || body.length() < 2 || body.length() > 256) return null;
+        return Romaji.parts(body, true);
+    }
+
     private static void prepare(Held h) {
         String plain = EnumChatFormatting.getTextWithoutFormattingCodes(h.msg.getUnformattedText());
         if (plain == null) return;
@@ -118,10 +127,11 @@ public class RomajiIncoming {
         int colon = plain.indexOf(": ");
         if (colon <= 0 || colon > 70) return;
         String body = plain.substring(colon + 2).trim();
-        // " (x2)" from the chat stacking is not part of what they said
+        // " (x2)" from the chat stacking and the translator's [訳] button are not part of what they said
         body = body.replaceFirst(" \\(x\\d+\\)$", "");
-        if (body.length() < 4 || body.length() > 256) return;
-        List<String[]> parts = Romaji.parts(body, true);
+        String button = Translator.buttonText().trim();
+        if (body.endsWith(" " + button)) body = body.substring(0, body.length() - button.length()).trim();
+        List<String[]> parts = romajiParts(body);
         if (parts == null) return;
         h.body = body;
         h.parts = parts;

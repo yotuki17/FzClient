@@ -76,11 +76,20 @@ public final class Translator {
         // "[MVP+] Name: hello" -> prefix "[MVP+] Name: ", body "hello"
         String prefix = "", body = plain.trim();
         int colon = plain.indexOf(": ");
-        if (colon > 0 && colon < 70) {
+        if (colon > 0 && colon <= 70) {   // same limit as RomajiIncoming
             prefix = plain.substring(0, colon + 2);
             body = plain.substring(colon + 2).trim();
         } else if (Modules.trScope.get() == 0) {
             return; // only player chat
+        }
+        // someone's romaji ("konnitiha"): the romaji conversion shows it as Japanese already. No service reads
+        // romaji as Japanese (DeepL makes it English or leaves it), so another language gets the hiragana.
+        java.util.List<String[]> romaji = prefix.isEmpty() ? null : RomajiIncoming.romajiParts(body);
+        if (romaji != null) {
+            if (Modules.trTarget.get() == 0) return;
+            StringBuilder kana = new StringBuilder();
+            for (String[] p : romaji) kana.append(p[0]);
+            body = kana.toString();
         }
         if (!worthTranslating(body)) return;
 
@@ -92,7 +101,7 @@ public final class Translator {
                 id = nextId++;
                 PENDING.put(id, new String[]{prefix, body});
             }
-            ChatComponentText button = new ChatComponentText(Lang.t(" [訳]"));
+            ChatComponentText button = new ChatComponentText(buttonText());
             ChatStyle style = new ChatStyle().setColor(EnumChatFormatting.AQUA)
                     .setChatClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/fztranslate " + id))
                     .setChatHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
@@ -102,6 +111,11 @@ public final class Translator {
             msg.appendSibling(button);
             event.message = msg;
         }
+    }
+
+    /** The [訳] button put after a line (the romaji conversion leaves it out of the message). */
+    static String buttonText() {
+        return Lang.t(" [訳]");
     }
 
     /** Skips empty / symbol-only lines and text that is already in the target language. */
@@ -192,8 +206,11 @@ public final class Translator {
                     if (manual) error(Lang.t("同じ言語なので翻訳しませんでした"));
                     return;
                 }
-                synchronized (CACHE) {
-                    CACHE.put(key, result);
+                // Google's stand-in for a failing DeepL is not kept, so a fixed key gets DeepL again
+                if (!fellBack) {
+                    synchronized (CACHE) {
+                        CACHE.put(key, result);
+                    }
                 }
                 show(prefix, result);
             } catch (Exception e) {
@@ -225,8 +242,37 @@ public final class Translator {
 
     /** Returns the translation, or null when the text is already in the target language. */
     private static String request(String text, String lang) throws Exception {
-        if (Modules.trProvider.get() == 1) return deepl(text, lang);
-        return google(text, lang);
+        fellBack = false;
+        if (Modules.trProvider.get() != 1) return google(text, lang);
+        try {
+            return deepl(text, lang);
+        } catch (Exception e) {
+            fellBack = true;
+            // DeepL not usable (no key, wrong key, monthly limit, offline): Google instead, and say why (once a minute)
+            deeplFailed(e);
+            return google(text, googleCode(lang));
+        }
+    }
+
+    /** The last {@link #request} used Google because DeepL failed (only the translator thread uses it). */
+    private static volatile boolean fellBack;
+    private static volatile long deeplToldAt;
+    /** The last DeepL failure, for the settings and the test (null when the last request worked). */
+    public static volatile String deeplProblem;
+
+    private static void deeplFailed(Exception e) {
+        String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+        deeplProblem = why;
+        long now = System.currentTimeMillis();
+        if (now - deeplToldAt < 60000) return;
+        deeplToldAt = now;
+        error(Lang.t("DeepLが使えないのでGoogleで翻訳します: ") + why);
+    }
+
+    /** DeepL language code -> Google's ("EN-US" -> "en"). */
+    private static String googleCode(String deeplCode) {
+        for (int i = 0; i < DEEPL.length; i++) if (DEEPL[i].equalsIgnoreCase(deeplCode)) return GOOGLE[i];
+        return deeplCode.toLowerCase();
     }
 
     /**
@@ -302,6 +348,7 @@ public final class Translator {
         out.close();
         JsonObject root = new JsonParser().parse(read(c)).getAsJsonObject();
         JsonObject t = root.getAsJsonArray("translations").get(0).getAsJsonObject();
+        deeplProblem = null;
         String src = t.has("detected_source_language") ? t.get("detected_source_language").getAsString() : "";
         if (!src.isEmpty() && lang.toUpperCase().startsWith(src.toUpperCase())) return null;
         return t.get("text").getAsString().trim();

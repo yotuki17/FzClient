@@ -80,6 +80,8 @@ public class StatsScreen extends FzScreen {
     private PlayerData data;
     private String error;
     private boolean loading;
+    /** Why the stats shown could not be fetched again (an older copy is shown), or null. */
+    private String stale;
     /** Counts lookups, so an older answer that arrives late is ignored. */
     private int request;
 
@@ -141,6 +143,7 @@ public class StatsScreen extends FzScreen {
         id = null;
         data = null;
         error = null;
+        stale = null;
         loading = true;
         final int req = ++request;
         UUID known = StatsCommand.uuidInTab(who);
@@ -163,11 +166,15 @@ public class StatsScreen extends FzScreen {
         id = uuid;
         Tags.get(uuid, who);       // tags and the skin load at the same time as the stats
         SkinCache.get(uuid, who);
-        StatsApi.fetch(uuid, who, d -> {
+        // the numbers already known are shown while this player is fetched again ("更新中…" under the name)
+        PlayerData cached = StatsApi.peek(uuid);
+        if (cached != null) data = cached;
+        StatsApi.fetchFresh(uuid, who, (d, why) -> {
             if (req != request) return;
             loading = false;
             data = d;
             name = d.name;
+            stale = why;
         }, err -> {
             if (req != request) return;
             loading = false;
@@ -491,7 +498,11 @@ public class StatsScreen extends FzScreen {
             long mins = (System.currentTimeMillis() - data.dataAt) / 60_000L;
             String age = mins < 1 ? Lang.t("たった今") : mins < 120 ? Lang.f("{0} 分前", mins)
                     : mins < 48 * 60 ? Lang.f("{0} 時間前", mins / 60) : Lang.f("{0} 日前", mins / 1440);
-            R.textCentered(Ui.trim(data.source + " · " + age, w), cx, y, R.alpha(Ui.MUTED, o));
+            // while refreshing: how old the numbers shown are (the source asked now may differ from theirs)
+            String line = loading ? age + " · " + Lang.t("更新中…") : data.source + " · " + age;
+            // the refresh failed: how old the numbers shown are, and that note (the source would not fit as well)
+            if (!loading && stale != null) line = age + " · §e" + Lang.t("更新失敗");
+            R.textCentered(Ui.trim(line, w), cx, y, R.alpha(Ui.MUTED, o));
             y += 14;
         }
         if (id != null) drawTags(mx, my, x, y, w, searchY() - 6, o, true);
@@ -1043,6 +1054,7 @@ public class StatsScreen extends FzScreen {
             id = d.id;
             loading = false;
             error = null;
+            stale = null;
         }
         game = g;
         mode = m == null ? Game.Mode.OVERALL : m;

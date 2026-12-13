@@ -146,20 +146,45 @@ public class Romaji {
             "zero", "hero", "demo", "memo", "menu", "emu", "ego", "amigo", "mango", "tango", "banana", "tomato", "potato",
             "minute", "remote", "debate", "senate", "resume", "refuse", "decide", "genome", "karaoke", "agenda",
             "bye", "hey", "yay", "yo", "meme", "memes", "nose", "dose", "rose", "sane", "lane", "pane", "cane", "mane",
-            "wine", "dine", "nine", "line", "pine", "vine", "tune", "dune", "june", "rune", "mono", "dino", "nano", "kinda"));
+            "wine", "dine", "nine", "line", "pine", "vine", "tune", "dune", "june", "rune", "mono", "dino", "nano", "kinda",
+            "none", "everyone", "awesome", "zombie", "zombies", "nature", "future", "data", "beta", "meta", "sonata",
+            "inside", "outside", "reason", "season", "mission", "poison", "potion", "potions", "base", "orange", "image",
+            "unite", "nobody", "anybody", "pizza", "tutu", "guru", "sun", "fun", "run", "gun", "bun", "nun", "pun",
+            "ten", "men", "pen", "hen", "den", "zen", "win", "pin", "bin", "sin", "tin", "kin", "fin", "man", "fan",
+            "ban", "pan", "tan", "van", "ran", "ton", "son", "won", "on", "in", "an", "been", "seen", "teen", "keen",
+            "bed", "beds", "mid", "gen", "team", "bow", "tnt", "kill", "kills", "rush", "def", "wp", "ggwp", "pls", "plz"));
+
+    /**
+     * The few {@link #ENGLISH} words that are Japanese particles: in someone else's line that reads as Japanese they
+     * are converted ("ore no bed" -> 俺の bed); every other English word there stays as typed ("kono game" keeps "game").
+     */
+    private static final Set<String> PARTICLES = new HashSet<>(Arrays.asList(
+            "no", "to", "so", "do", "yo", "ya", "a", "e", "o"));
 
     /** Common Japanese chat words without any of the sounds {@link #JAPANESE_SOUND} looks for. */
     private static final Set<String> JAPANESE_WORDS = new HashSet<>(Arrays.asList(
             "nani", "kusa", "sugoi", "sugee", "yabai", "yaba", "maji", "mazi", "iya", "hai", "iie", "dame", "baka",
             "kawaii", "umai", "heta", "otsu", "gomen", "sumimasen", "arigato", "naruhodo", "kore", "sore", "dore",
-            "nanika", "dareka", "daremo", "zenzen", "mada", "mou"));
+            "nanika", "dareka", "daremo", "zenzen", "mada", "mou", "iku", "ikuyo", "ikou", "kita", "dekita", "dekiru",
+            "hayaku", "matane", "mata", "mazide", "majide", "nemui", "kaeru", "tuyoi", "tsuyoi", "yowai", "sasuga",
+            "tanomu", "uso", "yoro", "naisu", "ikeru", "doko", "dokoni", "ima", "nande", "dare", "sugu", "yatta",
+            "yosi", "yoshi", "ore", "boku", "watasi", "kimi", "anata", "minna", "oke", "okke", "un", "uun", "ee", "ii",
+            "iine", "sorena", "kamo", "tabun", "zettai", "honto", "yabe", "yabee", "kowai", "teki", "mikata", "hora",
+            "nee", "hee", "sou", "ano", "eto", "etto", "aa", "maa", "yada", "dayo", "dane", "yone", "kana", "naze",
+            "mazu", "oyasumi", "otukare", "otsukare", "ganbare", "ganbaru", "makeru", "kateru", "katta", "maketa",
+            "kateta", "kuso", "ato", "mamoru", "mamotte", "nigero", "nige", "kakero", "seme", "semeru"));
+    /** Japanese words shorter than the usual minimum (4 letters) that are still shown converted on their own. */
+    private static final Set<String> SHORT_WORDS = new HashSet<>(Arrays.asList(
+            "hai", "iku", "uso", "ima", "ore", "iya", "oke", "un", "uun", "ee", "ii", "nee", "hee", "sou", "ano", "aa",
+            "maa", "mou", "iie", "ato"));
     /**
      * Sounds English rarely has but romaji does: tsu, shi, chi, ji, fu, kya-type syllables, ou / uu / ei, ん before a
      * consonant, a doubled consonant (っ), and common endings (desu, masu, nai, tta...).
      */
     private static final java.util.regex.Pattern JAPANESE_SOUND = java.util.regex.Pattern.compile(
-            "tsu|shi|chi|ji|fu|[kgnhbpmr]y[auo]|sh[auo]|ch[auo]|j[auo]|ou|uu|ei|n[bcdfghjkmprstwz]|m[bp]"
-                    + "|([kstpgdbz])\\1|desu|masu|nai$|tta$|tte$|kute$|shou|deshou|darou|kana$|yone$|dayo$|dane$");
+            "tsu|shi|chi|ji|fu|[kgnhbpmr]y[auo]|sh[auo]|ch[auo]|j[auo]|ou|uu|ei|n[bcdfghjkmprstwz]|m[bp]|nn|zu|tu"
+                    + "|([kstpgdbz])\\1|desu|masu|nai$|tta$|tte$|kute$|shou|deshou|darou|kana$|yone$|dayo$|dane$"
+                    + "|..[aiueo]ru$|..[aiueo]yo$|..[aiueo][kgsztdnhbmr]ita$|..[aiueo]ku$|..[aiueo]te$");
 
     /** A word typed by someone else that is very likely romaji, not an English word. */
     private static boolean japaneseLooking(String core) {
@@ -233,8 +258,8 @@ public class Romaji {
         for (int i = 0; i < body.length(); i++) if (body.charAt(i) >= 'A' && body.charAt(i) <= 'Z') return null;
         List<String[]> out = new ArrayList<>();
         if (!head.isEmpty()) out.add(new String[]{head, null});
-        int letters = 0, converted = 0, longest = 0;
-        boolean japanese = false;
+        int letters = 0, converted = 0, longest = 0, neutral = 0;
+        boolean japanese = false, shortWord = false;
         StringBuilder plain = new StringBuilder();
         for (String tok : body.split("(?<= )|(?= )")) {
             if (tok.equals(" ")) { plain.append(tok); continue; }
@@ -245,7 +270,8 @@ public class Romaji {
             int lettersHere = 0;
             for (char c : core.toCharArray()) if (c >= 'a' && c <= 'z') lettersHere++;
             letters += lettersHere;
-            String kana = lettersHere == 0 || (!englishToo && ENGLISH.contains(core)) ? null : token(core, incoming);
+            if (ENGLISH.contains(core)) neutral += lettersHere;
+            String kana = lettersHere == 0 || (ENGLISH.contains(core) && !(englishToo && (!incoming || PARTICLES.contains(core)))) ? null : token(core, incoming);
             if (kana == null) {
                 plain.append(tok);
                 continue;
@@ -253,14 +279,23 @@ public class Romaji {
             converted += lettersHere;
             longest = Math.max(longest, lettersHere);
             if (!ENGLISH.contains(core) && japaneseLooking(core.replaceAll("[^a-z]", ""))) japanese = true;
+            if (SHORT_WORDS.contains(core)) shortWord = true;
             if (plain.length() > 0) { out.add(new String[]{plain.toString(), null}); plain.setLength(0); }
             out.add(new String[]{kana, "kana"});
             if (!tail.isEmpty()) out.add(new String[]{wide(tail), null});
         }
         if (plain.length() > 0) out.add(new String[]{plain.toString(), null});
         // mostly not romaji ("i am good"), or only a tiny word: leave it
-        if (converted == 0 || converted * 10 < letters * (incoming ? 8 : 6) || longest < (incoming ? 4 : 3)) return null;
-        if (incoming && !japanese) return null;   // "same", "haha", "are you here": English that reads as romaji
+        if (converted == 0) return null;
+        if (incoming) {
+            // someone else's line: English chat words in it ("no", "lol", "gg") count neither way, so
+            // "ore no bed kowasareta" and "lol yabai" read as Japanese; still more than half of all letters are romaji
+            if (converted * 10 < (letters - neutral) * 8 || converted * 2 <= letters) return null;
+            if (longest < 4 && !shortWord) return null;   // "iku", "hai" alone are fine, other tiny words are not
+            if (!japanese) return null;   // "same", "haha", "are you here": English that reads as romaji
+        } else if (converted * 10 < letters * 6 || longest < 3) {
+            return null;
+        }
         // spaces between Japanese words are dropped ("kyou ha" -> "きょうは")
         for (int i = 1; i + 1 < out.size(); i++) {
             if (out.get(i)[1] == null && out.get(i)[0].trim().isEmpty() && out.get(i - 1)[1] != null && out.get(i + 1)[1] != null) {
