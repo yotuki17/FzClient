@@ -24,8 +24,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Chat on Hypixel (waiting lobbies and games: everyone; main lobbies, where many people talk: only people who say
- * your name, so the APIs are not flooded): puts the speaker's stats in front of their message ("[223✫ FKDR 2.10]") and warns
+ * Chat on Hypixel (waiting lobbies: everyone, games only with "試合が始まった後の発言" set to show; main lobbies, where
+ * many people talk: only people who say your name, so the APIs are not flooded): puts the speaker's stats in front of
+ * their message ("[223✫ FKDR 2.10]") and warns
  * when someone with a Watcher / Xadia / Coral tag talks. A message whose speaker is not loaded yet waits up to
  * 1.2 s (later messages wait behind it, so the order stays the same) and is then sent on through Forge as usual.
  */
@@ -78,10 +79,17 @@ public class ChatStats {
     private static final class LineWatch {
         final String name;
         final long until;
+        /** Not for someone talking in a game world (a party invite, a slow party / lobby message): kept after the start. */
+        final boolean requested;
 
         LineWatch(String name, long until) {
+            this(name, until, false);
+        }
+
+        LineWatch(String name, long until, boolean requested) {
             this.name = name;
             this.until = until;
+            this.requested = requested;
         }
     }
 
@@ -201,11 +209,13 @@ public class ChatStats {
         // wait until everyone (and their tags) is loaded, or a few seconds, then print the whole list at once
         boolean waiting = noTeams && now < startAt + 3000;
         List<String> lines = new ArrayList<>();
+        List<UUID> lineIds = new ArrayList<>();
         for (Starter st : starters) {
             UUID id = idOf(st.name);
             String l = line(st.name, id, 2, "§8▪ ");
             if (l == null || id != null && Tags.loading(id)) waiting = true;
             lines.add(l);
+            lineIds.add(id);
         }
         if (waiting && now < startUntil) return;
         // your own team first, then the others team by team, by name inside a team
@@ -222,6 +232,7 @@ public class ChatStats {
         mc.thePlayer.addChatMessage(new ChatComponentText("§8[§bFzClient§8]§r §7" + Lang.t("試合開始 — 参加者の統計")));
         int unknown = 0, shown = 0;
         String lastTeam = null;
+        java.util.Map<UUID, String> tagged = new java.util.LinkedHashMap<>();
         for (int i : order) {
             if (shown >= 24) break;
             String team = teamOf.get(starters.get(i).name);
@@ -233,8 +244,10 @@ public class ChatStats {
                 unknown++;
             }
             mc.thePlayer.addChatMessage(new ChatComponentText(l));
+            if (lineIds.get(i) != null && l.contains(" §c⚠ ")) tagged.put(lineIds.get(i), starters.get(i).name);
             shown++;
         }
+        TagAlert.startList(tagged);   // a tag in the list: the tag sound rings
         LOG.info("game start list: " + shown + " players, " + unknown + " without stats, " + teams.size() + " teams, my team " + myTeam);
         startDone = true;
         startAt = 0;
@@ -275,6 +288,8 @@ public class ChatStats {
         if (!stats) return;
         // party chat: the stats go in front of every message, everywhere (the party is few people, their stats stay loaded)
         if (!Stats.lobby && !party) {
+            // once the game has started: no stats (unless the setting says games too)
+            if (!lineAllowed()) return;
             // waiting lobby / game: the message stays as it is, the stats follow on their own line
             if (mc.theWorld != lineWorld) {
                 lineWorld = mc.theWorld;
@@ -291,6 +306,14 @@ public class ChatStats {
         }
         held.add(new Held(event.type, event.message, name, System.currentTimeMillis() + WAIT_MS));
         event.setCanceled(true);
+    }
+
+    /**
+     * Stats lines for people talking in a game world: in the waiting lobby always, after the start only when the
+     * setting says so ("試合が始まった後の発言").
+     */
+    public static boolean lineAllowed() {
+        return Modules.statsChatWhen.get() == 1 || !GamePhase.started();
     }
 
     /** True when the message text contains your name as a word (any case). */
@@ -312,7 +335,7 @@ public class ChatStats {
         startTick(now);
         for (String r; (r = REQUESTS.poll()) != null; ) {
             idOf(r);   // starts the name lookup
-            lineWatch.add(new LineWatch(r, now + TAG_WAIT_MS));
+            lineWatch.add(new LineWatch(r, now + TAG_WAIT_MS, true));
         }
         while (!held.isEmpty()) {
             Held h = held.peekFirst();
@@ -323,10 +346,14 @@ public class ChatStats {
                 String p = prefix(h.name, id);
                 if (p == null && now < h.until) break;   // still loading
                 if (p != null) prefix = p;
-                else lineWatch.add(new LineWatch(h.name, now + TAG_WAIT_MS));   // too slow: the stats follow on their own line
+                else lineWatch.add(new LineWatch(h.name, now + TAG_WAIT_MS, true));   // too slow: the stats follow on their own line
             }
             held.pollFirst();
             repost(h.type, prefix.isEmpty() ? h.message : withPrefix(prefix, h.message));
+        }
+        // lines still loading when the game started are dropped (party invite lines still come)
+        if (!lineWatch.isEmpty() && !Stats.lobby && !lineAllowed()) {
+            lineWatch.removeIf(w -> !w.requested);
         }
         if (!lineWatch.isEmpty()) {
             for (Iterator<LineWatch> it = lineWatch.iterator(); it.hasNext(); ) {
@@ -491,6 +518,7 @@ public class ChatStats {
 
     private void warn(String name, List<Tags.Tag> tags) {
         UUID id = idOf(name);
+        if (TagAlert.named(id)) return;   // its tags were named in the chat in this game already
         if (id != null && !warned.add(id)) return;
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.ingameGUI == null) return;

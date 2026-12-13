@@ -109,7 +109,57 @@ public class DevTest {
             if (w == 60) net.minecraftforge.client.ClientCommandHandler.instance.executeCommand(mc.thePlayer, "/fzlink 123456");
             if (w == 140) { LOG.info("fzlink done"); mc.shutdown(); }
         }
+        else if ("tagalert".equals(MODE)) tagAlert(mc, w);
         else if ("winkey".equals(MODE)) { if (w == 40) Modules.winKey.enabled = true; if (w == 1400) { Modules.winKey.enabled = false; LOG.info("winkey done"); mc.shutdown(); } }
+    }
+
+    /**
+     * Tag alert in a made-up waiting lobby: two tagged players at once ring once, a third 1 s later rings again only
+     * after the 2 s gap, nobody rings twice; then the chat stats lines are allowed while waiting and not after the start.
+     */
+    private void tagAlert(Minecraft mc, int w) {
+        if (w == 40) {
+            Modules.statsTagAlert.value = true;
+            Modules.statsTagAlertLine.value = true;
+            Modules.statsChatWhen.index = 0;
+            dev.fzkc.fzhud.stats.TagAlert.devWaiting("Alpha", "Bravo");
+        }
+        if (w == 60) {
+            LOG.info("tagalert sounds after first two: " + dev.fzkc.fzhud.stats.TagAlert.devSounds + " (want 1)");
+            dev.fzkc.fzhud.stats.TagAlert.devWaiting("Charlie");
+        }
+        if (w == 75) LOG.info("tagalert sounds 0.75 s after Charlie: " + dev.fzkc.fzhud.stats.TagAlert.devSounds + " (want 1, held back)");
+        if (w == 110) LOG.info("tagalert sounds after the gap: " + dev.fzkc.fzhud.stats.TagAlert.devSounds + " (want 2)");
+        if (w == 120) net.minecraft.util.ScreenShotHelper.saveScreenshot(mc.mcDataDir, "tagalert.png", mc.displayWidth, mc.displayHeight, mc.getFramebuffer());
+        if (w == 160) {
+            LOG.info("tagalert sounds, nobody new: " + dev.fzkc.fzhud.stats.TagAlert.devSounds + " (want 2)");
+            LOG.info("chat stats waiting: " + dev.fzkc.fzhud.stats.ChatStats.lineAllowed() + " (want true)");
+            dev.fzkc.fzhud.stats.TagAlert.devPhase(1);
+            LOG.info("chat stats started: " + dev.fzkc.fzhud.stats.ChatStats.lineAllowed() + " (want false)");
+            Modules.statsChatWhen.index = 1;
+            LOG.info("chat stats started, games too: " + dev.fzkc.fzhud.stats.ChatStats.lineAllowed() + " (want true)");
+            Modules.statsChatWhen.index = 0;
+            Modules.statsChatStart.value = true;
+            dev.fzkc.fzhud.stats.TagAlert.devWaiting("Alpha", "Delta");   // at the start: only Delta is new
+            dev.fzkc.fzhud.stats.TagAlert.devPhase(1);
+        }
+        if (w == 180) {
+            LOG.info("tagalert sounds, Delta waits for the start list: " + dev.fzkc.fzhud.stats.TagAlert.devSounds + " (want 2)");
+            dev.fzkc.fzhud.stats.TagAlert.devStartList("Alpha");   // the start list shows Alpha's tag (announced 7 s ago): rings again
+            LOG.info("tagalert sounds at the start list: " + dev.fzkc.fzhud.stats.TagAlert.devSounds + " (want 3), Alpha named "
+                    + dev.fzkc.fzhud.stats.TagAlert.devNamed("Alpha") + ", Delta named " + dev.fzkc.fzhud.stats.TagAlert.devNamed("Delta") + " (want true, false)");
+        }
+        if (w == 240) {
+            LOG.info("tagalert sounds after the list, Delta's own line after the gap: " + dev.fzkc.fzhud.stats.TagAlert.devSounds + " (want 4), Delta named "
+                    + dev.fzkc.fzhud.stats.TagAlert.devNamed("Delta") + " (want true), lines " + dev.fzkc.fzhud.stats.TagAlert.devLines + " (want 4)");
+            dev.fzkc.fzhud.stats.TagAlert.devStartList("Alpha");   // announced 3 s ago: no second sound
+        }
+        if (w == 270) {
+            LOG.info("tagalert sounds, start list again right away: " + dev.fzkc.fzhud.stats.TagAlert.devSounds + " (want 4)");
+            dev.fzkc.fzhud.stats.TagAlert.devOff();
+            LOG.info("tagalert done");
+            mc.shutdown();
+        }
     }
 
     /** FastStart: everything loaded at the title screen, one line each (to compare a start with and without it). */

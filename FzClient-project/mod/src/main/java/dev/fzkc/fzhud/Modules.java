@@ -327,13 +327,20 @@ public final class Modules {
     public static final BoolSetting statsHistory = stats.add(new BoolSetting("history", "過去24時間・7日・30日の統計のために記録する（この PC だけ）", true));
     public static final dev.fzkc.fzhud.config.PageSetting statsPageChat = stats.add(new dev.fzkc.fzhud.config.PageSetting("p_chat", "チャット"));
     public static final HeaderSetting statsHeadChat = stats.add(new HeaderSetting("h_chat", "チャット"));
-    public static final BoolSetting statsChat = stats.add(new BoolSetting("chat", "発言した人の統計をメッセージの前に付ける（待機ロビー・試合中は全員、ロビーは自分の名前を出した人だけ）", true));
+    public static final BoolSetting statsChat = stats.add(new BoolSetting("chat", "発言した人の統計をチャットに出す（待機ロビーは全員、ロビーは自分の名前を出した人だけ）", true));
+    /** 0 = only in the waiting lobby (none once the game has started), 1 = in games too. */
+    public static final ChoiceSetting statsChatWhen = stats.add(new ChoiceSetting("chatwhen", "試合が始まった後の発言", 0, "統計を出さない", "統計を出す"));
     public static final BoolSetting statsChatParty = stats.add(new BoolSetting("chatparty", "パーティチャットの発言には毎回統計を付ける（ロビーでも）", true));
     public static final BoolSetting statsChatInvite = stats.add(new BoolSetting("chatinvite", "パーティに招待してきた人の統計をチャットに出す（Mellow と同じ）", true));
     public static final BoolSetting statsChatStart = stats.add(new BoolSetting("chatstart", "試合が始まったら全員の統計をチャットに出す", true));
     public static final HeaderSetting statsHeadWarn = stats.add(new HeaderSetting("h_warn", "警告"));
     public static final BoolSetting statsChatWarn = stats.add(new BoolSetting("chatwarn", "タグ付きの人が発言したら警告", true));
     public static final BoolSetting statsChatWarnSound = stats.add(new BoolSetting("chatwarnsound", "警告の時に音を鳴らす", true));
+    /** stats/TagAlert: everyone in the waiting lobby and at the start is checked, not only people who talk. */
+    public static final HeaderSetting statsHeadTagAlert = stats.add(new HeaderSetting("h_tagalert", "待機中・試合開始のタグ通知"));
+    public static final BoolSetting statsTagAlert = stats.add(new BoolSetting("tagalert", "タグ付きの人がいたら音で知らせる（待機中に1人1回と試合開始の一覧、パーティは除く）", true));
+    public static final BoolSetting statsTagAlertLine = stats.add(new BoolSetting("tagalertline", "その人とタグをチャットにも出す", true));
+    public static final SliderSetting statsTagAlertVolume = stats.add(new SliderSetting("tagalertvolume", "音量", 0.1, 1.0, 0.05, 0.6, ""));
     public static final dev.fzkc.fzhud.config.PageSetting statsPageTags = stats.add(new dev.fzkc.fzhud.config.PageSetting("p_tags", "タグ"));
     public static final HeaderSetting statsHeadWatcher = stats.add(new HeaderSetting("h_watcher", "Watcher"));
     public static final BoolSetting statsWatcher = stats.add(new BoolSetting("watcher", "Watcher のタグを使う", false));

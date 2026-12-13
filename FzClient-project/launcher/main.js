@@ -1496,6 +1496,11 @@ async function launchGame() {
     sendProgress({ stage: 'ログイン中', done: 0, total: 1 });
     acc = await auth.refresh(acc);
     accounts.upsert(acc);
+  } else if (acc.type === 'msa') {
+    // a name change (or a token Minecraft no longer accepts) is picked up here, not only once a day
+    sendProgress({ stage: 'ログイン中', done: 0, total: 1 });
+    const checked = await auth.verify(acc);
+    if (checked !== acc) { acc = checked; accounts.upsert(acc); }
   }
   const other = otherVersion();
   if (!other) sendProgress({ stage: 'FzClient の更新を確認中', done: 0, total: 1 });

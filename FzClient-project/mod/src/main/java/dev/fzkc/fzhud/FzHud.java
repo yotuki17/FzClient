@@ -255,6 +255,10 @@ public class FzHud {
         MinecraftForge.EVENT_BUS.register(statsEvents);
         FMLCommonHandler.instance().bus().register(statsEvents);
         FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.stats.Encounters());   // "again" / "party" in the tab list
+        dev.fzkc.fzhud.stats.GamePhase gamePhase = new dev.fzkc.fzhud.stats.GamePhase();   // waiting lobby or started
+        MinecraftForge.EVENT_BUS.register(gamePhase);   // start lines in the chat
+        FMLCommonHandler.instance().bus().register(gamePhase);   // the sidebar, read on its own
+        FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.stats.TagAlert());   // sound for tagged players before the start
         dev.fzkc.fzhud.stats.ChatStats chatStats = new dev.fzkc.fzhud.stats.ChatStats();   // lobby chat stats, tag warnings, denick by numbers
         MinecraftForge.EVENT_BUS.register(chatStats);
         FMLCommonHandler.instance().bus().register(chatStats);

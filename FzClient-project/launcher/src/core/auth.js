@@ -97,6 +97,27 @@ async function minecraftLogin(msa) {
   };
 }
 
+/**
+ * Before a launch with a token that has not expired yet: asks Minecraft who this token belongs to now. After a
+ * name change the saved name is stale (and the old token may no longer be accepted), so the name is updated, and a
+ * token Minecraft refuses is refreshed. Network trouble keeps the account as it is (the launch decides then).
+ */
+async function verify(account) {
+  let res;
+  try {
+    res = await Promise.race([
+      net.fetch('https://api.minecraftservices.com/minecraft/profile', { headers: { Authorization: 'Bearer ' + account.accessToken } }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 6000)),
+    ]);
+  } catch { return account; }
+  if (res.status === 401 || res.status === 403) return refresh(account);
+  if (!res.ok) return account;
+  let p;
+  try { p = await res.json(); } catch { return account; }
+  if (p && typeof p.name === 'string' && p.name && p.name !== account.name && p.id === account.uuid) return { ...account, name: p.name };
+  return account;
+}
+
 /** Offline account (singleplayer / offline-mode servers only). Same UUID Minecraft itself would use. */
 function offline(name) {
   const md5 = crypto.createHash('md5').update('OfflinePlayer:' + name).digest();
@@ -107,4 +128,4 @@ function offline(name) {
   return { type: 'offline', name, uuid, accessToken: '0' };
 }
 
-module.exports = { msaAvailable, startDeviceCode, pollDeviceCode, refresh, offline };
+module.exports = { msaAvailable, startDeviceCode, pollDeviceCode, refresh, verify, offline };
