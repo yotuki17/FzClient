@@ -43,7 +43,7 @@ public class RomajiIncoming {
     private int waiting;
 
     private static boolean on() {
-        return Modules.chat.enabled && Modules.romajiOn.get() && Modules.romajiIncoming.get();
+        return Modules.chat.enabled && Modules.romajiIncoming.get();
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)

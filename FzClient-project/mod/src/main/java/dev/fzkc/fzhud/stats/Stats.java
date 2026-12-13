@@ -41,6 +41,13 @@ public final class Stats {
     public static volatile Game.Mode mode;
     /** The game's own name of what you are playing ("BEDWARS_EIGHT_TWO", any game), null in lobbies. */
     public static volatile String rawMode;
+    /** The server says this is a Hypixel replay (gametype REPLAY). lobby stays as worked out (stats features). */
+    public static volatile boolean replay;
+    /** "Attempting to load replay..." was in the chat just before this world was entered (cheat detection). */
+    public static volatile boolean replayChat;
+    private static volatile long replayChatAt;
+    /** The raw location of this world (gametype, mode, lobby name), null when not known; for diagnostics. */
+    public static volatile String locType, locMode, locLobby;
 
     /**
      * A player's numbers for the overlay: in a Duels game those of the mode being played (Classic shows Classic
@@ -179,6 +186,10 @@ public final class Stats {
             rawMode = null;
             inLobby = false;
             located = false;
+            replay = false;
+            locType = locMode = locLobby = null;
+            // the replay chat lines come just before the replay's world (Hypixel may switch worlds twice in a row)
+            replayChat = System.currentTimeMillis() - replayChatAt < 20_000L;
             Denick.worldChanged();
             retries = 0;
             worldAt = System.currentTimeMillis();
@@ -191,6 +202,10 @@ public final class Stats {
             appliedAt = locAt;
             String type = ModApiLocation.type, mode = ModApiLocation.mode;
             lobby = ModApiLocation.lobbyName != null || mode == null || "lobby".equalsIgnoreCase(mode);
+            replay = "REPLAY".equalsIgnoreCase(type);
+            locType = type;
+            locMode = mode;
+            locLobby = ModApiLocation.lobbyName;
             current = game(type, mode);
             Stats.mode = lobby ? null : modeOf(current, mode);
             rawMode = lobby ? null : mode;
@@ -242,7 +257,14 @@ public final class Stats {
     public void onChat(ClientChatReceivedEvent event) {
         if (event.type == 2) return;
         String s = event.message.getUnformattedText();
-        if (s == null || !s.startsWith("{\"server\":")) return;
+        if (s == null) return;
+        // a Hypixel replay being opened (cheat detection: one of the signals that the next world is a replay)
+        if (s.startsWith("Attempting to load replay")) {
+            replayChatAt = System.currentTimeMillis();
+        } else if (s.startsWith("Sending you to mini") && System.currentTimeMillis() - replayChatAt < 20_000L) {
+            replayChatAt = System.currentTimeMillis();
+        }
+        if (!s.startsWith("{\"server\":")) return;
         if (System.currentTimeMillis() - askedAt > 15_000L) return;   // someone typed /locraw themselves: show it
         event.setCanceled(true);
         answered = true;
@@ -250,6 +272,10 @@ public final class Stats {
             JsonObject o = new JsonParser().parse(s).getAsJsonObject();
             String type = PlayerData.str(o, "gametype"), mode = PlayerData.str(o, "mode");
             lobby = PlayerData.str(o, "lobbyname") != null || mode == null || "lobby".equalsIgnoreCase(mode);
+            replay = "REPLAY".equalsIgnoreCase(type);
+            locType = type;
+            locMode = mode;
+            locLobby = PlayerData.str(o, "lobbyname");
             current = game(type, mode);
             Stats.mode = lobby ? null : modeOf(current, mode);
             rawMode = lobby ? null : mode;

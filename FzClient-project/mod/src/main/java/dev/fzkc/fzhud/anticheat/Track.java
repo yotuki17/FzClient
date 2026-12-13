@@ -43,6 +43,13 @@ public final class Track {
     final int[] abTick = new int[12];
     final boolean[] abBlocked = new boolean[12];
     int abN, abHead, abCool = NEVER;
+    /**
+     * Sword use (for the moving AutoBlock rule on normal): the tick the current sword "using" run started, and the
+     * last times the flag was seen dropped while the sword stayed in the hand (a 1.9+ client stuck "blocking" never
+     * drops it with the sword held: it only ends when the item is switched).
+     */
+    int swordUseStart = NEVER, swordRelPend = NEVER, swordRelN;
+    final int[] swordRel = new int[4];
 
     // ---- KillAura: the last hits (tick, victim, bearing) and the "two directions at once" events
     final int[] kaHitTick = new int[8];
@@ -52,14 +59,24 @@ public final class Track {
     final int[] kaEvents = new int[8];
     int kaEventN, kaLastEvent = NEVER;
 
-    // ---- NoSlow
-    int useStart = NEVER, nsSpans;
-    boolean nsDone, wasUsing;
-    float nsSpeed;
+    // ---- AutoBlock (food / bow): hits landed while eating or drawing a bow
+    final int[] ehTick = new int[8];
+    int ehN;
+    /** Food hits waiting for the end of their "using" run (started at ehPendRun; the last at ehPendHit). */
+    int ehPend, ehPendRun, ehPendHit, ehPendCount, ehEnd = NEVER;
+
+    // ---- NoSlow (A: on the ground, B: sprint flag kept, air allowed)
+    int useStart = NEVER, nsSpans, nsbSpans;
+    boolean nsDone, nsbDone, wasUsing;
+    float nsSpeed, nsbSpeed;
 
     // ---- Scaffold: placements under this player waiting for this tick's sample, and the current run
     final int[] placeY = new int[8];
     int placeN;
+    /** Tower: blocks placed under the feet one higher each time (towerY = the last one). */
+    int towerCount, towerY, towerFirstTick, towerLastTick;
+    float towerMaxMul;
+    boolean towerDone;
     int runCount, runY, runFirstTick, runLastTick, runTicks, runBack;
     double runStartX, runStartZ, runMinPY, runMaxPY;
     float runMaxMul;
@@ -111,11 +128,16 @@ public final class Track {
         hitWaitN = 0;
         placeN = 0;
         runCount = 0;
+        towerCount = 0;
+        swordUseStart = NEVER;
+        swordRelPend = NEVER;
         osMask = 0;
         velOpen = false;
         flyRun = 0;
         useStart = NEVER;
         nsSpans = 0;
+        ehPend = 0;
+        nsbSpans = 0;
         wasUsing = false;
     }
 

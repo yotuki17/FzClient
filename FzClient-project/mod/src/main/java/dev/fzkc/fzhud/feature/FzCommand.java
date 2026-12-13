@@ -35,7 +35,7 @@ public class FzCommand extends CommandBase {
             {"/chatlog", "", "チャットのログのフォルダを開く"},
             {"/pdenick", "<nick> <パーティメンバー | reset>", "ニックの本名を自分で決める・消す"},
             {"/fzvc", "<ブラウザのURL> | reset", "Discord VC の認証・Windows"},
-            {"/fzac", "", "チート検知で見つけた人と理由を出す"},
+            {"/fzac", "[debug|rec [名前]|replay|help]", "チート検知で見つけた人と理由を出す・debug で状態を画面に出す・rec で記録"},
     };
 
     @Override public String getCommandName() { return "fz"; }

@@ -17,6 +17,8 @@ public final class AcSelfTest {
 
     private static final Logger LOG = LogManager.getLogger("FzClient-DevTest");
     private static int pass, fail;
+    /** The next Sims run with the checks of a replay at an unknown speed. */
+    private static boolean replaySubset;
 
     /** A made-up player: moves, reports its position only on "update" ticks, and feeds the checks. */
     static final class Sim {
@@ -29,7 +31,7 @@ public final class AcSelfTest {
         double x, y = 100, z, rx, ry, rz;
         float yaw;
         boolean sprint, sneak, using, support = true, supportNear = true, slippery, liquid, climb, web, ground = true, ceiling;
-        byte held;
+        byte held, count = 16;
         float mul = 1f;
         int updEvery = 1;
         boolean silent;
@@ -40,6 +42,11 @@ public final class AcSelfTest {
             t = new Track(new UUID(seed, 7), "Sim", 1, tick);
             p.level = level;
             p.on[Check.KILLAURA.ordinal()] = ka;
+            if (replaySubset) {
+                // a replay at an unknown playback speed (AntiCheat.fillParams)
+                p.rateSafe = false;
+                for (Check c : new Check[]{Check.VELOCITY, Check.NOSLOW, Check.SCAFFOLD, Check.SPEED, Check.FLY, Check.KILLAURA}) p.on[c.ordinal()] = false;
+            }
             p.listener = (tr, c) -> got.add(c);
             rx = x;
             ry = y;
@@ -73,6 +80,7 @@ public final class AcSelfTest {
             s.sneak = sneak;
             s.using = using;
             s.held = held;
+            s.heldCount = held == 0 ? 0 : count;
             s.support = support;
             s.supportNear = supportNear || support;
             s.slippery = slippery;
@@ -153,8 +161,53 @@ public final class AcSelfTest {
                 expect("L22 head hitter" + sfx, l22(seed, level, 0.46, 1f), NONE, NONE);
                 expect("L22b head hitter speed2" + sfx, l22(seed, level, 0.64, 1.4f), NONE, NONE);
                 expect("L23 high ping victim" + sfx, l23(seed, level), NONE, NONE);
+                expect("L24 eat sprint flag kept" + sfx, l24(seed, level), NONE, NONE);
+                expect("L25 eat hit eat" + sfx, l25(seed, level, 0.3), NONE, NONE);
+                expect("L25b eat hit eat half bunched" + sfx, l25(seed, level, 0.5), NONE, NONE);
+                expect("L26 bow punch" + sfx, l26(seed, level, 0.3), NONE, NONE);
+                expect("L27 stale eat flag" + sfx, l27(seed, level), NONE, NONE);
+                expect("L28 fall while eating" + sfx, l28(seed, level), NONE, NONE);
+                expect("L8c blockhit moving knockback half bunched" + sfx, l8(seed, level, 0.5, 0.2), NONE, NONE);
+                expect("L29 stuck 1.9+ sword block" + sfx, l29(seed, level), NONE, NONE);
+                expect("L31 jump tower" + sfx, l31(seed, level, 10, 1f), NONE, NONE);
+                expect("L31b fast jump tower" + sfx, l31(seed, level, 8, 1f), NONE, NONE);
+                expect("L31c jump boost tower" + sfx, l31(seed, level, 5, 1.45f), NONE, NONE);
             }
         }
+        // a replay at an unknown speed: only Omni Sprint (direction) is judged; the legit ones played
+        // at 2x and 0.5x too (twice / half the distance per tick)
+        replaySubset = true;
+        for (int level = 0; level <= 1; level++) {
+            for (long seed = 1; seed <= 2; seed++) {
+                String sfx = " replay lv" + level + " s" + seed;
+                expect("R-L1 sprint" + sfx, l1(seed, level), NONE, NONE);
+                expect("R-L1 sprint 2x" + sfx, l1(seed, level, 0.56), NONE, NONE);
+                expect("R-L2 bhop 2x" + sfx, bhop(seed, level, 0.70, 1f), NONE, NONE);
+                expect("R-L5 knockback" + sfx, l5(seed, level), NONE, NONE);
+                expect("R-L8 blockhit" + sfx, l8(seed, level, 0.5), NONE, NONE);
+                expect("R-L9 animation" + sfx, l9(seed, level), NONE, NONE);
+                expect("R-L10 eat bow" + sfx, l10(seed, level), NONE, NONE);
+                expect("R-L11c telly" + sfx, l11telly(seed, level), NONE, NONE);
+                expect("R-L12 diagonal sprint" + sfx, l12(seed, level), NONE, NONE);
+                expect("R-L13 turns" + sfx, l13(seed, level), NONE, NONE);
+                expect("R-L13 turns 0.5x" + sfx, l13slow(seed, level), NONE, NONE);
+                expect("R-L25 eat hit eat" + sfx, l25(seed, level, 0.5), NONE, NONE);
+                expect("R-L20 god bridge" + sfx, bridge(seed, level, 0.281, 1f, true, 0f), NONE, NONE);
+                expect("R-C2 noslow (off)" + sfx, c2(seed, level), NONE, NONE);
+                expect("R-C6 speed (off)" + sfx, c6(seed, level), NONE, NONE);
+                expect("R-C1 sword autoblock (off)" + sfx, c1(seed, level), NONE, NONE);
+                expect("R-C11 moving autoblock (off)" + sfx, c11(seed, level), NONE, NONE);
+                expect("R-C12 tower (off)" + sfx, c12(seed, level), NONE, NONE);
+                expect("R-L29 stuck 1.9+ sword block" + sfx, l29(seed, level), NONE, NONE);
+            }
+        }
+        for (int level = 0; level <= 1; level++) {
+            String sfx = " replay lv" + level;
+            expect("R-C4 omnisprint" + sfx, c4(5, level), EnumSet.of(Check.OMNISPRINT), NONE);
+            // hits while eating count ticks (an eat run, a window): not judged at an unknown speed either
+            expect("R-C9 aura while eating (off)" + sfx, c9(5, level), NONE, NONE);
+        }
+        replaySubset = false;
         for (int level = 0; level <= 1; level++) {
             String sfx = " lv" + level;
             expect("C1 autoblock" + sfx, c1(5, level), EnumSet.of(Check.AUTOBLOCK), NONE);
@@ -168,6 +221,12 @@ public final class AcSelfTest {
             expect("C6 speed" + sfx, c6(5, level), EnumSet.of(Check.SPEED), NONE);
             expect("C7 fly" + sfx, c7(5, level), EnumSet.of(Check.FLY), NONE);
             expect("C8 killaura" + sfx, c8(5, level), EnumSet.of(Check.KILLAURA), NONE);
+            expect("C9 aura while eating" + sfx, c9(5, level), EnumSet.of(Check.AUTOBLOCK), NONE);
+            expect("C10 jump noslow sprint flag" + sfx, c10(5, level, 2), EnumSet.of(Check.NOSLOW), NONE);
+            expect("C10b bow noslow sprint flag" + sfx, c10(5, level, 3), EnumSet.of(Check.NOSLOW), NONE);
+            // moving aura-autoblock: only on normal (careful keeps the speed limit for 1.9+ clients)
+            expect("C11 moving aura autoblock" + sfx, c11(5, level), level == 1 ? EnumSet.of(Check.AUTOBLOCK) : NONE, NONE);
+            expect("C12 tower scaffold" + sfx, c12(5, level), EnumSet.of(Check.SCAFFOLD), NONE);
         }
         LOG.info("ac synth done pass=" + pass + " fail=" + fail);
     }
@@ -270,6 +329,11 @@ public final class AcSelfTest {
 
     /** Legit block-hitting with a share of the drops never seen (merged by the server or the network). */
     static Sim l8(long seed, int level, double bunchedShare) {
+        return l8(seed, level, bunchedShare, 0.05);
+    }
+
+    /** Block-hitting while moving (pushed around by knockback: hurt every 10 ticks, so 0.2 b/t while "using"). */
+    static Sim l8(long seed, int level, double bunchedShare, double speed) {
         Sim s = new Sim(seed, level, true);
         s.held = 1;
         s.idle(60);
@@ -283,10 +347,119 @@ public final class AcSelfTest {
                     s.t.swing(s.tick);
                     s.t.hitLanded(s.tick, 2, 0f);
                 }
-                s.walk(0.05, 0, 0);
+                if (speed > 0.1 && i == 0 && h % 2 == 0) s.t.hurt(s.tick);
+                s.walk(speed, speed > 0.1 ? h * 37f : 0f, 0);
             }
         }
         s.idle(10);
+        return s;
+    }
+
+    /**
+     * A 1.9+ client on Hypixel stuck "blocking": the flag stays on while it sprints and hits; it only ends when the
+     * item is switched (sometimes the flag drop comes one tick before the new item). It right-clicks with the
+     * sword again after switching back.
+     */
+    static Sim l29(long seed, int level) {
+        Sim s = new Sim(seed, level, true);
+        s.held = 1;
+        s.sprint = true;
+        s.idle(60);
+        for (int k = 0; k < 8; k++) {
+            s.using = true;
+            int len = 60 + s.r.nextInt(120);
+            for (int i = 0; i < len; i++) {
+                if (i % 10 == 5) {
+                    s.t.swing(s.tick);
+                    s.t.hitLanded(s.tick, 2, 0f);
+                }
+                s.walk(0.28, k * 50f + i, 0);
+            }
+            s.using = false;
+            if (k % 2 == 1) s.walk(0.28, 0, 0);   // the drop one tick before the new item
+            s.held = 4;
+            for (int i = 0; i < 4 + s.r.nextInt(20); i++) s.walk(0.28, 0, 0);
+            s.held = 1;
+            for (int i = 0; i < 1 + s.r.nextInt(10); i++) {
+                if (i % 10 == 5) {
+                    s.t.swing(s.tick);
+                    s.t.hitLanded(s.tick, 2, 0f);
+                }
+                s.walk(0.28, 0, 0);
+            }
+        }
+        s.idle(20);
+        return s;
+    }
+
+    /** A legit jump-tower: one block per jump (about 10 ticks), sometimes with Jump Boost (a visible effect). */
+    static Sim l31(long seed, int level, int ticksPerBlock, float mul) {
+        Sim s = new Sim(seed, level, true);
+        s.held = 4;
+        s.mul = mul;
+        s.idle(60);
+        for (int k = 0; k < 3; k++) {
+            for (int b = 0; b < 16; b++) {
+                double rise = 1.0 / ticksPerBlock;
+                for (int i = 0; i < ticksPerBlock; i++) {
+                    if (i == ticksPerBlock / 2) {
+                        s.t.swing(s.tick);
+                        s.t.placedBelow(s.tick, 0, (int) Math.floor(s.y), 0);
+                    }
+                    s.ground = i == 0;
+                    s.step(0, rise, 0);
+                }
+            }
+            s.idle(40);
+        }
+        return s;
+    }
+
+    // ================================================================ cheats (new)
+
+    /**
+     * KillAura with AutoBlock and NoSlow: strafes at 0.25 b/t with the sword up the whole fight, hits every 10 ticks;
+     * between fights the sword goes down (the flag drops with the sword in hand).
+     */
+    static Sim c11(long seed, int level) {
+        Sim s = new Sim(seed, level, true);
+        s.held = 1;
+        s.sprint = true;
+        s.idle(60);
+        for (int f = 0; f < 6; f++) {
+            s.using = true;
+            for (int i = 0; i < 130; i++) {
+                if (i % 10 == 5) {
+                    s.t.swing(s.tick);
+                    s.t.hitLanded(s.tick, 2, 0f);
+                }
+                s.walk(0.25, f * 90f + i * 3f, 90f);
+            }
+            s.using = false;
+            for (int i = 0; i < 40; i++) s.walk(0.28, f * 90f, 0);
+        }
+        s.idle(20);
+        return s;
+    }
+
+    /** Tower scaffold: a block under the feet every 4 ticks, rising straight up, three towers of 12. */
+    static Sim c12(long seed, int level) {
+        Sim s = new Sim(seed, level, true);
+        s.held = 4;
+        s.idle(60);
+        for (int k = 0; k < 3; k++) {
+            for (int b = 0; b < 12; b++) {
+                for (int i = 0; i < 4; i++) {
+                    if (i == 1) {
+                        s.t.swing(s.tick);
+                        s.t.placedBelow(s.tick, 0, (int) Math.floor(s.y), 0);
+                    }
+                    s.ground = i == 0;
+                    s.step(0, 0.25, 0);
+                }
+            }
+            s.idle(40);
+        }
         return s;
     }
 
@@ -647,7 +820,241 @@ public final class AcSelfTest {
         return s;
     }
 
+    /** Sprinting at another speed (a replay played faster: 0.56 = 2x). */
+    static Sim l1(long seed, int level, double speed) {
+        Sim s = new Sim(seed, level, true);
+        s.sprint = true;
+        float dir = 0;
+        for (int i = 0; i < 600; i++) {
+            dir += (float) (s.r.nextGaussian() * 2);
+            s.walk(speed, dir, 0);
+        }
+        return s;
+    }
+
+    /** Turning around every 60 ticks with ground momentum, at half playback speed (half the distance per tick). */
+    static Sim l13slow(long seed, int level) {
+        Sim s = new Sim(seed, level, true);
+        s.sprint = true;
+        double vx = 0, vz = 0, f = Math.sqrt(0.546);
+        float look = 0;
+        for (int i = 0; i < 600; i++) {
+            if (i % 60 == 0) look += 180;
+            double a = 0.14 * (1 - f);
+            double ax = -Math.sin(Math.toRadians(look)) * a, az = Math.cos(Math.toRadians(look)) * a;
+            vx = vx * f + ax;
+            vz = vz * f + az;
+            s.yaw = look;
+            s.step(vx, 0, vz);
+        }
+        return s;
+    }
+
+    /**
+     * A newer client that keeps the sprint flag while eating: walking while eating (0.2x input), then sprint-jumping
+     * while eating (a jump adds 0.2 b/t, air x0.91, ground x0.546), with and without Speed II.
+     */
+    static Sim l24(long seed, int level) {
+        Sim s = new Sim(seed, level, true);
+        s.idle(60);
+        s.held = 2;
+        s.sprint = true;
+        for (int k = 0; k < 6; k++) {
+            s.mul = k % 2 == 0 ? 1f : 1.45f;
+            s.using = true;
+            for (int i = 0; i < 32; i++) s.walk(0.056 * s.mul, 0, 0);
+            s.using = false;
+            for (int i = 0; i < 20; i++) s.walk(0.28 * s.mul, 0, 0);
+            // jump-eating: the jump every 12 ticks at a phase that changes with the seed
+            s.using = true;
+            double v = 0.28 * s.mul;
+            int off = s.r.nextInt(12);
+            for (int i = 0; i < 32; i++) {
+                int ph = (i + off) % 12;
+                double yOff = 1.25 * Math.sin(Math.PI * ph / 12.0);
+                boolean ground = ph == 0;
+                if (ground) v = v * 0.546 + 0.026 * s.mul + 0.2;
+                else v = v * 0.91 + 0.0052;
+                s.ground = ground;
+                s.support = ground || yOff < 0.25;
+                s.y = 100 + yOff;
+                s.yaw = 0;
+                s.step(0, 0, v);
+            }
+            s.using = false;
+            s.ground = s.support = true;
+            s.y = 100;
+            for (int i = 0; i < 20; i++) s.walk(0.28, 0, 0);
+        }
+        s.mul = 1f;
+        return s;
+    }
+
+    /**
+     * Eating in a fight: eats 7-20 ticks, stops, hits, eats again (a share of the stop-hit-eat merged into one
+     * server tick, so the flag never drops); now and then an eat is finished (32 ticks).
+     */
+    static Sim l25(long seed, int level, double bunchedShare) {
+        Sim s = new Sim(seed, level, true);
+        s.held = 2;
+        s.idle(60);
+        for (int h = 0; h < 40; h++) {
+            int e = 7 + s.r.nextInt(14);
+            s.using = true;
+            for (int i = 0; i < e; i++) s.walk(0.05, 0, 0);
+            boolean bunched = s.r.nextDouble() < bunchedShare;
+            if (bunched) {
+                s.t.swing(s.tick);
+                s.t.hitLanded(s.tick, 2, 0f);
+                s.walk(0.05, 0, 0);
+            } else {
+                s.using = false;
+                int rel = 1 + s.r.nextInt(2);
+                for (int i = 0; i < rel; i++) {
+                    if (i == rel - 1) {
+                        s.t.swing(s.tick);
+                        s.t.hitLanded(s.tick, 2, 0f);
+                    }
+                    s.walk(0.1, 0, 0);
+                }
+            }
+            if (s.r.nextDouble() < 0.3) {
+                // finishes this eat: 32 ticks after the last (re)start
+                s.using = true;
+                for (int i = 0; i < 32; i++) s.walk(0.05, 0, 0);
+                s.using = false;
+                s.count--;
+                s.idle(4);
+            }
+        }
+        s.using = false;
+        s.idle(20);
+        return s;
+    }
+
+    /** Shooting a bow and punching in between (a share of "shoot, punch, draw again" merged into one tick). */
+    static Sim l26(long seed, int level, double bunchedShare) {
+        Sim s = new Sim(seed, level, true);
+        s.held = 3;
+        s.idle(60);
+        for (int h = 0; h < 40; h++) {
+            s.using = true;
+            int d = 10 + s.r.nextInt(16);
+            for (int i = 0; i < d; i++) s.walk(0.04, 0, 0);
+            if (s.r.nextDouble() < bunchedShare) {
+                s.t.swing(s.tick);
+                s.t.hitLanded(s.tick, 2, 0f);
+                s.walk(0.04, 0, 0);
+            } else {
+                s.using = false;
+                s.walk(0.1, 0, 0);
+                s.t.swing(s.tick);
+                s.t.hitLanded(s.tick, 2, 0f);
+                s.walk(0.1, 0, 0);
+            }
+        }
+        s.using = false;
+        s.idle(20);
+        return s;
+    }
+
+    /** The server never clears the eating flag after an eat: sprinting and fighting with a stale flag. */
+    static Sim l27(long seed, int level) {
+        Sim s = new Sim(seed, level, true);
+        s.held = 2;
+        s.idle(60);
+        for (int k = 0; k < 3; k++) {
+            s.using = true;
+            s.sprint = false;
+            for (int i = 0; i < 32; i++) s.walk(0.043, 0, 0);
+            s.sprint = true;   // the eat is over, the flag stays
+            for (int i = 0; i < 80; i++) {
+                if (i % 10 == 5) {
+                    s.t.swing(s.tick);
+                    s.t.hitLanded(s.tick, 2, 0f);
+                }
+                s.walk(0.28, 0, 0);
+            }
+            s.using = false;
+            s.sprint = false;
+            s.idle(10);
+        }
+        return s;
+    }
+
+    /** Sprint-jumping off an edge and eating while falling (sprint flag kept, momentum fades x0.91 in the air). */
+    static Sim l28(long seed, int level) {
+        Sim s = new Sim(seed, level, true);
+        s.held = 2;
+        s.idle(60);
+        for (int k = 0; k < 4; k++) {
+            s.mul = k % 2 == 0 ? 1f : 1.45f;
+            double v = k % 2 == 0 ? 0.6 : 0.85, vy = 0.42;
+            s.sprint = true;
+            s.using = true;
+            s.support = s.supportNear = s.ground = false;
+            for (int i = 0; i < 32; i++) {
+                v = v * 0.91;
+                vy = (vy - 0.08) * 0.98;
+                s.yaw = 0;
+                s.step(0, vy, v);
+            }
+            s.using = false;
+            s.sprint = false;
+            s.support = s.supportNear = s.ground = true;
+            s.idle(60);
+        }
+        s.mul = 1f;
+        return s;
+    }
+
     // ================================================================ cheats
+
+    /** KillAura while eating: keeps hitting every 10 ticks through whole 32-tick eats. */
+    static Sim c9(long seed, int level) {
+        Sim s = new Sim(seed, level, true);
+        s.held = 2;
+        s.idle(60);
+        for (int k = 0; k < 4; k++) {
+            s.using = true;
+            for (int i = 0; i < 32; i++) {
+                if (i % 10 == 5) {
+                    s.t.swing(s.tick);
+                    s.t.hitLanded(s.tick, 2, 0f);
+                }
+                s.walk(0.1, 0, 0);
+            }
+            s.using = false;
+            s.count--;   // the eat finished
+            s.idle(3);
+        }
+        s.idle(20);
+        return s;
+    }
+
+    /** NoSlow while sprint-jumping: the sprint flag stays on and it keeps bhop speed while eating / drawing a bow. */
+    static Sim c10(long seed, int level, int held) {
+        Sim s = new Sim(seed, level, true);
+        s.held = (byte) held;
+        s.sprint = true;
+        s.idle(60);
+        int n = held == 2 ? 32 : 60;
+        for (int k = 0; k < 3; k++) {
+            s.using = true;
+            for (int i = 0; i < n; i++) {
+                int ph = i % 12;
+                double yOff = 1.25 * Math.sin(Math.PI * ph / 12.0);
+                s.ground = ph == 0;
+                s.support = ph == 0 || yOff < 0.25;
+                s.supportNear = yOff < 1.0;
+                s.y = 100 + yOff;
+                s.walk(0.33, 0, 0);
+            }
+            s.using = false;
+            for (int i = 0; i < 10; i++) s.walk(0.33, 0, 0);
+        }
+        return s;
+    }
 
     static Sim c1(long seed, int level) {
         Sim s = new Sim(seed, level, true);

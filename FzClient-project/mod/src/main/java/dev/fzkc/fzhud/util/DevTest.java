@@ -105,6 +105,7 @@ public class DevTest {
         else if ("hudedit2".equals(MODE)) hudEdit2(mc, w);
         else if ("fixes".equals(MODE)) fixes(mc, w);
         else if ("anticheat".equals(MODE)) dev.fzkc.fzhud.anticheat.AcGameTest.tick(mc, w);
+        else if ("acreplay".equals(MODE)) dev.fzkc.fzhud.anticheat.AcGameTest.replayTick(mc, w);
         else if ("fzlink".equals(MODE)) {
             // /fzlink: a bad code shows the usage, a good one with an offline account says "Microsoft only"
             if (w == 40) net.minecraftforge.client.ClientCommandHandler.instance.executeCommand(mc.thePlayer, "/fzlink 12");
@@ -112,6 +113,7 @@ public class DevTest {
             if (w == 140) { LOG.info("fzlink done"); mc.shutdown(); }
         }
         else if ("tagalert".equals(MODE)) tagAlert(mc, w);
+        else if ("bwteam".equals(MODE)) bwTeam(mc, w);
         else if ("winkey".equals(MODE)) { if (w == 40) Modules.winKey.enabled = true; if (w == 1400) { Modules.winKey.enabled = false; LOG.info("winkey done"); mc.shutdown(); } }
     }
 
@@ -162,6 +164,136 @@ public class DevTest {
             LOG.info("tagalert done");
             mc.shutdown();
         }
+    }
+
+    private boolean teamChatBefore, teamTitleBefore, teamBadgeBefore;
+
+    /** Puts you into a made-up scoreboard team with this prefix (null = no team). */
+    private static void myTeam(Minecraft mc, String id, String prefix) {
+        net.minecraft.scoreboard.Scoreboard sb = mc.theWorld.getScoreboard();
+        String me = mc.thePlayer.getName();
+        if (sb.getPlayersTeam(me) != null) sb.removePlayerFromTeams(me);
+        if (prefix == null) return;
+        net.minecraft.scoreboard.ScorePlayerTeam t = sb.getTeam(id);
+        if (t == null) t = sb.createTeam(id);
+        t.setNamePrefix(prefix);
+        sb.addPlayerToTeam(me, id);
+    }
+
+    private static String prefixTeam(Minecraft mc, String prefix) {
+        net.minecraft.scoreboard.Scoreboard sb = mc.theWorld.getScoreboard();
+        String id = "fzpfx" + Integer.toHexString(prefix.hashCode());
+        net.minecraft.scoreboard.ScorePlayerTeam t = sb.getTeam(id);
+        if (t == null) t = sb.createTeam(id);
+        t.setNamePrefix(prefix);
+        dev.fzkc.fzhud.feature.BedwarsTeam.Team r = dev.fzkc.fzhud.feature.BedwarsTeam.ofPrefix(t);
+        return r == null ? "none" : r.word;
+    }
+
+    /**
+     * -Dfzclient.uitest=bwteam: your team colour at a made-up Bed Wars start. A grey waiting-lobby team is not taken,
+     * the "§cR " team gives Red once (a second start line does not repeat it), the badge, the sidebar's "YOU" line when
+     * there is no team (Blue), English (Green), and giving up after 10 s. Pictures: screenshots/bwteam_*.png.
+     */
+    private void bwTeam(Minecraft mc, int w) {
+        dev.fzkc.fzhud.hud.HudElement badge = hud("teamcolor");
+        if (w == 30) {
+            saveHud();
+            badge.resetPosition();   // an earlier run may have saved another place
+            teamChatBefore = Modules.chat.enabled;
+            teamTitleBefore = Modules.bwTeamTitle.value;
+            teamBadgeBefore = Modules.bwTeamBadge.value;
+            langBefore = Modules.langChoice.index;
+            Modules.langChoice.index = 0;
+            Modules.chat.enabled = true;
+            Modules.bwTeamTitle.value = true;
+            Modules.bwTeamBadge.value = false;
+            dev.fzkc.fzhud.feature.BedwarsTeam.devOn = true;
+            dev.fzkc.fzhud.stats.TagAlert.devPhase(0);   // the waiting lobby
+            mc.thePlayer.rotationPitch = -10;
+            mc.gameSettings.thirdPersonView = 0;
+            LOG.info("bwteam prefixes: §cR =" + prefixTeam(mc, "§cR ") + " §9B=" + prefixTeam(mc, "§9B") + " §c§lR§r =" + prefixTeam(mc, "§c§lR§r ")
+                    + " §8S =" + prefixTeam(mc, "§8S ") + " §7G =" + prefixTeam(mc, "§7G ") + " §fW =" + prefixTeam(mc, "§fW ")
+                    + " §7=" + prefixTeam(mc, "§7") + " §7[VIP] =" + prefixTeam(mc, "§7[VIP] ") + " §cB =" + prefixTeam(mc, "§cB ")
+                    + " §a[MVP+] =" + prefixTeam(mc, "§a[MVP+] ") + " R (no colour)=" + prefixTeam(mc, "R ")
+                    + " (want Red Blue Red Gray Gray White none none none none Red)");
+            myTeam(mc, "fzwait", "§7");
+            sidebar(mc, "§7 11/30/26 §8m12A", " ", "§fMap: §aLighthouse", "§fPlayers: §a7/8", "  ", "§fStarting in §a5s", "   ", "§ewww.hypixel.net");
+        }
+        if (w == 80) {
+            LOG.info("bwteam waiting team=" + name(dev.fzkc.fzhud.feature.BedwarsTeam.team()) + " titles=" + dev.fzkc.fzhud.feature.BedwarsTeam.devTitles + " (want none 0)");
+            myTeam(mc, "fzred", "§cR ");
+            sidebar(mc, bwLines("§fDiamond II in §a4:59"));
+            serverChat(mc, "§f§l    Protect your bed and destroy the enemy beds.");
+            dev.fzkc.fzhud.stats.TagAlert.devPhase(1);
+        }
+        if (w == 110) shot(mc, "bwteam_title_pop");
+        if (w == 125) {
+            LOG.info("bwteam start team=" + name(dev.fzkc.fzhud.feature.BedwarsTeam.team()) + " from=" + dev.fzkc.fzhud.feature.BedwarsTeam.devFrom
+                    + " titles=" + dev.fzkc.fzhud.feature.BedwarsTeam.devTitles + " (want Red team 1)");
+            shot(mc, "bwteam_title");
+        }
+        if (w == 140) serverChat(mc, "§f§l    Protect your bed and destroy the enemy beds.");   // once per game
+        if (w == 200) {
+            LOG.info("bwteam second start line titles=" + dev.fzkc.fzhud.feature.BedwarsTeam.devTitles + " (want 1)");
+            Modules.bwTeamBadge.value = true;
+        }
+        if (w == 230) {
+            LOG.info("bwteam badge setting on: hud enabled=" + badge.enabled + " active=" + badge.active() + " (want true true)");
+            shot(mc, "bwteam_badge");
+            // a new game with no team: the sidebar's YOU line (Blue)
+            myTeam(mc, null, null);
+            sidebar(mc, "§7 11/30/26 §8m12A", " ", "§fDiamond II in §a4:59", "  ", "§cR §fRed: §a✔", "§9B §fBlue: §a✔ §7YOU", "   ", "§ewww.hypixel.net");
+            dev.fzkc.fzhud.feature.BedwarsTeam.devNewGame();
+        }
+        if (w == 262) shot(mc, "bwteam_sidebar");
+        if (w == 270) {
+            LOG.info("bwteam sidebar team=" + name(dev.fzkc.fzhud.feature.BedwarsTeam.team()) + " from=" + dev.fzkc.fzhud.feature.BedwarsTeam.devFrom
+                    + " titles=" + dev.fzkc.fzhud.feature.BedwarsTeam.devTitles + " (want Blue sidebar 2)");
+            // the HUD switch turned off: the page switch follows
+            badge.enabled = false;
+        }
+        if (w == 275) {
+            LOG.info("bwteam hud off: setting=" + Modules.bwTeamBadge.value + " (want false)");
+            Modules.bwTeamBadge.value = true;
+            Modules.langChoice.index = 1;
+            myTeam(mc, "fzgreen", "§aG ");
+            dev.fzkc.fzhud.feature.BedwarsTeam.devNewGame();
+        }
+        if (w == 305) {
+            LOG.info("bwteam english team=" + name(dev.fzkc.fzhud.feature.BedwarsTeam.team()) + " titles=" + dev.fzkc.fzhud.feature.BedwarsTeam.devTitles + " (want Green team 3)");
+            shot(mc, "bwteam_title_en");
+        }
+        if (w == 400) {
+            shot(mc, "bwteam_badge_en");
+            // nothing to find: gives up after 10 s, no title
+            Modules.langChoice.index = 0;
+            myTeam(mc, "fzwait", "§7");
+            sidebar(mc, "§7 11/30/26 §8m12A", " ", "§fDiamond II in §a4:59", "  ", "§cR §fRed: §a✔", "   ", "§ewww.hypixel.net");
+            dev.fzkc.fzhud.feature.BedwarsTeam.devNewGame();
+        }
+        if (w == 640) {
+            LOG.info("bwteam nothing found team=" + name(dev.fzkc.fzhud.feature.BedwarsTeam.team()) + " titles=" + dev.fzkc.fzhud.feature.BedwarsTeam.devTitles + " active=" + badge.active() + " (want none 3 false)");
+            myTeam(mc, "fzred", "§cR ");   // too late: it gave up
+        }
+        if (w == 680) {
+            LOG.info("bwteam after giving up team=" + name(dev.fzkc.fzhud.feature.BedwarsTeam.team()) + " titles=" + dev.fzkc.fzhud.feature.BedwarsTeam.devTitles + " (want none 3)");
+            dev.fzkc.fzhud.feature.BedwarsTeam.devOn = false;
+            LOG.info("bwteam not on Hypixel: badge active=" + badge.active() + " (want false)");
+            dev.fzkc.fzhud.stats.TagAlert.devOff();
+            myTeam(mc, null, null);
+            restoreHud();
+            Modules.chat.enabled = teamChatBefore;
+            Modules.bwTeamTitle.value = teamTitleBefore;
+            Modules.bwTeamBadge.value = teamBadgeBefore;
+            restoreLang();
+            LOG.info("bwteam done");
+            mc.shutdown();
+        }
+    }
+
+    private static String name(dev.fzkc.fzhud.feature.BedwarsTeam.Team t) {
+        return t == null ? "none" : t.word + " team";
     }
 
     /** FastStart: everything loaded at the title screen, one line each (to compare a start with and without it). */

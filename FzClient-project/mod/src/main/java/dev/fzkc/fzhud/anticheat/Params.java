@@ -14,6 +14,12 @@ public final class Params {
     public boolean special;
     /** False while the server or this client lags: samples are kept but nothing is judged. */
     public boolean judge = true;
+    /**
+     * False while watching a Hypixel replay whose playback speed is not known to be 1x (or paused): every check that
+     * measures speed or time is off then (AutoBlock uses a speed limit and tick counts too); only Omni Sprint
+     * (direction) is judged.
+     */
+    public boolean rateSafe = true;
     public Listener listener;
 
     public Params() {

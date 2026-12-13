@@ -103,10 +103,21 @@ public final class AntiCheat implements Params.Listener {
             "COPS AND CRIMS", "MURDER"};
 
     static int tick;
-    private static int worldTick, pauseUntil, userActiveTick = -1000, gameCheckTick = -1000;
+    private static int worldTick, pauseUntil, userActiveTick = -1000, gameCheckTick = -1000, replayCheckTick = -1000;
     private static long lastNanos;
-    private static boolean pvpGame, special;
+    private static boolean pvpGame, special, menuOpen;
     private static World lastWorld;
+
+    /** Watching a Hypixel replay (ReplayState): the replayed players (server NPCs) are watched instead of real ones. */
+    static boolean replayMode;
+    /** Why the detection is on or off right now (Lang key, shown by /fzac debug). */
+    private static String status = "";
+    /** /fzac debug: the status lines drawn on the screen (rebuilt twice a second). */
+    static boolean debug;
+    private static final java.util.List<String> DEBUG_LINES = new java.util.ArrayList<String>();
+    private static final org.apache.logging.log4j.Logger LOG = org.apache.logging.log4j.LogManager.getLogger("FzClient-AC");
+    /** The second replay diagnostics dump (10 s after the replay was found), -1 = none waiting. */
+    private static int diagAt = -1;
 
     private static final Map<Integer, Track> TRACKS = new HashMap<Integer, Track>();
     /** Last swing tick of every other player (also the ones not watched: they can be the real attacker). */
@@ -128,6 +139,8 @@ public final class AntiCheat implements Params.Listener {
     /** A flagged player: kept by tab UUID. */
     static final class Flag {
         String name;
+        /** Seen in a replay (the alert says so). */
+        boolean replay;
         final EnumSet<Check> checks = EnumSet.noneOf(Check.class);
         final Map<Check, String> evText = new EnumMap<Check, String>(Check.class);
         final Map<Check, Object[]> evArgs = new EnumMap<Check, Object[]>(Check.class);
@@ -154,10 +167,10 @@ public final class AntiCheat implements Params.Listener {
         long t0 = System.nanoTime();
         try {
             if (mc.theWorld != lastWorld) worldChanged(mc);
-            boolean on = Modules.stats.enabled && Modules.cheatOn.get() && mc.theWorld != null && mc.thePlayer != null
-                    && mc.getNetHandler() != null;
-            if (on && !devForce) on = dev.fzkc.fzhud.stats.Stats.onHypixel() && !dev.fzkc.fzhud.stats.Stats.lobby && game(mc);
-            else if (on) game(mc);
+            boolean on = gate(mc);
+            watchMenu(mc);
+            if (AcRecorder.on() && (!on || AcRecorder.expired(tick))) stopRecording(mc, on ? "10分たったので" : "チート検知が止まったので");
+            if (debug && tick % 10 == 0) buildDebug(mc);
             if (!on) {
                 if (ACTIVE) {
                     ACTIVE = false;
@@ -176,7 +189,13 @@ public final class AntiCheat implements Params.Listener {
             // this client or the server lagging: judge nothing for 2 s
             if (lastNanos != 0 && t0 - lastNanos > 250_000_000L) pauseUntil = tick + 40;
             lastNanos = t0;
-            if (dev.fzkc.fzhud.util.Tracker.tpsValue() < 17f) pauseUntil = tick + 40;
+            // a replay's time updates follow the playback, not the server's tick rate
+            if (!replayMode && dev.fzkc.fzhud.util.Tracker.tpsValue() < 17f) pauseUntil = tick + 40;
+            if (replayMode && ReplayState.isPaused()) pauseUntil = tick + 40;
+            if (diagAt >= 0 && tick >= diagAt) {
+                diagAt = -1;
+                logReplay(mc, "10 s later");
+            }
             EntityPlayerSP me = mc.thePlayer;
             if (me.isSwingInProgress || mc.gameSettings.keyBindUseItem.isKeyDown()) userActiveTick = tick;
             fillParams();
@@ -191,8 +210,234 @@ public final class AntiCheat implements Params.Listener {
         }
     }
 
+    /**
+     * Should the players be watched now? On in a Hypixel PvP game (not a lobby) and in a Hypixel replay. Sets
+     * status (why / why not) and replayMode.
+     */
+    private static boolean gate(Minecraft mc) {
+        if (!(Modules.stats.enabled && Modules.cheatOn.get())) {
+            status = "設定でオフ";
+            replayMode = false;
+            return false;
+        }
+        if (mc.theWorld == null || mc.thePlayer == null || mc.getNetHandler() == null) {
+            status = "ワールドにいない";
+            replayMode = false;
+            return false;
+        }
+        boolean hy = devForce || dev.fzkc.fzhud.stats.Stats.onHypixel();
+        if (!hy) {
+            status = "Hypixel ではない";
+            replayMode = false;
+            return false;
+        }
+        if (tick - replayCheckTick >= 20 && (!devForce || ReplayState.devForce)) {
+            replayCheckTick = tick;
+            if (ReplayState.evaluate(mc)) {
+                logReplay(mc, "found");
+                diagAt = tick + 200;
+            }
+        }
+        if (devForce && !ReplayState.devForce) ReplayState.active = false;
+        if (replayMode != ReplayState.active) {
+            // the players watched change completely (NPCs <-> real players): start over
+            replayMode = ReplayState.active;
+            TRACKS.clear();
+            gameCheckTick = -1000;
+        }
+        boolean pvp = game(mc);
+        if (replayMode) {
+            status = special ? "リプレイ (ゲームが不明か能力のあるモード・一部の判定だけ)" : "リプレイ";
+            return true;
+        }
+        if (devForce) {
+            status = "テスト";
+            return true;
+        }
+        if (dev.fzkc.fzhud.stats.Stats.lobby) {
+            status = "ロビー (または場所を確認中)";
+            return false;
+        }
+        if (!pvp) {
+            status = "PvP のゲームではない";
+            return false;
+        }
+        status = special ? "能力のあるモード (一部の判定だけ)" : "PvP のゲーム";
+        return true;
+    }
+
+    /**
+     * A chest-style menu opened on Hypixel (not your own inventory): in a replay the speed or position may be changed
+     * there without an item click (ReplayState.onMenu). Once per opening.
+     */
+    private static void watchMenu(Minecraft mc) {
+        net.minecraft.client.gui.GuiScreen s = mc.currentScreen;
+        boolean menu = s instanceof net.minecraft.client.gui.inventory.GuiContainer
+                && !(s instanceof net.minecraft.client.gui.inventory.GuiInventory)
+                && !(s instanceof net.minecraft.client.gui.inventory.GuiContainerCreative);
+        if (menu && !menuOpen && mc.theWorld != null && featureOn() && (devForce || dev.fzkc.fzhud.stats.Stats.onHypixel())) {
+            ReplayState.onMenu();
+        }
+        menuOpen = menu;
+    }
+
+    /** Playback was paused, moved or changed speed: what was seen so far no longer joins up. */
+    static void onSeek(boolean jump) {
+        TRACKS.clear();
+        SWINGS.clear();
+        HURT_AT.clear();
+        MOVED.clear();
+        USE_OFF.clear();
+        pendTarget = -1;
+        pauseUntil = tick + (jump ? 60 : 40);
+    }
+
+    /** A time update from the server (main thread only). */
+    public static void onTime(long totalWorldTime) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (!mc.isCallingFromMinecraftThread()) return;
+        ReplayState.onTime(totalWorldTime, System.nanoTime());
+    }
+
+    /** Your own right-clicks in a replay: the speed / pause / seek items. */
+    @SubscribeEvent
+    public void onInteract(net.minecraftforge.event.entity.player.PlayerInteractEvent e) {
+        Minecraft mc = Minecraft.getMinecraft();
+        // also before the replay is recognised (remembered by ReplayState: the replay then does not start at 1x)
+        if (!featureOn() || mc.theWorld == null || e.entityPlayer != mc.thePlayer
+                || e.action == net.minecraftforge.event.entity.player.PlayerInteractEvent.Action.LEFT_CLICK_BLOCK) return;
+        if (!ReplayState.active && !devForce && !dev.fzkc.fzhud.stats.Stats.onHypixel()) return;
+        ItemStack st = mc.thePlayer.getHeldItem();
+        if (st != null) ReplayState.onUse(st.getDisplayName());
+    }
+
+    /** The action bar in a replay may show the playback speed ("Speed: 2x"); recorded chat is never read. */
+    @SubscribeEvent
+    public void onActionBar(net.minecraftforge.client.event.ClientChatReceivedEvent e) {
+        if (e.type != 2 || !ReplayState.active || e.message == null) return;
+        String n = ReplayState.strip(e.message.getUnformattedText()).toUpperCase(Locale.ROOT);
+        ReplayState.lastActionBar = n;
+        if (n.contains("SPEED") && !n.contains("INCREASE") && !n.contains("DECREASE")) {
+            ReplayState.textIdx = -1;
+            ReplayState.speedFromText(n);
+        }
+    }
+
+    private static void logReplay(Minecraft mc, String when) {
+        try {
+            LOG.info("[replay " + when + "] status=" + status);
+            for (String l : ReplayState.describe(mc)) LOG.info("[replay] " + l);
+            for (String l : playerLines(mc, 8)) LOG.info("[replay] " + l);
+        } catch (Exception e) {
+            LOG.warn("replay diagnostics failed", e);
+        }
+    }
+
+    /** What is known of the other players (for the replay diagnostics). */
+    static java.util.List<String> playerLines(Minecraft mc, int max) {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        if (mc.theWorld == null || mc.getNetHandler() == null) return out;
+        int n = 0;
+        for (EntityPlayer pl : mc.theWorld.playerEntities) {
+            if (!(pl instanceof EntityOtherPlayerMP)) continue;
+            if (n++ >= max) break;
+            EntityOtherPlayerMP p = (EntityOtherPlayerMP) pl;
+            UUID id = p.getUniqueID();
+            NetworkPlayerInfo info = mc.getNetHandler().getPlayerInfo(id);
+            Track t = TRACKS.get(p.getEntityId());
+            out.add("player '" + ReplayState.strip(p.getName()) + "' uuidv=" + (id == null ? -1 : id.version()) + " tab=" + (info != null)
+                    + (info != null ? " gm=" + info.getGameType() + " viewer=" + ReplayState.isViewer(info) : "")
+                    + " invis=" + p.isInvisible() + " sprint=" + p.isSprinting() + " sneak=" + p.isSneaking() + " using=" + p.isEating()
+                    + " held=" + held(p.getHeldItem()) + " watched=" + (t != null) + (t != null ? " swings=" + Math.min(t.swingN, 32)
+                    + " lastHurt=" + (t.lastHurt == Track.NEVER ? "-" : String.valueOf(tick - t.lastHurt)) : ""));
+        }
+        return out;
+    }
+
+    private static void stopRecording(Minecraft mc, String why) {
+        java.io.File f = AcRecorder.stop();
+        if (f != null && mc.thePlayer != null) {
+            mc.thePlayer.addChatMessage(new ChatComponentText(PREFIX + (why.isEmpty() ? "" : Lang.t(why) + " ")
+                    + Lang.f("記録を止めました: {0}", f.getAbsolutePath())));
+        }
+    }
+
+    /** /fzac rec [name]: starts or stops the recorder. */
+    static void toggleRecording(Minecraft mc, String name) {
+        if (AcRecorder.on()) {
+            stopRecording(mc, "");
+            return;
+        }
+        if (!ACTIVE) {
+            // it would stop again on the next tick with an empty file
+            mc.thePlayer.addChatMessage(new ChatComponentText(PREFIX + "§e" + Lang.f("今はチート検知が止まっています: {0}", Lang.t(status))));
+            return;
+        }
+        java.io.File f = AcRecorder.start(mc, name, tick);
+        if (f == null) {
+            mc.thePlayer.addChatMessage(new ChatComponentText(PREFIX + "§c" + Lang.t("記録のファイルを作れませんでした")));
+            return;
+        }
+        mc.thePlayer.addChatMessage(new ChatComponentText(PREFIX + Lang.f("記録を始めました (もう一度 /fzac rec で止める・最長10分): {0}", f.getAbsolutePath())));
+    }
+
+    // ---------------------------------------------------------------- /fzac debug
+
+    private static void buildDebug(Minecraft mc) {
+        DEBUG_LINES.clear();
+        DEBUG_LINES.add("§b" + Lang.t("チート検知") + " §7: " + (ACTIVE ? "§a" + Lang.t("動作中") : "§c" + Lang.t("停止中")) + " §7(" + Lang.t(status) + ")");
+        if (replayMode) DEBUG_LINES.add("§7" + ReplayState.summary());
+        if (ACTIVE) {
+            String line = "§7" + Lang.f("見ている人: {0}", TRACKS.size());
+            if (tick < pauseUntil || worldTick <= 100) line += " §e" + Lang.t("判定を一時停止中 (ラグ・準備中)");
+            if (AcRecorder.on()) line += " §c● REC";
+            DEBUG_LINES.add(line);
+            java.util.List<Track> list = new java.util.ArrayList<Track>(TRACKS.values());
+            if (mc.thePlayer != null) {
+                final double px = mc.thePlayer.posX, pz = mc.thePlayer.posZ;
+                java.util.Collections.sort(list, (a, b) -> {
+                    int c = Float.compare(Checks.score(b, PARAMS), Checks.score(a, PARAMS));
+                    if (c != 0) return c;
+                    return Double.compare(dist(a, px, pz), dist(b, px, pz));
+                });
+            }
+            for (int i = 0; i < Math.min(5, list.size()); i++) {
+                Track t = list.get(i);
+                String p = Checks.progress(t, PARAMS);
+                DEBUG_LINES.add("§f" + (t.name == null ? "?" : t.name) + (p.isEmpty() ? " §8-" : p));
+            }
+        } else if (AcRecorder.on()) {
+            DEBUG_LINES.add("§c● REC");
+        }
+    }
+
+    private static double dist(Track t, double px, double pz) {
+        if (t.size == 0) return 1e9;
+        Sample s = t.at(0);
+        return (s.x - px) * (s.x - px) + (s.z - pz) * (s.z - pz);
+    }
+
+    @SubscribeEvent
+    public void onOverlay(net.minecraftforge.client.event.RenderGameOverlayEvent.Post e) {
+        if (!debug || e.type != net.minecraftforge.client.event.RenderGameOverlayEvent.ElementType.ALL || DEBUG_LINES.isEmpty()) return;
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.gameSettings.showDebugInfo) return;
+        FontRenderer fr = mc.fontRendererObj;
+        int y = e.resolution.getScaledHeight() / 3;
+        for (String l : DEBUG_LINES) {
+            fr.drawStringWithShadow(l, 3, y, 0xFFFFFF);
+            y += 10;
+        }
+    }
+
     private static void worldChanged(Minecraft mc) {
         lastWorld = mc.theWorld;
+        ReplayState.worldReset();
+        menuOpen = false;
+        replayMode = false;
+        replayCheckTick = -1000;
+        diagAt = -1;
+        if (AcRecorder.on()) stopRecording(mc, "ワールドが変わったので");
         TRACKS.clear();
         SWINGS.clear();
         HURT_AT.clear();
@@ -229,18 +474,42 @@ public final class AntiCheat implements Params.Listener {
         title = title == null ? "" : title.toUpperCase(Locale.ROOT);
         String raw = dev.fzkc.fzhud.stats.Stats.rawMode;
         raw = raw == null ? "" : raw.toUpperCase(Locale.ROOT);
+        // a replay's sidebar names the recorded game in its "Game: ..." / "Mode: ..." lines
+        if (replayMode) title = title + " " + ReplayState.gameLine.toUpperCase(Locale.ROOT);
         pvpGame = false;
         for (String s : PVP_TITLES) if (title.contains(s)) pvpGame = true;
         special = false;
         for (String s : SPECIAL) if (raw.contains(s) || title.contains(s)) special = true;
+        // a replay has no Hypixel mode name: unless its sidebar names a plain PvP game, it counts as a mode with
+        // abilities (only AutoBlock and NoSlow, which hold in any mode)
+        if (replayMode && replaySpecial(ReplayState.gameLine)) special = true;
         return pvpGame;
+    }
+
+    /** In a replay: is the recorded game unknown, not a PvP game, or a mode with abilities? */
+    static boolean replaySpecial(String gameLine) {
+        String g = gameLine == null ? "" : gameLine.toUpperCase(Locale.ROOT);
+        boolean pvp = false;
+        for (String s : PVP_TITLES) if (g.contains(s)) pvp = true;
+        if (!pvp) return true;
+        for (String s : SPECIAL) if (g.contains(s)) return true;
+        return false;
     }
 
     private static void fillParams() {
         PARAMS.level = Modules.cheatLevel.get();
         for (Check c : Check.ALL) PARAMS.on[c.ordinal()] = enabled(c);
-        PARAMS.special = special && !devForce;
+        PARAMS.special = special && (!devForce || replayMode);
         PARAMS.judge = tick >= pauseUntil && worldTick > 100;
+        PARAMS.rateSafe = true;
+        if (replayMode) {
+            // the camera cannot hit anyone
+            PARAMS.on[Check.VELOCITY.ordinal()] = false;
+            PARAMS.rateSafe = ReplayState.normalSpeed();
+            if (!PARAMS.rateSafe) {
+                for (Check c : new Check[]{Check.AUTOBLOCK, Check.NOSLOW, Check.SCAFFOLD, Check.SPEED, Check.FLY, Check.KILLAURA}) PARAMS.on[c.ordinal()] = false;
+            }
+        }
         PARAMS.listener = INSTANCE;
     }
 
@@ -262,14 +531,25 @@ public final class AntiCheat implements Params.Listener {
         NetHandlerPlayClient nh = mc.getNetHandler();
         UUID self = mc.thePlayer.getUniqueID();
         World w = mc.theWorld;
+        boolean rec = AcRecorder.on();
+        int recN = 0;
+        double recMax = 64 * 64;
+        if (rec && AcRecorder.only == null) {
+            // the 12 nearest watched players only
+            java.util.List<Double> ds = new java.util.ArrayList<Double>();
+            for (EntityPlayer pl : w.playerEntities) if (pl instanceof EntityOtherPlayerMP) ds.add(pl.getDistanceSqToEntity(mc.thePlayer));
+            java.util.Collections.sort(ds);
+            if (ds.size() > AcRecorder.MAX_PLAYERS) recMax = Math.min(recMax, ds.get(AcRecorder.MAX_PLAYERS - 1));
+        }
         for (EntityPlayer pl : w.playerEntities) {
             if (!(pl instanceof EntityOtherPlayerMP)) continue;
             EntityOtherPlayerMP p = (EntityOtherPlayerMP) pl;
             int id = p.getEntityId();
             if (!watchable(p, nh, self)) continue;   // not fed: when it comes back it starts over (warm-up)
             Track t = TRACKS.get(id);
-            if (t == null || !t.id.equals(p.getUniqueID())) {
-                t = new Track(p.getUniqueID(), p.getName(), id, tick);
+            UUID key = keyFor(p.getUniqueID(), p.getName());
+            if (t == null || !t.id.equals(key)) {
+                t = new Track(key, nameOf(p, nh), id, tick);
                 TRACKS.put(id, t);
             } else if (t.lastSeen < tick - 1) {
                 t.restart(tick);
@@ -288,6 +568,7 @@ public final class AntiCheat implements Params.Listener {
             s.sneak = p.isSneaking();
             s.using = p.isEating() && !USE_OFF.contains(id);
             s.held = held(p.getHeldItem());
+            s.heldCount = p.getHeldItem() == null ? 0 : (byte) Math.min(127, p.getHeldItem().stackSize);
             s.speedMul = speedMul(p);
             s.riding = p.ridingEntity != null;
             if (!s.updated && t.size > 0 && t.at(0).tick == tick - 1) {
@@ -306,6 +587,12 @@ public final class AntiCheat implements Params.Listener {
             }
             s.entityBelow = t.flyRun >= 10 && PARAMS.on(Check.FLY) && entityBelow(w, p, s);
             Checks.tick(t, s, PARAMS);
+            if (rec && AcRecorder.wants(t) && recN < AcRecorder.MAX_PLAYERS
+                    && (AcRecorder.only != null || p.getDistanceSqToEntity(mc.thePlayer) <= recMax)) {
+                recN++;
+                AcRecorder.row(t, t.at(0), t.swungIn(tick, tick), t.lastHurt == tick, replayMode,
+                        replayMode ? ReplayState.speedText() + (ReplayState.isPaused() ? "p" : "") : "1x", PARAMS.judge);
+            }
         }
         MOVED.clear();
         USE_OFF.clear();
@@ -316,14 +603,58 @@ public final class AntiCheat implements Params.Listener {
         }
     }
 
-    /** Never watched: you, NPCs, spectators, invisible / sleeping / dead / riding players. */
+    /**
+     * Never watched: you, spectators, invisible / sleeping / dead / riding players. In a live game NPCs (no tab
+     * entry / UUID version 2) are never watched; in a replay it is the other way round: the replayed players ARE
+     * server NPCs (UUID version 2, often without a tab entry), and real players there (other viewers, version 4,
+     * "[Viewer]" in the tab) are not watched. Your own camera body is never an EntityOtherPlayerMP.
+     */
     private static boolean watchable(EntityOtherPlayerMP p, NetHandlerPlayClient nh, UUID self) {
         UUID id = p.getUniqueID();
-        if (id == null || id.equals(self) || id.version() == 2) return false;
+        if (id == null || id.equals(self)) return false;
         NetworkPlayerInfo info = nh.getPlayerInfo(id);
-        if (info == null || info.getGameType() == WorldSettings.GameType.SPECTATOR) return false;
+        if (replayMode) {
+            if (id.version() != 2) return false;
+            if (info != null && (info.getGameType() == WorldSettings.GameType.SPECTATOR || ReplayState.isViewer(info))) return false;
+        } else {
+            if (id.version() == 2 || info == null || info.getGameType() == WorldSettings.GameType.SPECTATOR) return false;
+        }
         return !p.isInvisible() && !p.isSpectator() && !p.isPlayerSleeping() && !p.isDead && p.getHealth() > 0f
                 && p.ridingEntity == null;
+    }
+
+    /** A plain player name ("Steve_12"), or null when the text is not one. */
+    static String cleanName(String raw) {
+        String n = ReplayState.strip(raw).trim();
+        return n.matches("[A-Za-z0-9_]{1,16}") ? n : null;
+    }
+
+    /**
+     * The key a player's flags are kept under: the UUID; in a replay the name instead (a replayed player is a new
+     * NPC, maybe with a new UUID, each time the replay is moved back).
+     */
+    static UUID keyFor(UUID id, String rawName) {
+        if (replayMode && id != null && id.version() == 2) {
+            String n = cleanName(rawName);
+            if (n != null) return UUID.nameUUIDFromBytes(("replay:" + n.toLowerCase(Locale.ROOT)).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        return id;
+    }
+
+    /** The name shown in alerts; null when a replayed player has no readable name (watched, but never named). */
+    private static String nameOf(EntityOtherPlayerMP p, NetHandlerPlayClient nh) {
+        if (!replayMode) return p.getName();
+        String n = cleanName(p.getName());
+        if (n != null) return n;
+        NetworkPlayerInfo info = nh.getPlayerInfo(p.getUniqueID());
+        if (info != null) {
+            n = cleanName(info.getGameProfile().getName());
+            if (n == null && info.getDisplayName() != null) {
+                String[] words = ReplayState.strip(info.getDisplayName().getUnformattedText()).trim().split(" ");
+                n = cleanName(words[words.length - 1]);
+            }
+        }
+        return n;
     }
 
     private static byte held(ItemStack st) {
@@ -613,11 +944,13 @@ public final class AntiCheat implements Params.Listener {
             f = new Flag();
             FLAGS.put(t.id, f);
         }
-        f.name = t.name;
+        if (t.name != null) f.name = t.name;
+        f.replay = replayMode;
         f.checks.add(c);
         f.evText.put(c, t.evidenceTemplate(c));
         f.evArgs.put(c, t.evidenceArgs(c));
-        if (ALERTED.add(t.id + ":" + c.code)) QUEUE.add(new Object[]{t.id, c});
+        // a replayed player without a readable name gets the nametag mark only
+        if (f.name != null && ALERTED.add(t.id + ":" + c.code)) QUEUE.add(new Object[]{t.id, c});
     }
 
     private static String evidence(Flag f, Check c) {
@@ -643,7 +976,9 @@ public final class AntiCheat implements Params.Listener {
         String name = info != null ? info.getGameProfile().getName() : f.name;
         String shown = info != null ? ScorePlayerTeam.formatPlayerName(info.getPlayerTeam(), name) : name;
         String ev = evidence(f, c);
-        ChatComponentText line = new ChatComponentText(PREFIX
+        String where = f.replay ? "§7[" + Lang.t("リプレイ") + (ReplayState.active && ReplayState.speedKnown
+                ? " " + ReplayState.speedText() : "") + "]§r " : "";
+        ChatComponentText line = new ChatComponentText(PREFIX + where
                 + Lang.f("{0} が {1} の疑い", shown + "§r", c.colour + Lang.t(c.ja) + " [" + c.code + "]§r") + " §8(" + ev + ")");
         HoverEvent hover = new HoverEvent(HoverEvent.Action.SHOW_TEXT, new ChatComponentText(
                 "§7" + ev + "\n§7" + Lang.t("クリックで /wdr を入力 (送信はしません)") + "\n§8" + Lang.t("/fzac で一覧")));
@@ -667,7 +1002,7 @@ public final class AntiCheat implements Params.Listener {
      */
     public static String tabBadges(NetworkPlayerInfo info) {
         if (FLAGS.isEmpty() || info == null || !featureOn() || !Modules.cheatTab.get()) return "";
-        Flag f = FLAGS.get(info.getGameProfile().getId());
+        Flag f = FLAGS.get(keyFor(info.getGameProfile().getId(), info.getGameProfile().getName()));
         if (f == null) return "";
         StringBuilder sb = new StringBuilder();
         for (Check c : f.checks) if (enabled(c)) sb.append(' ').append(c.colour).append(c.code);
@@ -680,9 +1015,12 @@ public final class AntiCheat implements Params.Listener {
         if (FLAGS.isEmpty() || !(e.entity instanceof EntityOtherPlayerMP)) return;
         if (!Modules.stats.enabled || !Modules.cheatOn.get() || !Modules.cheatNametag.get()) return;
         EntityOtherPlayerMP p = (EntityOtherPlayerMP) e.entity;
-        Flag f = FLAGS.get(p.getUniqueID());
+        Flag f = FLAGS.get(keyFor(p.getUniqueID(), p.getName()));
         Minecraft mc = Minecraft.getMinecraft();
-        if (f == null || p.isSneaking() || p.isInvisibleToPlayer(mc.thePlayer) || !dev.fzkc.fzhud.feature.Nametags.canRender(p)) return;
+        if (f == null || p.isSneaking() || p.isInvisibleToPlayer(mc.thePlayer)) return;
+        // replayed players are NPCs whose own nametag is often switched off (the name floats above them instead)
+        boolean npc = replayMode && p.getUniqueID() != null && p.getUniqueID().version() == 2;
+        if (!npc && !dev.fzkc.fzhud.feature.Nametags.canRender(p)) return;
         RenderManager rm = mc.getRenderManager();
         if (rm.livingPlayer == null) return;
         double distSq = p.getDistanceSqToEntity(rm.livingPlayer);
@@ -737,7 +1075,8 @@ public final class AntiCheat implements Params.Listener {
         java.util.List<String> out = new java.util.ArrayList<String>();
         if (!featureOn()) return out;
         for (Flag f : FLAGS.values()) {
-            StringBuilder sb = new StringBuilder("§f").append(f.name).append("§7:");
+            if (f.name == null) continue;
+            StringBuilder sb = new StringBuilder(f.replay ? "§7[" + Lang.t("リプレイ") + "] §f" : "§f").append(f.name).append("§7:");
             boolean any = false;
             for (Check c : f.checks) {
                 if (!enabled(c)) continue;
@@ -774,4 +1113,51 @@ public final class AntiCheat implements Params.Listener {
     }
 
     public static int devTracks() { return TRACKS.size(); }
+
+    /** Dev test: is this entity watched right now? */
+    public static boolean devTracked(int entityId) { return TRACKS.containsKey(entityId); }
+
+    /** Dev test: the flags of a replayed player (kept by name there). */
+    public static String devReplayFlags(String name) {
+        boolean was = replayMode;
+        replayMode = true;
+        UUID k = keyFor(new UUID(0x2000L, 0x8000000000000000L), name);
+        replayMode = was;
+        return devFlags(k);
+    }
+
+    /** Dev test: the checks switched on for the next tick ("AB,OS"). */
+    public static String devParamsOn() {
+        StringBuilder sb = new StringBuilder();
+        for (Check c : Check.ALL) {
+            if (!PARAMS.on[c.ordinal()]) continue;
+            if (sb.length() > 0) sb.append(',');
+            sb.append(c.code);
+        }
+        return sb + " rateSafe=" + PARAMS.rateSafe + " judge=" + PARAMS.judge + " special=" + PARAMS.special;
+    }
+
+    public static String devStatus() { return status + " replay=" + replayMode + " active=" + ACTIVE; }
+
+    /** Dev test: force a replay (or not) at a playback step (2 = 1x). */
+    public static void devReplay(boolean on, int speedIdx) {
+        ReplayState.devForce = on;
+        // turned on by the next check (as in a real replay: the diagnostics are logged then)
+        if (!on) ReplayState.active = false;
+        ReplayState.speedIdx = speedIdx;
+        ReplayState.speedKnown = true;
+        ReplayState.paused = false;
+        replayCheckTick = -1000;
+    }
+
+    /** Dev test: the replay sidebar's "Game: ..." line (read again on the next tick). */
+    public static void devReplayGame(String line) {
+        ReplayState.gameLine = line;
+        gameCheckTick = -1000;
+    }
+
+    /** Dev test: as if you right-clicked a replay item with this name. */
+    public static void devUse(String itemName) { ReplayState.onUse(itemName); }
+
+    public static java.util.List<String> devDebugLines() { return new java.util.ArrayList<String>(DEBUG_LINES); }
 }

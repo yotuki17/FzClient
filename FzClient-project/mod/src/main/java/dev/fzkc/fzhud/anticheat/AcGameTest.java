@@ -51,10 +51,15 @@ public final class AcGameTest {
         boolean ground = true;
 
         Fake(String name, int eid) {
+            this(name, eid, 4);
+        }
+
+        /** version 2 = a server NPC (what a Hypixel replay shows the recorded players as). */
+        Fake(String name, int eid, int version) {
             this.name = name;
             this.eid = eid;
             UUID u = UUID.nameUUIDFromBytes(("ac" + name).getBytes());
-            this.id = new UUID((u.getMostSignificantBits() & ~0xF000L) | 0x4000L, u.getLeastSignificantBits());
+            this.id = new UUID((u.getMostSignificantBits() & ~0xF000L) | ((long) version << 12), u.getLeastSignificantBits());
         }
 
         /** Moves to (nx, ny, nz) with a 1/32 move packet, looks at yaw (head too). */
@@ -125,22 +130,34 @@ public final class AcGameTest {
     }
 
     private static Fake spawn(Minecraft mc, String name, double x, double y, double z, float yaw) {
-        Fake f = new Fake(name, nextId++);
-        try {
-            PacketBuffer buf = new PacketBuffer(Unpooled.buffer());
-            buf.writeVarIntToBuffer(0);   // ADD_PLAYER
-            buf.writeVarIntToBuffer(1);
-            buf.writeUuid(f.id);
-            buf.writeString(name);
-            buf.writeVarIntToBuffer(0);
-            buf.writeVarIntToBuffer(0);   // survival
-            buf.writeVarIntToBuffer(50);
-            buf.writeBoolean(false);
-            S38PacketPlayerListItem pkt = new S38PacketPlayerListItem();
-            pkt.readPacketData(buf);
-            mc.getNetHandler().handlePlayerListItem(pkt);
-        } catch (Exception ex) {
-            LOG.error("ac tab entry", ex);
+        return spawn(mc, name, x, y, z, yaw, 4, true, 0, null);
+    }
+
+    /**
+     * A made-up player. version = its UUID version (2 = NPC); tab = with a tab entry (gamemode, display name
+     * JSON or null).
+     */
+    private static Fake spawn(Minecraft mc, String name, double x, double y, double z, float yaw, int version, boolean tab,
+                              int gamemode, String displayJson) {
+        Fake f = new Fake(name, nextId++, version);
+        if (tab) {
+            try {
+                PacketBuffer buf = new PacketBuffer(Unpooled.buffer());
+                buf.writeVarIntToBuffer(0);   // ADD_PLAYER
+                buf.writeVarIntToBuffer(1);
+                buf.writeUuid(f.id);
+                buf.writeString(name);
+                buf.writeVarIntToBuffer(0);
+                buf.writeVarIntToBuffer(gamemode);
+                buf.writeVarIntToBuffer(50);
+                buf.writeBoolean(displayJson != null);
+                if (displayJson != null) buf.writeString(displayJson);
+                S38PacketPlayerListItem pkt = new S38PacketPlayerListItem();
+                pkt.readPacketData(buf);
+                mc.getNetHandler().handlePlayerListItem(pkt);
+            } catch (Exception ex) {
+                LOG.error("ac tab entry", ex);
+            }
         }
         EntityOtherPlayerMP e = new EntityOtherPlayerMP(mc.theWorld, new GameProfile(f.id, name));
         f.e = e;
@@ -346,6 +363,191 @@ public final class AcGameTest {
         if (w == 1490) shot(mc, "ac_invisible");
         if (w == 1500) {
             LOG.info("ac game done");
+            mc.shutdown();
+        }
+    }
+
+    // ================================================================ replay (-Dfzclient.uitest=acreplay)
+
+    private static java.io.File recFile;
+
+    /**
+     * A Hypixel replay, simulated: the recorded players are NPCs (UUID version 2, no tab entry); another viewer is
+     * in the tab as "[Viewer]" in spectator mode, and a real player (version 4) stands there too. In the replay the
+     * NPCs are watched (the backwards sprinter flagged, the runner not) and the real ones are not; after a speed
+     * click only the speed-free checks run; as a live game again the NPCs are not watched. Plus /fzac debug,
+     * /fzac replay and /fzac rec.
+     */
+    public static void replayTick(Minecraft mc, int w) {
+        if (w == 10) {
+            AntiCheat.devForce = true;
+            Modules.stats.enabled = true;
+            Modules.cheatOn.value = true;
+            Modules.cheatTab.value = true;
+            Modules.cheatNametag.value = true;
+            Modules.cheatChat.value = true;
+            Modules.cheatLevel.index = 0;
+            server("/gamemode 1 @p", "/time set 6000", "/gamerule doDaylightCycle false", "/gamerule doMobSpawning false",
+                    "/tp @p 0 100 0 0 0");
+        }
+        if (w == 40) {
+            server("/kill @e[type=!Player]", "/fill -20 99 -20 10 99 20 stone", "/fill -20 100 -20 40 106 20 air",
+                    "/tp @p 0 100 0 0 0");
+        }
+        if (w == 60) {
+            AntiCheat.devReplay(true, 2);
+            // the replay's sidebar names a plain PvP game (otherwise only AB / NS run)
+            AntiCheat.devReplayGame("Game: Bed Wars");
+            check("ac replay game unknown = special", AntiCheat.replaySpecial("") && AntiCheat.replaySpecial("Game: Housing"));
+            check("ac replay game bed wars = normal", !AntiCheat.replaySpecial("Game: Bed Wars Mode: Doubles")
+                    && !AntiCheat.replaySpecial("Game: Duels"));
+            check("ac replay game ability modes = special", AntiCheat.replaySpecial("Game: Bed Wars Mode: Rush")
+                    && AntiCheat.replaySpecial("Game: Mega Walls") && AntiCheat.replaySpecial("Game: Duels Mode: Combo"));
+            check("ac replay play button", ReplayState.isPlayButton("PLAY") && ReplayState.isPlayButton("CLICK TO PLAY")
+                    && !ReplayState.isPlayButton("REPLAY SETTINGS") && !ReplayState.isPlayButton("PLAY AGAIN")
+                    && !ReplayState.isPlayButton("DISPLAY"));
+            AntiCheat.debug = true;
+            mc.thePlayer.rotationYaw = 0f;
+            FAKES.put("RpOmni", spawn(mc, "RpOmni", -6, 100, -12, 0, 2, false, 0, null));
+            FAKES.put("RpRunner", spawn(mc, "RpRunner", -15, 100, -10, 0, 2, false, 0, null));
+            FAKES.put("RpViewer", spawn(mc, "RpViewer", 3, 100, 5, 0, 4, true, 3, "{\"text\":\"§7[Viewer] RpViewer\"}"));
+            FAKES.put("RpViewer2", spawn(mc, "RpViewer2", 4, 100, 6, 0, 4, true, 0, "{\"text\":\"§7[Viewer] RpViewer2\"}"));
+            FAKES.put("RpReal", spawn(mc, "RpReal", -2, 100, 8, 0, 4, true, 0, null));
+        }
+        if (w == 120) {
+            recFile = null;
+            AntiCheat.toggleRecording(mc, null);
+            recFile = AcRecorder.file;
+        }
+        if (w == 320) AntiCheat.toggleRecording(mc, null);
+        if (w >= 80 && w < 700) {
+            int s = w - 80;
+            Fake os = f("RpOmni");
+            boolean osf = (s / 86) % 2 == 0;
+            os.e.setSprinting(true);
+            os.walk(mc, 0.28, osf ? 0 : 180, osf ? 180 : 0);
+            Fake lr = f("RpRunner");
+            lr.e.setSprinting(true);
+            int side = (s / 24) % 4;
+            float dir = new float[]{0f, 270f, 180f, 90f}[side];
+            int jp = s % 12;
+            double yOff = 1.25 * Math.sin(Math.PI * jp / 12.0);
+            double nx = lr.x - Math.sin(Math.toRadians(dir)) * 0.3, nz = lr.z + Math.cos(Math.toRadians(dir)) * 0.3;
+            lr.move(mc, nx, 100 + yOff, nz, dir, jp == 0);
+            // the other viewers and the real player sprint backwards too: never watched here
+            for (String n : new String[]{"RpViewer", "RpViewer2", "RpReal"}) {
+                Fake v = f(n);
+                boolean vf = (s / 60) % 2 == 0;
+                v.e.setSprinting(true);
+                v.walk(mc, 0.28, vf ? 0 : 180, vf ? 180 : 0);
+            }
+        }
+        if (w == 400) {
+            check("ac replay status " + AntiCheat.devStatus(), AntiCheat.devStatus().contains("replay=true"));
+            String on = AntiCheat.devParamsOn();
+            check("ac replay 1x checks " + on, on.contains("SP") && on.contains("NS") && on.contains("OS") && !on.contains("VL")
+                    && on.contains("rateSafe=true"));
+            check("ac replay NPC watched", AntiCheat.devTracked(f("RpOmni").eid) && AntiCheat.devTracked(f("RpRunner").eid));
+            check("ac replay viewer (spectator) not watched", !AntiCheat.devTracked(f("RpViewer").eid));
+            check("ac replay viewer ([Viewer]) not watched", !AntiCheat.devTracked(f("RpViewer2").eid));
+            check("ac replay real player not watched", !AntiCheat.devTracked(f("RpReal").eid));
+            List<String> dbg = AntiCheat.devDebugLines();
+            LOG.info("ac replay debug lines: " + dbg);
+            check("ac replay debug lines", dbg.size() >= 3 && dbg.toString().contains("RpOmni"));
+            net.minecraftforge.client.ClientCommandHandler.instance.executeCommand(mc.thePlayer, "/fzac replay");
+            net.minecraftforge.client.ClientCommandHandler.instance.executeCommand(mc.thePlayer, "/fzac help");
+            int rows = -1;
+            if (recFile != null) {
+                try {
+                    rows = java.nio.file.Files.readAllLines(recFile.toPath(), java.nio.charset.StandardCharsets.UTF_8).size() - 1;
+                } catch (Exception ex) {
+                    LOG.error("ac rec read", ex);
+                }
+            }
+            LOG.info("ac replay rec file " + recFile + " rows=" + rows);
+            check("ac replay recorder rows=" + rows, recFile != null && rows >= 200 && !AcRecorder.on());
+            shot(mc, "ac_replay_debug");
+        }
+        if (w == 680) {
+            String omni = AntiCheat.devReplayFlags("RpOmni"), run = AntiCheat.devReplayFlags("RpRunner");
+            check("ac replay RpOmni flags=" + omni + " want=OS", omni.equals("OS"));
+            check("ac replay RpRunner flags=" + run + " want=", run.isEmpty());
+            for (String n : new String[]{"RpViewer", "RpViewer2", "RpReal"}) {
+                String g = AntiCheat.devFlags(f(n).id);
+                check("ac replay " + n + " flags=" + g + " want=", g.isEmpty());
+            }
+            IChatComponent line = AntiCheat.devLastLine();
+            String txt = line == null ? "" : line.getUnformattedText();
+            LOG.info("ac replay last chat line: " + txt);
+            check("ac replay alert says replay", txt.contains("リプレイ") || txt.contains("Replay"));
+            shot(mc, "ac_replay_chat");
+        }
+        if (w == 682) AntiCheat.devReplayGame("");
+        if (w == 686) {
+            String on = AntiCheat.devParamsOn();
+            // special: Scaffold, Speed, Fly, Omni Sprint and Velocity are skipped by the checks themselves
+            check("ac replay game unknown: special " + on + " " + AntiCheat.devStatus(), on.contains("AB") && on.contains("NS")
+                    && on.contains("special=true") && AntiCheat.devStatus().contains("能力のあるモード"));
+            AntiCheat.devReplayGame("Game: Bed Wars");
+        }
+        if (w == 688) {
+            // the verdict drops for a moment and comes back: the speed is no longer known to be 1x
+            ReplayState.paused = true;
+            ReplayState.setActive(false);
+            ReplayState.setActive(true);
+            check("ac replay flicker: speed unknown, pause kept", !ReplayState.normalSpeed() && !ReplayState.speedKnown
+                    && ReplayState.paused);
+            AntiCheat.devReplay(true, 2);
+        }
+        if (w == 690) {
+            mc.displayGuiScreen(new net.minecraft.client.gui.inventory.GuiChest(mc.thePlayer.inventory,
+                    new net.minecraft.inventory.InventoryBasic("Replay Settings", true, 27)));
+        }
+        if (w == 694) {
+            check("ac replay menu: speed unknown", !ReplayState.speedKnown && !ReplayState.normalSpeed());
+            mc.displayGuiScreen(null);
+            AntiCheat.devReplay(true, 2);
+        }
+        if (w == 700) AntiCheat.devUse("Increase Speed");
+        if (w == 703) AntiCheat.devUse("Increase Speed");   // within 3 ticks: the same click
+        if (w == 712) {
+            String on = AntiCheat.devParamsOn();
+            check("ac replay after a speed click " + on, on.contains("OS") && !on.contains("AB") && !on.contains("SP") && !on.contains("NS")
+                    && !on.contains("SC") && !on.contains("FL") && !on.contains("VL") && on.contains("rateSafe=false"));
+            AntiCheat.devReplay(false, 2);
+        }
+        if (w >= 712 && w < 760) {
+            Fake os = f("RpOmni");
+            os.e.setSprinting(true);
+            os.walk(mc, 0.28, 0, 180);
+            f("RpReal").walk(mc, 0.1, 0, 0);
+        }
+        if (w == 760) {
+            check("ac live NPCs not watched", !AntiCheat.devTracked(f("RpOmni").eid) && !AntiCheat.devTracked(f("RpRunner").eid));
+            check("ac live real player watched", AntiCheat.devTracked(f("RpReal").eid));
+            check("ac live status " + AntiCheat.devStatus(), AntiCheat.devStatus().contains("replay=false"));
+            Modules.cheatOn.value = false;
+        }
+        if (w == 764) {
+            // /fzac rec while the detection is off: refused (no empty file)
+            AntiCheat.toggleRecording(mc, null);
+            check("ac rec refused while off", !AcRecorder.on());
+            Modules.cheatOn.value = true;
+        }
+        if (w == 770) {
+            // a speed click before the replay was recognised: it does not start at a "known" 1x
+            ReplayState.wasActiveInWorld = false;
+            ReplayState.clickedWhileOff = false;
+            AntiCheat.devUse("Increase Speed");
+            boolean remembered = ReplayState.clickedWhileOff;
+            ReplayState.setActive(true);
+            check("ac replay click before recognised: speed unknown", remembered && !ReplayState.speedKnown);
+            ReplayState.setActive(false);
+        }
+        if (w == 780) {
+            AntiCheat.debug = false;
+            AntiCheat.devForce = false;
+            LOG.info("ac replay done");
             mc.shutdown();
         }
     }

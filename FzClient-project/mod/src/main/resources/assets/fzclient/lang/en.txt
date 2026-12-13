@@ -462,7 +462,7 @@ Webhook URL（人に見せない）	Webhook URL (keep it private)
 コマンド候補	Command suggestions
 ローマ字変換	Romaji to Japanese
 ローマ字を日本語にして送る（arigatou → ありがとう）	Send romaji as Japanese (arigatou → ありがとう)
-ほかの人のローマ字も日本語で表示（こんにちは(konnitiha)）	Show other players' romaji as Japanese (こんにちは(konnitiha))
+ほかの人のローマ字を日本語で表示（こんにちは(konnitiha)）	Show other players' romaji as Japanese (こんにちは(konnitiha))
 漢字にも変換する（Googleの日本語変換を使う）	Also convert to kanji (uses Google Japanese input)
 チャットを開いたら英数入力にする（ローマ字変換用・半角/全角でIMEに切替）	Open the chat in direct (ASCII) input for romaji (Hankaku/Zenkaku switches to the IME)
 大文字を入れるとそのまま送信	Add a capital letter to send as typed
@@ -1513,7 +1513,61 @@ KillAura [KA] 実験的 (別方向の2人を同時に殴る)	KillAura [KA] exper
 怪しいプレイヤーはまだいません	No suspicious players yet
 チート検知で見つけたプレイヤー	Players flagged by cheat detection
 チート検知で見つけた人と理由を出す	Lists the players flagged by cheat detection and why
+チート検知 (ほかの人の動きを見て怪しい人を探す・試合中とリプレイ)	Cheat detection (watches other players' movement; in games and replays)
+AutoBlock [AB] (ガード中・食事中に攻撃)	AutoBlock [AB] (attacking while blocking or eating)
+食事中に{0}回攻撃	{0} hits while eating
+ダッシュのまま食事中に {0} ブロック/秒で移動	moving at {0} blocks/s while eating, still sprinting
+ダッシュのまま弓を引きながら {0} ブロック/秒で移動	moving at {0} blocks/s while drawing a bow, still sprinting
+リプレイ	Replay
+速度	speed
+一時停止中	paused
+速度が1倍でないので一部の判定だけ	not at 1x speed: only some checks
+設定でオフ	off in settings
+ワールドにいない	not in a world
+Hypixel ではない	not on Hypixel
+ロビー (または場所を確認中)	lobby (or location not known yet)
+PvP のゲームではない	not a PvP game
+能力のあるモード (一部の判定だけ)	mode with abilities (only some checks)
+リプレイ (ゲームが不明か能力のあるモード・一部の判定だけ)	replay (game unknown or a mode with abilities: only some checks)
+PvP のゲーム	PvP game
+テスト	test
+動作中	running
+停止中	stopped
+見ている人: {0}	watching: {0}
+判定を一時停止中 (ラグ・準備中)	judging paused (lag / warming up)
+記録を止めました: {0}	Recording stopped: {0}
+10分たったので	After 10 minutes:
+ワールドが変わったので	The world changed:
+チート検知が止まったので	Cheat detection stopped:
+記録のファイルを作れませんでした	Could not create the recording file
+記録を始めました (もう一度 /fzac rec で止める・最長10分): {0}	Recording started (/fzac rec again to stop, 10 minutes max): {0}
+今はチート検知が止まっています: {0}	Cheat detection is not running right now: {0}
+動いているか・止まっている理由・怪しい人の判定の進み具合を画面に出す (もう一度で消す)	shows on screen whether it runs, why not, and how far the checks are for suspicious players (again to hide)
+見ている人の動きをファイルに記録する (調整用・自分のPCだけ・もう一度で止める)	records the watched players' movement to a file (for tuning, stays on your PC; again to stop)
+リプレイの判定に使った情報を出す	shows what the replay detection looked at
+チート検知の状態表示: オン	Cheat detection status: on
+チート検知の状態表示: オフ	Cheat detection status: off
+リプレイの判定に使った情報	What the replay detection looked at
+/fzac debug で状態を表示	/fzac debug shows the status
+[debug|rec [名前]|replay|help]	[debug|rec [name]|replay|help]
+チート検知で見つけた人と理由を出す・debug で状態を画面に出す・rec で記録	Lists the players flagged by cheat detection and why; debug shows the status, rec records
+/fzac rec [名前]	/fzac rec [name]
+{0}段のタワーを毎秒{1}個で積んだ	built a {0}-block tower at {1} blocks/s
+速度を変えたら1倍かわからない・リプレイを開き直すと1倍から	after a speed change it is not known to be 1x; reopening the replay starts at 1x
 {0} の統計を更新中…	Refreshing {0}'s stats…
 更新中…	Refreshing…
 更新できませんでした。前のデータです	Couldn't refresh, showing older data
 更新失敗	refresh failed
+自分のチームの色	Your team color
+試合が始まったら自分のチームの色を画面の真ん中に出す	When the game starts, show your team color in the middle of the screen
+ずっと画面のすみに小さく出す	Keep a small badge in the corner during the game
+Bed Wars：自分のチームの色を試合中ずっと小さく出す	Bed Wars: your team color as a small badge for the whole game
+あなたは	You are on the
+赤チーム	Red team
+青チーム	Blue team
+緑チーム	Green team
+黄色チーム	Yellow team
+水色チーム	Aqua team
+白チーム	White team
+ピンクチーム	Pink team
+灰色チーム	Gray team

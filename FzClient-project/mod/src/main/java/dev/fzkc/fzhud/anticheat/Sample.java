@@ -16,6 +16,8 @@ public final class Sample {
     public boolean sprint, sneak, using;
     /** Held item: 0 none, 1 sword, 2 food / potion / milk, 3 bow, 4 anything else. */
     public byte held;
+    /** Size of the held stack (0 = empty hand): a finished eat takes one away. */
+    public byte heldCount;
 
     // ---- surroundings (worked out by AntiCheat from the world; set directly by the self test)
     /** Something solid right under the feet (within 0.25 under any corner of the box). */
@@ -39,7 +41,7 @@ public final class Sample {
         x = o.x; y = o.y; z = o.z;
         yaw = o.yaw; pitch = o.pitch;
         updated = o.updated; pktGround = o.pktGround;
-        sprint = o.sprint; sneak = o.sneak; using = o.using; held = o.held;
+        sprint = o.sprint; sneak = o.sneak; using = o.using; held = o.held; heldCount = o.heldCount;
         support = o.support; supportNear = o.supportNear; slippery = o.slippery;
         liquid = o.liquid; climb = o.climb; web = o.web; riding = o.riding; ceiling = o.ceiling;
         entityBelow = o.entityBelow; loaded = o.loaded; speedMul = o.speedMul;
@@ -49,6 +51,7 @@ public final class Sample {
     public void clear() {
         updated = pktGround = sprint = sneak = using = false;
         held = 0;
+        heldCount = 0;
         support = supportNear = slippery = liquid = climb = web = riding = entityBelow = ceiling = false;
         loaded = true;
         speedMul = 1f;

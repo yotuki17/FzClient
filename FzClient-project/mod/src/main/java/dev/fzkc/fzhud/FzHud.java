@@ -147,6 +147,7 @@ public class FzHud {
         elements.add(new ItemCounter(0.995f, 0.55f));
         elements.add(new dev.fzkc.fzhud.hud.GeneratorTimer(0.002f, 0.005f));   // Bed Wars: next diamond / emerald
         elements.add(new dev.fzkc.fzhud.hud.TeamUpgrades(0.002f, 0.13f));   // Bed Wars: team upgrades and traps
+        elements.add(new dev.fzkc.fzhud.hud.TeamColorBadge(0.5f, 0.005f));   // Bed Wars: your team colour (badge; top middle, clear of the Generator Timer)
         elements.add(new TargetHud(0.54f, 0.55f));
         if (dev.fzkc.fzhud.util.Os.WIN) elements.add(new DiscordVcHud(0.002f, 0.60f));   // Discord's Windows pipe
         elements.add(new dev.fzkc.fzhud.hud.FzVcHud(0.002f, 0.40f));   // FzClient VC: who talks in my room
@@ -197,6 +198,9 @@ public class FzHud {
         dev.fzkc.fzhud.feature.BedwarsInfo bwInfo = new dev.fzkc.fzhud.feature.BedwarsInfo();   // generators, team upgrades, traps
         MinecraftForge.EVENT_BUS.register(bwInfo);
         FMLCommonHandler.instance().bus().register(bwInfo);
+        dev.fzkc.fzhud.feature.BedwarsTeam bwTeam = new dev.fzkc.fzhud.feature.BedwarsTeam();   // your team colour at the start
+        MinecraftForge.EVENT_BUS.register(bwTeam);
+        FMLCommonHandler.instance().bus().register(bwTeam);
         dev.fzkc.fzhud.chat.RequestPopup popup = new dev.fzkc.fzhud.chat.RequestPopup();   // party invite / friend request box (Y / N)
         MinecraftForge.EVENT_BUS.register(popup);
         FMLCommonHandler.instance().bus().register(popup);

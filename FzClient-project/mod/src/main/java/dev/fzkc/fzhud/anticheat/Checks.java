@@ -35,15 +35,20 @@ public final class Checks {
             t.hitWaitN = 0;
             t.placeN = 0;
             t.runCount = 0;
+            t.towerCount = 0;
             t.osMask = 0;
             t.velOpen = false;
             t.flyRun = 0;
             t.nsSpans = 0;
+            t.ehPend = 0;
+            t.nsbSpans = 0;
             t.useStart = Track.NEVER;
             t.wasUsing = s.using;
             return;
         }
+        swordUse(t, s);
         autoBlock(t, s, p);
+        eatRunEnd(t, s, p);
         killAura(t, s, p);
         noSlow(t, s, p);
         scaffold(t, s, p);
@@ -120,6 +125,48 @@ public final class Checks {
         return String.valueOf(Math.round(v * 10) / 10.0);
     }
 
+    /** Highest share of the needed violations of any check (for sorting the /fzac debug list). */
+    static float score(Track t, Params p) {
+        float m = 0;
+        for (Check c : Check.ALL) m = Math.max(m, t.flagged[c.ordinal()] ? 9f : t.vl[c.ordinal()] / p.need(c));
+        return m;
+    }
+
+    /**
+     * One short line for /fzac debug: each check's violations / needed ("AB 0.6/2", "!" = flagged) and the
+     * evidence being gathered right now (blocked hits, hits while eating, Omni Sprint ticks, NoSlow spans,
+     * blocks in the current run).
+     */
+    static String progress(Track t, Params p) {
+        StringBuilder sb = new StringBuilder();
+        for (Check c : Check.ALL) {
+            int i = c.ordinal();
+            if (t.vl[i] < 0.01f && !t.flagged[i]) continue;
+            sb.append(' ').append(c.colour).append(c.code).append(t.flagged[i] ? "!" : "").append(' ')
+                    .append(one(t.vl[i])).append('/').append(p.need(c));
+        }
+        int now = t.size == 0 ? 0 : t.at(0).tick;
+        if (t.abN > 0) {
+            int total = 0, b = 0;
+            for (int k = 0; k < t.abN; k++) {
+                int idx = (t.abHead - 1 - k + t.abTick.length) % t.abTick.length;
+                if (now - t.abTick[idx] > 300) continue;
+                total++;
+                if (t.abBlocked[idx]) b++;
+            }
+            if (total > 0) sb.append(" §7ab ").append(b).append('/').append(total);
+        }
+        int eh = 0;
+        for (int k = 0; k < Math.min(t.ehN, 8); k++) if (now - t.ehTick[k] <= 300) eh++;
+        if (eh > 0 || t.ehPend > 0) sb.append(" §7eat-hit ").append(eh).append(t.ehPend > 0 ? "+" + t.ehPend + "?" : "");
+        int os = Long.bitCount(t.osMask);
+        if (os > 0) sb.append(" §7os ").append(os).append("/16");
+        if (t.nsSpans > 0 || t.nsbSpans > 0) sb.append(" §7ns ").append(t.nsSpans).append("/3 ").append(t.nsbSpans).append("/2");
+        if (t.runCount > 1) sb.append(" §7sc ").append(t.runCount);
+        if (t.towerCount > 1) sb.append(" §7tower ").append(t.towerCount);
+        return sb.toString();
+    }
+
     // ---------------------------------------------------------------- AutoBlock
 
     /**
@@ -128,8 +175,10 @@ public final class Checks {
      * and the flag stayed on in every tick from 3 before to 2 after the hit (a drop seen in a metadata packet counts
      * even when it was back on by the end of the tick). The server can still merge a short legit drop into one
      * tick, so 11 of the last 12 hits (10 on normal) within 15 s = one violation. Hits where the player moved
-     * faster than blocking allows while "using" are skipped: a 1.9+ client on Hypixel can look blocked without
-     * really blocking (it sprints and never sends a release).
+     * faster than blocking allows while "using" are skipped on careful: a 1.9+ client on Hypixel can look blocked
+     * without really blocking (it sprints and never sends a release). On normal they count when the player was seen
+     * dropping the block with the sword in hand (swordToggles), which a stuck 1.9+ client never does: an aura with
+     * AutoBlock and NoSlow moves fast all the time and would never be judged otherwise.
      */
     static void autoBlock(Track t, Sample s, Params p) {
         int now = s.tick, w = 0;
@@ -139,9 +188,12 @@ public final class Checks {
                 t.hitWait[w++] = ht;
                 continue;
             }
-            if (!p.on(Check.AUTOBLOCK) || ht - t.firstTick < 40 || now - t.lastLag < 20 || ht < t.abCool) continue;
+            if (!p.on(Check.AUTOBLOCK) || ht - t.firstTick < 40 || now - t.lastLag < 20) continue;
             Sample at = t.atTick(ht);
             if (at == null) continue;
+            if (at.held == 2 && p.rateSafe) eatHit(t, at, ht, now, p); // fixed tick counts: normal speed only
+            // the sword rule has a speed limit (1.9+ clients): only at normal playback speed
+            if (ht < t.abCool || !p.rateSafe) continue;
             boolean blocked = at.held == 1, complete = true;
             int upd = 0;
             for (int k = ht - 3; k <= ht + 2; k++) {
@@ -155,7 +207,10 @@ public final class Checks {
                 Sample b10 = t.atTick(ht - 10);
                 if (b10 == null) continue;
                 double dx = at.x - b10.x, dz = at.z - b10.z;
-                if (Math.sqrt(dx * dx + dz * dz) / 10 > 0.15) continue;
+                // moving faster than blocking allows: a 1.9+ client stuck "blocking", or an aura with NoSlow. Only on
+                // normal, and only for players seen dropping the block with the sword still in hand (a stuck 1.9+
+                // client never does) in a block run that is not stuck (200 ticks at most)
+                if (Math.sqrt(dx * dx + dz * dz) / 10 > 0.15 && !(p.level == 1 && swordToggles(t, ht))) continue;
             }
             t.abTick[t.abHead] = ht;
             t.abBlocked[t.abHead] = blocked;
@@ -175,6 +230,108 @@ public final class Checks {
             }
         }
         t.hitWaitN = w;
+    }
+
+    /**
+     * Follows the sword "using" flag: where the current run started, and drops of the flag with the sword kept in
+     * hand for 2 more ticks (switching items also clears the flag, but then the sword is gone right after).
+     */
+    static void swordUse(Track t, Sample s) {
+        Sample prev = t.size > 1 ? t.at(1) : null;
+        boolean contiguous = prev != null && prev.tick == s.tick - 1;
+        boolean was = contiguous && prev.using && prev.held == 1;
+        if (s.using && s.held == 1 && !was) t.swordUseStart = s.tick;
+        if (was && !s.using && s.held == 1) t.swordRelPend = s.tick;
+        if (t.swordRelPend != Track.NEVER && s.tick - t.swordRelPend >= 2) {
+            Sample mid = t.atTick(t.swordRelPend + 1);
+            if (s.tick - t.swordRelPend == 2 && s.held == 1 && mid != null && mid.held == 1) {
+                t.swordRel[t.swordRelN++ & 3] = t.swordRelPend;
+            }
+            t.swordRelPend = Track.NEVER;
+        }
+    }
+
+    /** At least 2 sword drops (kept in hand) in the last 30 s and the block run of this hit is 200 ticks or shorter. */
+    static boolean swordToggles(Track t, int ht) {
+        if (t.swordUseStart == Track.NEVER || ht - t.swordUseStart > 200 || t.swordUseStart > ht) return false;
+        int n = Math.min(t.swordRelN, 4), c = 0;
+        for (int i = 0; i < n; i++) if (ht - t.swordRel[i] <= 600 && t.swordRel[i] <= ht) c++;
+        return c >= 2;
+    }
+
+    /**
+     * A hit that landed while eating or drinking. A 1.8 client (and a 1.9+ one) drops every attack
+     * press while an item is in use, so this cannot happen legit: the "using" flag must have been on without a
+     * break (no drop seen even in a metadata packet) for 7+ ticks up to the hit and 2 ticks after it.
+     *
+     * The server can merge a legit "stop eating, hit, eat again" into one tick (no drop is ever sent), but eating
+     * again restarts the 32-tick eat on the server. So food hits only count when the flag run they are in ends
+     * after 28-34 ticks with the food eaten (one eat finished without a restart; longer runs may also be a stale
+     * flag): 2 such hits within 15 s = one violation. Bows are not judged: a legit "shoot, punch, draw again" merged into one tick
+     * looks the same and has no fixed length.
+     */
+    static void eatHit(Track t, Sample at, int ht, int now, Params p) {
+        for (int k = ht + 1; k <= ht + 2; k++) {
+            Sample q = t.atTick(k);
+            if (q == null || !q.using || q.held != at.held) return;
+        }
+        int run = 0;
+        boolean start = false;
+        for (int k = ht; k >= ht - 40; k--) {
+            Sample q = t.atTick(k);
+            if (q == null) break;
+            if (!q.using || q.held != at.held) {
+                start = true;
+                break;
+            }
+            run++;
+        }
+        if (run < 7 || !start || run > 34) return;
+        int runStart = ht - run + 1;
+        if (t.ehPend > 0 && t.ehPendRun != runStart) t.ehPend = 0;
+        if (t.ehPend == 0) t.ehEnd = Track.NEVER;
+        t.ehPendRun = runStart;
+        t.ehPendHit = ht;
+        t.ehPendCount = at.heldCount;
+        t.ehPend++;
+    }
+
+    /**
+     * Food hits waiting for the end of their flag run (see eatHit). Runs after autoBlock each tick. The run must end
+     * 28-34 ticks after it started AND the eat must have finished: the held stack got smaller (or is gone) within 2
+     * ticks of the end. A legit stop-hit-eat merged into one tick restarts the eat, so its run either ends early
+     * without eating anything or goes on for 39+ ticks.
+     */
+    static void eatRunEnd(Track t, Sample s, Params p) {
+        if (t.ehPend == 0) return;
+        if (t.ehEnd == Track.NEVER) {
+            if (s.using && s.held == 2) {
+                if (s.tick - t.ehPendRun > 34) t.ehPend = 0;
+                return;
+            }
+            t.ehEnd = s.tick;
+        }
+        int len = t.ehEnd - t.ehPendRun;
+        boolean ate = s.held == 0 || (s.held == 2 && s.heldCount < t.ehPendCount);
+        if (len < 28 || len > 34 || s.tick - t.ehEnd > 2) {
+            t.ehPend = 0;
+            return;
+        }
+        if (!ate) return;
+        if (p.on(Check.AUTOBLOCK)) {
+            for (int i = 0; i < t.ehPend; i++) eatHitCount(t, p, t.ehPendHit, s.tick);
+        }
+        t.ehPend = 0;
+    }
+
+    private static void eatHitCount(Track t, Params p, int ht, int now) {
+        t.ehTick[t.ehN++ & 7] = ht;
+        int n = Math.min(t.ehN, 8), c = 0;
+        for (int i = 0; i < n; i++) if (now - t.ehTick[i] <= 300) c++;
+        if (c >= 2) {
+            violation(t, Check.AUTOBLOCK, p, "食事中に{0}回攻撃", c);
+            t.ehN = 0;
+        }
     }
 
     // ---------------------------------------------------------------- KillAura (experimental)
@@ -205,11 +362,17 @@ public final class Checks {
             t.nsSpans = 0;
             t.nsDone = false;
             t.nsSpeed = 0f;
+            t.nsbSpans = 0;
+            t.nsbDone = false;
+            t.nsbSpeed = 0f;
         }
         t.wasUsing = s.using;
-        if (!s.using || t.useStart == Track.NEVER || t.nsDone || !p.on(Check.NOSLOW)) return;
+        if (!s.using || t.useStart == Track.NEVER || !p.on(Check.NOSLOW)) return;
         int age = now - t.useStart;
-        if (age < 10 || (age - 10) % 6 != 0) return;
+        // food / potions take 32 ticks: later the flag may be a stale one the server never cleared
+        if (s.held == 2 && age > 31) return;
+        noSlowSprint(t, s, p, age);
+        if (t.nsDone || age < 10 || (age - 10) % 6 != 0) return;
         // food / potion / bow only: a 1.9+ client on Hypixel can look like it blocks with a sword while it does not
         boolean ok = (s.held == 2 || s.held == 3) && clean(t, 6, 30);
         double hs = 0;
@@ -238,6 +401,39 @@ public final class Checks {
         }
     }
 
+    /**
+     * NoSlow B (the signal other client-side detectors use): the sprint flag stays on while eating / drawing a bow.
+     * A 1.8 client drops sprinting the tick an item use starts; a newer client may keep the flag but still moves at
+     * the using speed (0.2x). Judged from 12 ticks into one use (air momentum of a sprint-jump, even with Speed II,
+     * is below the bar by then), every 6 ticks: sprint flag and using in all 6 ticks, nothing that pushes, and
+     * 0.20 b/t x effects or faster, on the ground or in the air. Two such spans in a row = one violation.
+     * Swords are not judged (1.9+ clients on Hypixel can look blocked while they really sprint).
+     */
+    static void noSlowSprint(Track t, Sample s, Params p, int age) {
+        if (t.nsbDone || (s.held != 2 && s.held != 3) || age < 18 || (age - 18) % 6 != 0) return;
+        boolean ok = clean(t, 6, 20);
+        double m = 1;
+        if (ok) {
+            for (int i = 0; i <= 6 && ok; i++) {
+                Sample q = t.at(i);
+                if (!q.using || !q.sprint || q.held != s.held) ok = false;
+                m = Math.max(m, q.speedMul);
+            }
+        }
+        double hs = ok ? hspeed(t, 6) : 0;
+        if (ok && hs >= 0.20 * m) {
+            t.nsbSpans++;
+            t.nsbSpeed = (float) Math.max(t.nsbSpeed, hs);
+            if (t.nsbSpans >= 2) {
+                violation(t, Check.NOSLOW, p, s.held == 2 ? "ダッシュのまま食事中に {0} ブロック/秒で移動"
+                        : "ダッシュのまま弓を引きながら {0} ブロック/秒で移動", one(t.nsbSpeed * 20));
+                t.nsbDone = true;
+            }
+        } else {
+            t.nsbSpans = 0;
+        }
+    }
+
     // ---------------------------------------------------------------- Scaffold
 
     /**
@@ -257,8 +453,11 @@ public final class Checks {
             t.runMaxMul = Math.max(t.runMaxMul, s.speedMul);
             if (backSprint(t)) t.runBack++;
         }
+        if (t.towerCount > 0 && now - t.towerLastTick > 15) t.towerCount = 0;
+        if (t.towerCount > 0) t.towerMaxMul = Math.max(t.towerMaxMul, s.speedMul);
         for (int i = 0; i < t.placeN; i++) {
             int y = t.placeY[i];
+            tower(t, s, p, y);
             if (t.runCount == 0 || y != t.runY) {
                 t.runCount = 1;
                 t.runY = y;
@@ -296,6 +495,35 @@ public final class Checks {
             }
         }
         t.placeN = 0;
+    }
+
+    /**
+     * Tower: blocks placed under the feet, each one exactly one higher than the last, within 15 ticks of each other.
+     * A legit jump-tower needs a whole jump per block (about 10 ticks: rise above the next block, place, land);
+     * 8+ blocks at 7 ticks a block or faster on average = one violation per tower. Any effect (Jump Boost shows as a
+     * visible effect) or a push switches it off.
+     */
+    static void tower(Track t, Sample s, Params p, int y) {
+        int now = s.tick;
+        if (t.towerCount > 0 && y == t.towerY) return;   // the same height again (a second block next to it)
+        if (t.towerCount == 0 || y != t.towerY + 1) {
+            t.towerCount = 1;
+            t.towerY = y;
+            t.towerFirstTick = t.towerLastTick = now;
+            t.towerMaxMul = s.speedMul;
+            t.towerDone = false;
+            return;
+        }
+        t.towerCount++;
+        t.towerY = y;
+        t.towerLastTick = now;
+        if (t.towerDone || t.towerCount < 8 || !p.on(Check.SCAFFOLD) || p.special || !p.rateSafe) return;
+        if (Math.max(t.towerMaxMul, s.speedMul) > 1.01f || !cleanSince(t, t.towerFirstTick, 30)) return;
+        double per = (now - t.towerFirstTick) / (double) (t.towerCount - 1);
+        if (per <= 7.0) {
+            violation(t, Check.SCAFFOLD, p, "{0}段のタワーを毎秒{1}個で積んだ", t.towerCount, one(20.0 / Math.max(0.5, per)));
+            t.towerDone = true;
+        }
     }
 
     // ---------------------------------------------------------------- OmniSprint

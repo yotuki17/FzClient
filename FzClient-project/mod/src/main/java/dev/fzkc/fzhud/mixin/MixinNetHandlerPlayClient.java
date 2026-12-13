@@ -89,6 +89,12 @@ public abstract class MixinNetHandlerPlayClient {
         if (dev.fzkc.fzhud.anticheat.AntiCheat.ACTIVE) dev.fzkc.fzhud.anticheat.AntiCheat.onExplosion(packet);
     }
 
+    /** The world clock: in a Hypixel replay it tells whether playback is paused, jumped or runs at another speed. */
+    @Inject(require = 0, method = "handleTimeUpdate", at = @At("HEAD"))
+    private void fzhud$acTime(net.minecraft.network.play.server.S03PacketTimeUpdate packet, CallbackInfo ci) {
+        dev.fzkc.fzhud.anticheat.AntiCheat.onTime(packet.getTotalWorldTime());
+    }
+
     @Inject(require = 0, method = "handleBlockChange", at = @At("HEAD"))
     private void fzhud$acBlock(net.minecraft.network.play.server.S23PacketBlockChange packet, CallbackInfo ci) {
         if (dev.fzkc.fzhud.anticheat.AntiCheat.ACTIVE) dev.fzkc.fzhud.anticheat.AntiCheat.onBlock(packet.getBlockPosition(), packet.getBlockState());

@@ -367,12 +367,12 @@ public final class Modules {
     public static final BoolSetting denickShowReal = stats.add(new BoolSetting("denickshowreal", "見破ったニックはタブとネームタグで本名にする（後ろにニックを小さく）", true));
     // cheat detection: watches other players in Hypixel games, flags only after repeated evidence (anticheat/AntiCheat)
     public static final dev.fzkc.fzhud.config.PageSetting statsPageCheat = stats.add(new dev.fzkc.fzhud.config.PageSetting("p_cheat", "チート検知"));
-    public static final HeaderSetting cheatHead = stats.add(new HeaderSetting("h_cheat", "チート検知 (ほかの人の動きを見て怪しい人を探す・試合中だけ)"));
+    public static final HeaderSetting cheatHead = stats.add(new HeaderSetting("h_cheat", "チート検知 (ほかの人の動きを見て怪しい人を探す・試合中とリプレイ)"));
     public static final BoolSetting cheatOn = stats.add(new BoolSetting("cheat", "チート検知を使う", true));
     /** 0 = careful (fewest false flags), 1 = normal. */
     public static final ChoiceSetting cheatLevel = stats.add(new ChoiceSetting("cheatlevel", "判定の厳しさ", 0, "慎重（誤検知が少ない）", "普通"));
     public static final HeaderSetting cheatHeadChecks = stats.add(new HeaderSetting("h_cheatchecks", "調べるチート"));
-    public static final BoolSetting cheatAutoBlock = stats.add(new BoolSetting("cheatab", "AutoBlock [AB] (ガードしたまま攻撃)", true));
+    public static final BoolSetting cheatAutoBlock = stats.add(new BoolSetting("cheatab", "AutoBlock [AB] (ガード中・食事中に攻撃)", true));
     public static final BoolSetting cheatNoSlow = stats.add(new BoolSetting("cheatns", "NoSlow [NS] (食事中・弓を引きながら速く歩く)", true));
     public static final BoolSetting cheatScaffold = stats.add(new BoolSetting("cheatsc", "Scaffold [SC] (足元にありえない速さでブロックを置く)", true));
     public static final BoolSetting cheatOmni = stats.add(new BoolSetting("cheatos", "Omni Sprint [OS] (後ろ向きにダッシュ)", true));
@@ -682,6 +682,10 @@ public final class Modules {
     public static final BoolSetting bwVoidParty = chat.add(new BoolSetting("voidparty", "味方が落ちたらパーティチャットに送る", false));
     public static final TextSetting bwVoidText = chat.add(new TextSetting("voidtext", "送る文（{name} = 落ちた人の名前）", "{name} fell into the void!", 80));
     public static final BoolSetting bwVoidPartySelf = chat.add(new BoolSetting("voidpartyself", "自分が落ちた時も送る", false));
+    /** Your team colour when a Bed Wars game starts (BedwarsTeam); the badge is the Team Color HUD element too. */
+    public static final HeaderSetting bwHeadTeam = chat.add(new HeaderSetting("h_team", "自分のチームの色"));
+    public static final BoolSetting bwTeamTitle = chat.add(new BoolSetting("teamtitle", "試合が始まったら自分のチームの色を画面の真ん中に出す", true));
+    public static final BoolSetting bwTeamBadge = chat.add(new BoolSetting("teambadge", "ずっと画面のすみに小さく出す", false));
 
     public static final dev.fzkc.fzhud.config.PageSetting chatPage_relay = chat.add(new dev.fzkc.fzhud.config.PageSetting("p_relay", "転送"));
     public static final HeaderSetting chatHeadRelay = chat.add(new HeaderSetting("h_relay", "Discordへ転送（/fzrelay test でテスト）"));
@@ -717,7 +721,7 @@ public final class Modules {
 
     public static final HeaderSetting chatHeadRomaji = chat.add(new HeaderSetting("h_romaji", "ローマ字変換"));
     public static final BoolSetting romajiOn = chat.add(new BoolSetting("romaji", "ローマ字を日本語にして送る（arigatou → ありがとう）", true));
-    public static final BoolSetting romajiIncoming = chat.add(new BoolSetting("romajiin", "ほかの人のローマ字も日本語で表示（こんにちは(konnitiha)）", true));
+    public static final BoolSetting romajiIncoming = chat.add(new BoolSetting("romajiin", "ほかの人のローマ字を日本語で表示（こんにちは(konnitiha)）", true));
     public static final BoolSetting romajiKanji = chat.add(new BoolSetting("romajikanji", "漢字にも変換する（Googleの日本語変換を使う）", true));
     public static final BoolSetting romajiAscii = chat.add(new BoolSetting("romajiascii", "チャットを開いたら英数入力にする（ローマ字変換用・半角/全角でIMEに切替）", false));
 
