@@ -87,6 +87,11 @@ public final class PlayerData {
         return new PlayerData(id, name, "§6[MVP§c++§6] ", "§6", false, "Sample", c);
     }
 
+    /** DevTest: a player with exactly these counters ("bw.star", "duels@classic.w"...), or a nick. */
+    public static PlayerData dev(UUID id, String name, boolean nicked, Map<String, Long> counters) {
+        return new PlayerData(id, name, "", "§7", nicked, "Sample", new HashMap<>(counters));
+    }
+
     private static void put(Map<String, Long> c, String game, Object... kv) {
         for (int i = 0; i + 1 < kv.length; i += 2) c.put(game + "." + kv[i], ((Number) kv[i + 1]).longValue());
     }

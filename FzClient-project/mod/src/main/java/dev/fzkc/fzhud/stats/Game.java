@@ -565,6 +565,18 @@ public enum Game {
             {"4", "4", "5", "9", "9", "1", "0"},
     };
 
+    /** "[523✫]" in the prestige colours, as the tab list draws it (for the nametag line, another package). */
+    public static String starText(long star) { return star(star, true); }
+
+    /** Levelhead line for Bed Wars: "[500✫] / 1.70" (FKDR in the tab colours); only the star when no final counts are known. */
+    public static String levelheadBw(Map<String, Long> c) {
+        Long s = c.get("star");
+        if (s == null || s <= 0) return "";
+        String t = starText(s);
+        if (c.get("fk") == null && c.get("fd") == null) return t;
+        return t + " §7/ " + ratio(c, "fk", "fd", BW_FKDR);
+    }
+
     /**
      * A Bed Wars level in Hypixel's colours: "[1234✪]" with {@code frame}, else only the coloured number.
      * Every place that shows the star (tab list, chat, overlay, session rows) goes through here, so they all match.

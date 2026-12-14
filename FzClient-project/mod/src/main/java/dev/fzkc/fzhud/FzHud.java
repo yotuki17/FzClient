@@ -214,6 +214,9 @@ public class FzHud {
         FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.feature.Watchlist());   // tells you when a player you picked is here
         MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.feature.Watchlist.ChatWatch());   // ... or talks in the chat
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.feature.Watchlist.Command());
+        Object levelhead = new dev.fzkc.fzhud.feature.Levelhead();   // Bed Wars star / Duels title over nametags
+        MinecraftForge.EVENT_BUS.register(levelhead);
+        FMLCommonHandler.instance().bus().register(levelhead);
         FMLCommonHandler.instance().bus().register(dev.fzkc.fzhud.anticheat.AntiCheat.INSTANCE);   // Overlay cheat detection (ticks)
         MinecraftForge.EVENT_BUS.register(dev.fzkc.fzhud.anticheat.AntiCheat.INSTANCE);   // ... your hits, the nametag mark
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.stats.PlayerStatus.Command());   // /where name: online? playing what, on which map?   // /watch add|remove|list|note

@@ -121,6 +121,19 @@ public final class Nametags {
         label(entity, name, x, baseY + lift, z, false, icon);
     }
 
+    /** One line's height above the one below it (below-name score, name, levelhead line), in blocks. */
+    public static final float LINE = 0.276f;
+
+    /** How far the name is lifted over the below-name score line (0 when that line is not drawn). */
+    public static float belowLift(EntityPlayer entity, double distSq) {
+        return distSq < 100.0 && entity.getWorldScoreboard().getObjectiveInDisplaySlot(2) != null ? LINE : 0f;
+    }
+
+    /** An extra line in the nametag's bubble style (Levelhead); y is the entity's render y plus the line's offset. */
+    public static void line(EntityPlayer entity, String text, double x, double y, double z) {
+        label(entity, text, x, y, z, false, false);
+    }
+
     /** Background and border, in the style picked in the settings (chroma works for both colours). */
     private static void drawBackground(int half) {
         int bg = (Math.round(Modules.tagOpacity.get() * 2.55f) << 24) | (Modules.tagBgColor.get() & 0xFFFFFF);

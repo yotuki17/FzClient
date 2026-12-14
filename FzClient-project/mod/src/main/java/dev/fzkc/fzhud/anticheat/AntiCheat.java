@@ -647,7 +647,7 @@ public final class AntiCheat implements Params.Listener {
         if (sb.length() == 2) return;
         String text = sb.toString();
         float lift = distSq < 100 && p.getWorldScoreboard().getObjectiveInDisplaySlot(2) != null ? 0.276f : 0f;
-        drawMark(mc, rm, text, e.x, e.y + p.height + 0.5 + lift + 0.3, e.z);
+        drawMark(mc, rm, text, e.x, e.y + p.height + 0.5 + lift + dev.fzkc.fzhud.feature.Levelhead.lift(p, distSq) + 0.3, e.z);
     }
 
     private static void drawMark(Minecraft mc, RenderManager rm, String text, double x, double y, double z) {
@@ -705,6 +705,15 @@ public final class AntiCheat implements Params.Listener {
             if (any) out.add(sb.toString());
         }
         return out;
+    }
+
+    /** DevTest: flags this player (first check) so the nametag mark shows. */
+    public static void devFlag(UUID id, String name) {
+        Flag f = new Flag();
+        f.name = name;
+        f.checks.add(Check.ALL[0]);
+        f.vl.put(Check.ALL[0], 99.0);
+        FLAGS.put(id, f);
     }
 
     /** Dev test: the flagged checks of a player ("AB,NS"), "" for none. */

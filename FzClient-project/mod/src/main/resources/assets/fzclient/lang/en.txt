@@ -1550,3 +1550,6 @@ Hypixel のロビーで「2/4」みたいな募集をした人の名前を全体
 募集拾いを再開しました	Recruit pickup resumed
 募集を拾ったよ	Picked up a recruit
 10分で{0}回送ったので、少しのあいだ募集拾いを止めます	Sent {0} times in 10 minutes, pausing recruit pickup for a while
+レベルヘッド	Levelhead
+名前の上に Bed Wars の星・Duels の称号を表示（Hypixel・このモジュールがオフでも動く）	Bed Wars star / Duels title above names (Hypixel, works even with this module off)
+自分にも出す（F5）	Show it on yourself too (F5)

@@ -32,6 +32,8 @@ public final class StatsApi {
         volatile long failedAt;
         volatile String error;
         volatile boolean loading;
+        /** The data came from a quiet fetch (Levelhead in a lobby): not in the history yet, no key top-up asked. */
+        volatile boolean quiet;
     }
 
     private static final Map<UUID, Entry> CACHE = new ConcurrentHashMap<>();
@@ -93,6 +95,7 @@ public final class StatsApi {
         long now = System.currentTimeMillis();
         PlayerData d = e.data;
         boolean old = stale(d, now);
+        if (!old) promote(id, name, e);
         if (old && !e.loading && now - e.failedAt > RETRY_MS && queued.get() < MAX_QUEUED) {
             e.loading = true;
             queued.incrementAndGet();
@@ -137,6 +140,11 @@ public final class StatsApi {
     public static volatile boolean devOffline;
     /** DevTest: how many /pv refreshes were sent. */
     public static final AtomicInteger devPvLoads = new AtomicInteger();
+
+    /** DevTest: puts made-up stats into the cache (with devOffline nothing else is fetched). */
+    public static void devPut(PlayerData d) {
+        CACHE.computeIfAbsent(d.id, k -> new Entry()).data = d;
+    }
 
     /** DevTest: the next /pv of this player is not served from the last refresh or failure. */
     public static void devForget(UUID id) {
@@ -269,20 +277,49 @@ public final class StatsApi {
 
     /** Prefetch a whole list (tab list) in as few requests as possible. */
     public static void prefetch(List<UUID> ids, List<String> names) {
+        prefetch(ids, names, false);
+    }
+
+    /**
+     * Quiet prefetch (Levelhead in a lobby, players you may never meet): Bordic batches only, no key top-ups, nothing
+     * written to the history. The copy is taken over normally (history, top-up) once a normal prefetch/get asks for it.
+     */
+    public static void prefetchQuiet(List<UUID> ids, List<String> names) {
+        prefetch(ids, names, true);
+    }
+
+    /** A quiet copy wanted by a normal caller: record it in the history and ask for a fresh copy like accept would. */
+    private static void promote(UUID id, String name, Entry e) {
+        if (!e.quiet) return;
+        e.quiet = false;
+        PlayerData d = e.data;
+        if (d == null || d.nicked) return;
+        if ("Bordic".equals(d.source)) topUp(id, name, e, d);
+        History.record(d);
+    }
+
+    /** Quiet fetches keep any copy up to 10 minutes, whatever source it came from (no rank upgrades). */
+    private static boolean quietStale(PlayerData d, long now) {
+        return d == null || d.fetchedAt < refreshedAt || now - d.fetchedAt > FRESH_MS;
+    }
+
+    private static void prefetch(List<UUID> ids, List<String> names, boolean quiet) {
         long now = System.currentTimeMillis();
         List<UUID> need = new ArrayList<>();
         List<String> needNames = new ArrayList<>();
         for (int i = 0; i < ids.size(); i++) {
             Entry e = CACHE.computeIfAbsent(ids.get(i), k -> new Entry());
             PlayerData d = e.data;
-            if (stale(d, now) && !e.loading && now - e.failedAt > RETRY_MS) {
+            boolean old = quiet ? quietStale(d, now) : stale(d, now);
+            if (!old && !quiet) promote(ids.get(i), names.get(i), e);
+            if (old && !e.loading && now - e.failedAt > RETRY_MS) {
                 e.loading = true;
                 need.add(ids.get(i));
                 needNames.add(names.get(i));
             }
         }
         if (need.isEmpty()) return;
-        Source src = effective(false);
+        Source src = quiet ? Source.BORDIC : effective(false);
         if (src != Source.BORDIC) {
             // one request per player; the pool keeps it to two at a time
             for (int i = 0; i < need.size(); i++) {
@@ -308,7 +345,7 @@ public final class StatsApi {
         for (int from = 0; from < need.size(); from += 50) {
             List<UUID> part = new ArrayList<>(need.subList(from, Math.min(need.size(), from + 50)));
             List<String> partNames = new ArrayList<>(needNames.subList(from, Math.min(need.size(), from + 50)));
-            POOL.execute(() -> loadBatch(part, partNames));
+            POOL.execute(() -> loadBatch(part, partNames, quiet));
         }
     }
 
@@ -567,7 +604,7 @@ public final class StatsApi {
         }
     }
 
-    private static void loadBatch(List<UUID> ids, List<String> names) {
+    private static void loadBatch(List<UUID> ids, List<String> names, boolean quiet) {
         try {
             StringBuilder sb = new StringBuilder("{\"uuids\":[");
             for (int i = 0; i < ids.size(); i++) {
@@ -581,7 +618,7 @@ public final class StatsApi {
                 UUID id = ids.get(i);
                 Entry e = CACHE.get(id);
                 JsonElement one = all.get(id.toString().replace("-", ""));
-                if (one != null && one.isJsonObject()) accept(id, names.get(i), e, one.getAsJsonObject(), "Bordic");
+                if (one != null && one.isJsonObject()) accept(id, names.get(i), e, one.getAsJsonObject(), "Bordic", !quiet, quiet);
                 else {
                     e.failedAt = System.currentTimeMillis();
                     e.error = "no data";
@@ -599,10 +636,15 @@ public final class StatsApi {
     }
 
     private static void accept(UUID id, String name, Entry e, JsonObject response, String source) {
-        accept(id, name, e, response, source, true);
+        accept(id, name, e, response, source, true, false);
     }
 
     private static void accept(UUID id, String name, Entry e, JsonObject response, String source, boolean mayTopUp) {
+        accept(id, name, e, response, source, mayTopUp, false);
+    }
+
+    private static void accept(UUID id, String name, Entry e, JsonObject response, String source, boolean mayTopUp,
+                               boolean quiet) {
         JsonElement ok = response.get("success");
         if (ok != null && ok.isJsonPrimitive() && !ok.getAsBoolean()) {
             e.failedAt = System.currentTimeMillis();
@@ -634,7 +676,8 @@ public final class StatsApi {
         }
         e.data = d;
         e.error = null;
-        if (!d.nicked) History.record(d);
+        e.quiet = quiet;
+        if (!d.nicked && !quiet) History.record(d);
     }
 
     // ------------------------------------------------------------------ Bordic's copy too old: ask again with a key

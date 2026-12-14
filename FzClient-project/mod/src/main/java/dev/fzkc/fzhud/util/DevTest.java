@@ -123,6 +123,7 @@ public class DevTest {
         else if ("tagalert".equals(MODE)) tagAlert(mc, w);
         else if ("bwteam".equals(MODE)) bwTeam(mc, w);
         else if ("recruit".equals(MODE)) recruit(mc, w);
+        else if ("levelhead".equals(MODE)) levelhead(mc, w);
         else if ("winkey".equals(MODE)) { if (w == 40) Modules.winKey.enabled = true; if (w == 1400) { Modules.winKey.enabled = false; LOG.info("winkey done"); mc.shutdown(); } }
     }
 
@@ -2000,5 +2001,207 @@ public class DevTest {
 
     private static void check(String what, boolean ok) {
         LOG.info((ok ? "PASS " : "FAIL ") + what);
+    }
+
+    // ---------------------------------------------------------------- levelhead
+
+    private final java.util.List<net.minecraft.client.entity.EntityOtherPlayerMP> lhPlayers = new java.util.ArrayList<>();
+    private boolean lhOldStats, lhOldTags, lhOldOn, lhOldSelf, lhOldCheat, lhOldCheatTag;
+    private net.minecraft.scoreboard.ScoreObjective lhObjective;
+
+    private static java.util.Map<String, Long> lhCounters(Object... kv) {
+        java.util.Map<String, Long> m = new java.util.HashMap<>();
+        for (int i = 0; i + 1 < kv.length; i += 2) m.put((String) kv[i], ((Number) kv[i + 1]).longValue());
+        return m;
+    }
+
+    private static void lhExpect(String what, String got, String want) {
+        boolean ok = want.equals(got);
+        LOG.info((ok ? "PASS " : "FAIL ") + "levelhead " + what + " -> '" + got + "' want '" + want + "'");
+    }
+
+    private void lhAll(String what, String... want) {
+        for (int i = 0; i < lhPlayers.size(); i++) {
+            lhExpect(what + " " + lhPlayers.get(i).getName(), dev.fzkc.fzhud.feature.Levelhead.devText(lhPlayers.get(i)), want[i]);
+        }
+    }
+
+    private static void lhLocate(dev.fzkc.fzhud.stats.Game g, boolean lobby, String mode) {
+        dev.fzkc.fzhud.stats.Stats.current = g;
+        dev.fzkc.fzhud.stats.Stats.lobby = lobby;
+        dev.fzkc.fzhud.stats.Stats.inLobby = lobby;
+        dev.fzkc.fzhud.stats.Stats.located = true;
+        dev.fzkc.fzhud.stats.Stats.replay = false;
+        dev.fzkc.fzhud.stats.Stats.mode = g == null || lobby || mode == null ? null : g.mode(mode);
+    }
+
+    /** Duels titles from wins (research table), then the nametag line with made-up players in each place. */
+    private void levelhead(Minecraft mc, int w) {
+        final int D = dev.fzkc.fzhud.stats.DuelsTitle.DEFAULT, H = dev.fzkc.fzhud.stats.DuelsTitle.HALF,
+                O = dev.fzkc.fzhud.stats.DuelsTitle.OVERALL;
+        if (w == 40) {
+            Object[][] table = {
+                    {0L, D, "", ""}, {49L, D, "Sumo", ""}, {50L, D, "Sumo", "§8Sumo Rookie"}, {60L, D, "Sumo", "§8Sumo Rookie II"},
+                    {99L, D, "Sumo", "§8Sumo Rookie V"}, {100L, D, "", "§fIron"}, {249L, D, "UHC", "§fUHC Iron V"},
+                    {250L, D, "Classic", "§6Classic Gold"}, {500L, D, "OP", "§3OP Diamond"}, {1450L, D, "Classic", "§2Classic Master III"},
+                    {2000L, D, "Sumo", "§4§lSumo Legend"}, {4999L, D, "Sumo", "§4§lSumo Legend V"},
+                    {5000L, D, "", "§e§lGrandmaster"}, {14000L, D, "Bow", "§5§lBow Godlike II"},
+                    {25000L, D, "", "§b§lCELESTIAL"}, {50000L, D, "", "§d§lDIVINE"}, {100000L, D, "", "§c§lASCENDED"},
+                    {110000L, D, "", "§c§lASCENDED II"}, {250000L, D, "", "§c§lASCENDED XVI"},
+                    {590000L, D, "", "§c§lASCENDED L"}, {9000000L, D, "", "§c§lASCENDED L"}, {580000L, D, "", "§c§lASCENDED XLIX"},
+                    {24L, H, "Boxing", ""}, {25L, H, "Boxing", "§8Boxing Rookie"}, {1000L, H, "Bridge", "§4§lBridge Legend"},
+                    {1300L, H, "Bridge", "§4§lBridge Legend II"}, {50000L, H, "Parkour", "§c§lParkour ASCENDED"},
+                    {99L, O, "", ""}, {100L, O, "", "§8Rookie"}, {500L, O, "", "§6Gold"}, {700L, O, "", "§6Gold III"},
+                    {4210L, O, "", "§4§lLegend"}, {3999L, O, "", "§2Master V"}, {20000L, O, "", "§5§lGodlike"}, {200000L, O, "", "§c§lASCENDED"},
+            };
+            for (Object[] r : table) {
+                lhExpect("title " + r[0] + "/" + r[1] + "/" + r[2],
+                        dev.fzkc.fzhud.stats.DuelsTitle.title((Long) r[0], (Integer) r[1], (String) r[2]), (String) r[3]);
+            }
+            lhOldStats = Modules.stats.enabled;
+            lhOldTags = Modules.nametags.enabled;
+            lhOldOn = Modules.levelhead.value;
+            lhOldSelf = Modules.levelheadSelf.value;
+            lhOldCheat = Modules.cheatOn.value;
+            lhOldCheatTag = Modules.cheatNametag.value;
+            lhExpect("default on", String.valueOf(Modules.levelhead.def), "true");
+            lhExpect("default self off", String.valueOf(Modules.levelheadSelf.def), "false");
+            Modules.stats.enabled = true;
+            Modules.nametags.enabled = false;
+            Modules.levelhead.value = true;
+            Modules.levelheadSelf.value = false;
+            dev.fzkc.fzhud.stats.StatsApi.devOffline = true;
+            dev.fzkc.fzhud.feature.Levelhead.devOn = true;
+            mc.gameSettings.thirdPersonView = 0;
+            mc.gameSettings.hideGUI = false;
+            mc.thePlayer.rotationPitch = 0f;
+            // the row stays inside your chunk (made-up players in a neighbouring chunk were not drawn in this world)
+            int cx = net.minecraft.util.MathHelper.floor_double(mc.thePlayer.posX) >> 4, cz = net.minecraft.util.MathHelper.floor_double(mc.thePlayer.posZ) >> 4;
+            double localZ = mc.thePlayer.posZ - cz * 16;
+            double rowZ = localZ < 8 ? Math.min(cz * 16 + 15.5, mc.thePlayer.posZ + 5.0) : Math.max(cz * 16 + 0.5, mc.thePlayer.posZ - 5.0), midX = cx * 16 + 8.0;
+            float yaw = (float) Math.toDegrees(Math.atan2(-(midX - mc.thePlayer.posX), rowZ - mc.thePlayer.posZ));
+            mc.thePlayer.rotationYaw = yaw;
+            mc.thePlayer.rotationYawHead = yaw;
+            String[] names = {"StarLow", "StarHigh", "StarZero", "Nicked", "Unknown"};
+            java.util.Map<String, Long>[] data = new java.util.Map[]{
+                    lhCounters("bw.star", 523, "bw.fk", 1700, "bw.fd", 1000, "duels.w", 4210, "duels@classic.w", 2700, "duels@bridge.w", 1300),
+                    lhCounters("bw.star", 1203, "duels.w", 25000),
+                    lhCounters("bw.star", 0, "duels.w", 150, "duels@classic.w", 30),
+                    null, null};
+            for (int i = 0; i < names.length; i++) {
+                double x = cx * 16 + 2.8 + i * 2.6, z = rowZ;
+                java.util.UUID id = new java.util.UUID(0x1234000000004000L | i, 0x8000000000000000L | (0xABCDL << 16) | i);
+                net.minecraft.client.entity.EntityOtherPlayerMP e = new net.minecraft.client.entity.EntityOtherPlayerMP(mc.theWorld,
+                        new com.mojang.authlib.GameProfile(id, names[i]));
+                e.setPositionAndRotation(x, mc.thePlayer.posY, z, yaw + 180f, 0f);
+                e.rotationYawHead = yaw + 180f;
+                mc.theWorld.addEntityToWorld(970000 + i, e);
+                lhPlayers.add(e);
+                LOG.info("levelhead spawn " + names[i] + " dist=" + Math.sqrt(e.getDistanceSqToEntity(mc.thePlayer)) + " chunk=" + e.addedToChunk + " " + e.chunkCoordX + "," + e.chunkCoordY + "," + e.chunkCoordZ + " loaded=" + mc.theWorld.getChunkFromChunkCoords(e.chunkCoordX, e.chunkCoordZ).isLoaded());
+                if (i == 3) dev.fzkc.fzhud.stats.StatsApi.devPut(dev.fzkc.fzhud.stats.PlayerData.dev(id, names[i], true, lhCounters()));
+                else if (data[i] != null) dev.fzkc.fzhud.stats.StatsApi.devPut(dev.fzkc.fzhud.stats.PlayerData.dev(id, names[i], false, data[i]));
+            }
+            dev.fzkc.fzhud.stats.StatsApi.devPut(dev.fzkc.fzhud.stats.PlayerData.dev(mc.thePlayer.getUniqueID(), mc.thePlayer.getName(),
+                    false, lhCounters("bw.star", 3120, "duels.w", 61000)));
+            lhLocate(dev.fzkc.fzhud.stats.Game.BEDWARS, false, null);
+        }
+        if (w == 45) {
+            LOG.info("levelhead self uuid version " + mc.thePlayer.getUniqueID().version());
+            lhAll("bw game", "§3[523✫] §7/ §f1.70", dev.fzkc.fzhud.stats.Game.starText(1203), "", "", "");
+            lhExpect("bw star1203 has frame", String.valueOf(dev.fzkc.fzhud.feature.Levelhead.devText(lhPlayers.get(1)).contains("[")), "true");
+            lhExpect("self hidden by default", dev.fzkc.fzhud.feature.Levelhead.devText(mc.thePlayer), "");
+            lhLocate(dev.fzkc.fzhud.stats.Game.BEDWARS, true, null);
+            lhAll("bw lobby", "§3[523✫] §7/ §f1.70", dev.fzkc.fzhud.stats.Game.starText(1203), "", "", "");
+            lhLocate(dev.fzkc.fzhud.stats.Game.BEDWARS, false, null);
+        }
+        if (w == 60) shot(mc, "levelhead_bw");
+        if (w == 62) Modules.nametags.enabled = true;
+        if (w == 78) shot(mc, "levelhead_bw_fz");
+        if (w == 80) {
+            lhLocate(dev.fzkc.fzhud.stats.Game.DUELS, false, "classic");
+            lhAll("duels classic", "§4§lClassic Legend II", "§5§lGodlike", "§8Rookie III", "", "");
+            lhLocate(dev.fzkc.fzhud.stats.Game.DUELS, false, "bridge");
+            lhAll("duels bridge", "§4§lBridge Legend II", "§5§lGodlike", "§8Rookie III", "", "");
+            lhLocate(dev.fzkc.fzhud.stats.Game.DUELS, false, "tnt");
+            lhAll("duels tnt (overall)", "§4§lLegend", "§5§lGodlike", "§8Rookie III", "", "");
+            lhLocate(dev.fzkc.fzhud.stats.Game.DUELS, true, null);
+            lhAll("duels lobby", "§4§lLegend", "§5§lGodlike", "§8Rookie III", "", "");
+            lhLocate(dev.fzkc.fzhud.stats.Game.DUELS, false, "classic");
+        }
+        if (w == 96) shot(mc, "levelhead_duels");
+        if (w == 98) {
+            Modules.nametags.enabled = false;
+        }
+        if (w == 114) shot(mc, "levelhead_duels_vanilla");
+        if (w == 116) {
+            Modules.nametags.enabled = true;
+            lhLocate(null, false, null);   // SkyWars and games without stats
+            lhAll("skywars", "", "", "", "", "");
+            lhLocate(dev.fzkc.fzhud.stats.Game.TNT_TAG, false, null);
+            lhAll("tnt tag", "", "", "", "", "");
+            lhLocate(dev.fzkc.fzhud.stats.Game.BEDWARS, false, null);
+            dev.fzkc.fzhud.stats.Stats.replay = true;
+            lhAll("replay", "", "", "", "", "");
+            dev.fzkc.fzhud.stats.Stats.replay = false;
+            Modules.levelhead.value = false;
+            lhAll("switched off", "", "", "", "", "");
+            Modules.levelhead.value = true;
+            Modules.stats.enabled = false;
+            lhAll("overlay off", "", "", "", "", "");
+            Modules.stats.enabled = true;
+            dev.fzkc.fzhud.feature.Levelhead.devOn = false;
+            lhAll("not hypixel", "", "", "", "", "");
+            dev.fzkc.fzhud.feature.Levelhead.devOn = true;
+            lhLocate(dev.fzkc.fzhud.stats.Game.BEDWARS, false, null);
+            lhPlayers.get(0).setSneaking(true);
+            lhExpect("sneaking", dev.fzkc.fzhud.feature.Levelhead.devText(lhPlayers.get(0)), "");
+            lhPlayers.get(0).setSneaking(false);
+            lhPlayers.get(0).setInvisible(true);
+            lhExpect("invisible", dev.fzkc.fzhud.feature.Levelhead.devText(lhPlayers.get(0)), "");
+            lhPlayers.get(0).setInvisible(false);
+            // you: only with "自分にも出す" and in F5
+            mc.gameSettings.thirdPersonView = 1;
+            lhExpect("self F5 default off", dev.fzkc.fzhud.feature.Levelhead.devText(mc.thePlayer), "");
+            Modules.levelheadSelf.value = true;
+            lhExpect("self F5 on", dev.fzkc.fzhud.feature.Levelhead.devText(mc.thePlayer), dev.fzkc.fzhud.stats.Game.starText(3120));
+            mc.gameSettings.thirdPersonView = 0;
+            lhExpect("self first person", dev.fzkc.fzhud.feature.Levelhead.devText(mc.thePlayer), "");
+            mc.gameSettings.thirdPersonView = 1;
+        }
+        if (w == 132) shot(mc, "levelhead_self");
+        if (w == 134) {
+            mc.gameSettings.thirdPersonView = 0;
+            Modules.levelheadSelf.value = false;
+            net.minecraft.scoreboard.Scoreboard sb = mc.theWorld.getScoreboard();
+            lhObjective = sb.getObjective("lhtest");
+            if (lhObjective == null) lhObjective = sb.addScoreObjective("lhtest", net.minecraft.scoreboard.IScoreObjectiveCriteria.DUMMY);
+            lhObjective.setDisplayName("§c❤");
+            sb.setObjectiveInDisplaySlot(2, lhObjective);
+            for (net.minecraft.client.entity.EntityOtherPlayerMP e : lhPlayers) sb.getValueFromObjective(e.getName(), lhObjective).setScorePoints(20);
+            dev.fzkc.fzhud.anticheat.AntiCheat.devFlag(lhPlayers.get(0).getUniqueID(), lhPlayers.get(0).getName());
+            dev.fzkc.fzhud.anticheat.AntiCheat.devFlag(lhPlayers.get(3).getUniqueID(), lhPlayers.get(3).getName());
+            Modules.cheatOn.value = true;
+            Modules.cheatNametag.value = true;
+            double d0 = lhPlayers.get(0).getDistanceSqToEntity(mc.thePlayer);
+            lhExpect("ac lift with line", String.valueOf(dev.fzkc.fzhud.feature.Levelhead.lift(lhPlayers.get(0), d0)), "0.276");
+            lhExpect("ac lift without line", String.valueOf(dev.fzkc.fzhud.feature.Levelhead.lift(lhPlayers.get(3), d0)), "0.0");
+            lhExpect("below-name lift", String.valueOf(dev.fzkc.fzhud.feature.Nametags.belowLift(lhPlayers.get(0), d0)), "0.276");
+        }
+        if (w == 150) shot(mc, "levelhead_below_ac");
+        if (w == 152) Modules.nametags.enabled = false;
+        if (w == 168) shot(mc, "levelhead_below_ac_vanilla");
+        if (w == 170) {
+            mc.theWorld.getScoreboard().setObjectiveInDisplaySlot(2, null);
+            for (net.minecraft.client.entity.EntityOtherPlayerMP e : lhPlayers) mc.theWorld.removeEntityFromWorld(e.getEntityId());
+            Modules.stats.enabled = lhOldStats;
+            Modules.nametags.enabled = lhOldTags;
+            Modules.levelhead.value = lhOldOn;
+            Modules.levelheadSelf.value = lhOldSelf;
+            Modules.cheatOn.value = lhOldCheat;
+            Modules.cheatNametag.value = lhOldCheatTag;
+            dev.fzkc.fzhud.feature.Levelhead.devOn = false;
+            LOG.info("levelhead done");
+            mc.shutdown();
+        }
     }
 }
