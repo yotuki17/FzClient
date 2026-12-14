@@ -29,8 +29,10 @@ import java.util.UUID;
 
 /**
  * Levelhead: a line over each player's nametag on Hypixel with their Bed Wars star (Bed Wars lobby or game) or
- * Duels title (Duels lobby: overall, game: the mode's). Only cached stats are drawn; once a second the players
- * nearby are handed to the stats queue (StatsApi.prefetch: cached, deduplicated, batched on Bordic).
+ * Duels title (Duels lobby: overall, game: the mode's). Where there is nothing of that kind to show (main lobby,
+ * other games, or a player with no star / title) the Hypixel network level is drawn instead ("何もないときは").
+ * Only cached stats are drawn; once a second the players nearby are handed to the stats queue (StatsApi.prefetch:
+ * cached, deduplicated, batched on Bordic).
  * Works with the FzClient nametags (same bubble) and the vanilla ones (Specials.Post is posted by both).
  */
 public final class Levelhead {
@@ -42,6 +44,7 @@ public final class Levelhead {
         /** What the text was built for: rebuilt only when one of these changes. */
         Game game;
         Game.Mode mode;
+        boolean net;
         PlayerData data;
         String text = "";
         int lastSeen;
@@ -52,13 +55,18 @@ public final class Levelhead {
     private static int cleanedAt;
     private int ticks;
 
-    /** The game the line is for right now (Bed Wars or Duels), null when nothing is shown. */
-    private static Game game() {
-        if (!Modules.levelhead.get() || !Modules.stats.enabled) return null;
-        if (!devOn && !Stats.onHypixel()) return null;
+    /** Is a line drawn anywhere right now: on Hypixel, located, not a replay, and turned on. */
+    private static boolean active() {
+        if (!Modules.levelhead.get() || !Modules.stats.enabled) return false;
+        if (!devOn && !Stats.onHypixel()) return false;
+        if (!Stats.located || Stats.replay) return false;
+        return gameLine() != null || Modules.levelheadNetwork.get();
+    }
+
+    /** The game with a line of its own here (Bed Wars or Duels), else null (only the network level, if any). */
+    private static Game gameLine() {
         Game g = Stats.current;
-        if (!Stats.located || Stats.replay || (g != Game.BEDWARS && g != Game.DUELS)) return null;
-        return g;
+        return g == Game.BEDWARS || g == Game.DUELS ? g : null;
     }
 
     /** The UUID the stats are kept under: the real one for a denicked nick, null for NPCs and unknown nicks. */
@@ -73,18 +81,30 @@ public final class Levelhead {
         return null;
     }
 
-    private static String build(Game g, PlayerData d, Game.Mode mode) {
+    private static String build(Game g, PlayerData d, Game.Mode mode, boolean net) {
         if (d == null || d.nicked) return "";
+        String t = "";
         if (g == Game.BEDWARS) {
-            return Game.levelheadBw(d.of(Game.BEDWARS));   // "[523✫] / 1.70"; nothing without Bed Wars progress
+            t = Game.levelheadBw(d.of(Game.BEDWARS));   // "Bed Wars Level: [523✫] / 1.70"; nothing without Bed Wars progress
+        } else if (g == Game.DUELS) {
+            t = DuelsTitle.of(d, mode);
         }
-        return DuelsTitle.of(d, mode);
+        if (!t.isEmpty()) return (g == Game.BEDWARS ? "§bBed Wars Level: " : "§bDuels Title: ") + t;
+        return net ? network(d) : "";
+    }
+
+    /** "Hypixel Level: 256" from the network exp, "" when the source did not give it. */
+    public static String network(PlayerData d) {
+        Long exp = d == null ? null : d.networkExp();
+        if (exp == null) return "";
+        return "§bHypixel Level: §e" + (long) Math.floor(PlayerData.networkLevel(exp));
     }
 
     /** The text for this player, rebuilt only when the stats, game or mode change ("" = no line). */
     private static String text(EntityPlayer p) {
-        Game g = game();
-        if (g == null) return "";
+        if (!active()) return "";
+        Game g = gameLine();
+        boolean net = Modules.levelheadNetwork.get();
         UUID id = statsId(p);
         if (id == null) return "";
         Minecraft mc = Minecraft.getMinecraft();
@@ -105,12 +125,13 @@ public final class Levelhead {
         l.lastSeen = now;
         Game.Mode mode = Stats.lobby ? null : Stats.mode;
         PlayerData d = StatsApi.peek(id);
-        if (!l.built || l.data != d || l.game != g || l.mode != mode) {
+        if (!l.built || l.data != d || l.game != g || l.mode != mode || l.net != net) {
             l.built = true;
             l.data = d;
             l.game = g;
             l.mode = mode;
-            l.text = build(g, d, mode);
+            l.net = net;
+            l.text = build(g, d, mode, net);
         }
         return l.text;
     }
@@ -139,14 +160,14 @@ public final class Levelhead {
 
     /** For the cheat mark (AntiCheat): how much higher it goes because a levelhead line is drawn for p. */
     public static float lift(EntityPlayer p, double distSq) {
-        if (game() == null || offset(p, distSq) < 0f) return 0f;
+        if (!active() || offset(p, distSq) < 0f) return 0f;
         return text(p).isEmpty() ? 0f : Nametags.LINE;
     }
 
     @SubscribeEvent
     @SuppressWarnings("rawtypes")
     public void onSpecialsPost(RenderLivingEvent.Specials.Post e) {
-        if (!(e.entity instanceof EntityPlayer) || game() == null) return;
+        if (!(e.entity instanceof EntityPlayer) || !active()) return;
         EntityPlayer p = (EntityPlayer) e.entity;
         Minecraft mc = Minecraft.getMinecraft();
         RenderManager rm = mc.getRenderManager();
@@ -201,14 +222,26 @@ public final class Levelhead {
      * Once a second: hand the nearest players who can get a line (and you, with "自分にも") to the stats queue.
      * Cached ones cost nothing. In lobbies the fetch is quiet (Bordic batches only, no key requests, no history):
      * those are mostly strangers, and the key budget and the history are kept for the players you play against.
+     * Elsewhere (main lobby, other games: the network level only) it is quiet too; where the stats tab list already
+     * fetches everyone, only denicked players are left (the tab list fetches the nick's UUID, not the real one's).
+     * Once a minute, quiet copies of players long gone are dropped from the cache (StatsApi.evictQuiet).
      */
     @SubscribeEvent
     public void onTick(TickEvent.ClientTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || ++ticks % 20 != 0) return;
+        if (event.phase != TickEvent.Phase.END) return;
+        if (++ticks % 1200 == 0) StatsApi.evictQuiet();
+        if (ticks % 20 != 0) return;
+        prefetchNear(Stats.tabActive());
+    }
+
+    private static void prefetchNear(boolean tab) {
         Minecraft mc = Minecraft.getMinecraft();
-        if (mc.theWorld == null || mc.thePlayer == null || game() == null) return;
-        // lobbies are crowded and change all the time: only the nearest few there
-        int cap = Stats.lobby ? 20 : 40;
+        if (mc.theWorld == null || mc.thePlayer == null || !active()) return;
+        boolean gameLine = gameLine() != null;
+        boolean onlyDenicked = !gameLine && tab;   // the tab list keeps the others loaded already
+        boolean quiet = Stats.lobby || !gameLine;
+        // lobbies are crowded and change all the time: only the nearest few there (and wherever only the level shows)
+        int cap = quiet ? 20 : 40;
         List<EntityPlayer> near = new ArrayList<>();
         for (EntityPlayer p : mc.theWorld.playerEntities) {
             if (p == mc.thePlayer) {
@@ -227,25 +260,28 @@ public final class Levelhead {
         List<String> names = new ArrayList<>();
         for (EntityPlayer p : near) {
             UUID id = statsId(p);
-            if (id == null || ids.contains(id)) continue;
+            if (id == null || ids.contains(id) || onlyDenicked && id.equals(p.getUniqueID())) continue;
             ids.add(id);
             Denick.Real r = id.equals(p.getUniqueID()) ? null : Denick.real(p.getName());
             names.add(r != null ? r.name : p.getName());
             if (ids.size() >= cap) break;
         }
         if (ids.isEmpty()) return;
-        if (Stats.lobby) StatsApi.prefetchQuiet(ids, names);
+        if (quiet) StatsApi.prefetchQuiet(ids, names);
         else StatsApi.prefetch(ids, names);
     }
 
     // ---------------------------------------------------------------- DevTest
+
+    /** DevTest: one round of onTick's prefetch, as if the stats tab list were fetching (tab) or not. */
+    public static void devPrefetch(boolean tab) { prefetchNear(tab); }
 
     /** The line's text for this player right now ("" = none), as drawn. */
     public static String devText(EntityPlayer p) {
         Minecraft mc = Minecraft.getMinecraft();
         RenderManager rm = mc.getRenderManager();
         double distSq = rm.livingPlayer == null || p == rm.livingPlayer ? 0 : p.getDistanceSqToEntity(rm.livingPlayer);
-        if (game() == null || offset(p, distSq) < 0f) return "";
+        if (!active() || offset(p, distSq) < 0f) return "";
         return text(p);
     }
 }

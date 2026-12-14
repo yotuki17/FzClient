@@ -92,6 +92,11 @@ public final class PlayerData {
         return new PlayerData(id, name, "", "§7", nicked, "Sample", new HashMap<>(counters));
     }
 
+    /** DevTest: a stats answer ({"player": {...}}) read the way a real one is (Slim, then parse). */
+    public static PlayerData devParse(UUID id, String body) throws java.io.IOException {
+        return parse(id, "?", Slim.parse(body).getAsJsonObject("player"), "Sample");
+    }
+
     private static void put(Map<String, Long> c, String game, Object... kv) {
         for (int i = 0; i + 1 < kv.length; i += 2) c.put(game + "." + kv[i], ((Number) kv[i + 1]).longValue());
     }
@@ -103,6 +108,45 @@ public final class PlayerData {
         return new PlayerData(id, name, "", "§7", true, source, new HashMap<String, Long>());
     }
 
+    /** Hypixel network experience (all games), kept with the counters so it is cached the same way. */
+    public static final String NET_EXP = "net.exp";
+
+    /** The player's Hypixel network experience, null when the source did not give it. */
+    public Long networkExp() { return counters.get(NET_EXP); }
+
+    /** Hypixel's network level for this much experience (1 at 0 exp, 2 at 10,000; 2,500 more for each level). */
+    public static double networkLevel(long exp) {
+        return 1.0 + (-8750.0 + Math.sqrt(8750.0 * 8750.0 + 5000.0 * Math.max(0, exp))) / 2500.0;
+    }
+
+    /**
+     * Reads networkExp. Very old accounts also carry "networkLevel" from the old level system: their networkExp
+     * counts from there, so the exp of those levels is added the way Hypixel's own leveling code does.
+     */
+    private static void readNetwork(JsonObject player, Map<String, Long> out) {
+        Long exp = Game.num(player, "networkExp");
+        if (exp == null) return;
+        Long old = legacyLevel(player, exp);
+        if (old != null) {
+            long lv = old + 1;   // the exp needed for a full level lv (Hypixel's getTotalExpToFullLevel)
+            exp += (1250L * (lv - 2) + 10000L) * (lv - 1);
+        }
+        out.put(NET_EXP, Math.max(0, exp));
+    }
+
+    /**
+     * The old system's level, or null when there is none or the field is not one: a cache that writes its own
+     * computed level there (with decimals, or the very level networkExp gives) must not be added on top.
+     */
+    private static Long legacyLevel(JsonObject player, long exp) {
+        JsonElement el = player.get("networkLevel");
+        if (el == null || !el.isJsonPrimitive() || !el.getAsJsonPrimitive().isNumber()) return null;
+        double v = el.getAsDouble();
+        if (v < 1 || v != Math.rint(v)) return null;
+        if (Math.abs(v - networkLevel(exp)) < 1) return null;   // the current level, computed by the source
+        return (long) v;
+    }
+
     static PlayerData parse(UUID id, String fallbackName, JsonObject player, String source) {
         String name = str(player, "displayname");
         if (name == null) name = fallbackName;
@@ -111,6 +155,7 @@ public final class PlayerData {
             g.read(player, counters);
             g.readModes(player, counters);
         }
+        readNetwork(player, counters);
         String[] rank = rank(player);
         return new PlayerData(id, name, rank[0], rank[1], false, source, counters);
     }

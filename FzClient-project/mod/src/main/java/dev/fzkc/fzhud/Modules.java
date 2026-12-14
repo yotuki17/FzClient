@@ -85,10 +85,11 @@ public final class Modules {
     public static final BoolSetting tagShadow = nametags.add(new BoolSetting("shadow", "文字に影をつける", false));
     public static final BoolSetting tagSelf = nametags.add(new BoolSetting("self", "F5で自分の名前も表示", false));
     public static final BoolSetting tagFzIcon = nametags.add(new BoolSetting("fzicon", "FzClient ユーザーの名前にアイコン（自分は F5 で見える）", true));
-    // Levelhead: Bed Wars star / Duels title over the nametag on Hypixel (feature/Levelhead; works with the vanilla nametags too)
+    // Levelhead: Bed Wars star / Duels title / Hypixel network level over the nametag on Hypixel (feature/Levelhead; works with the vanilla nametags too)
     public static final HeaderSetting levelheadHead = nametags.add(new HeaderSetting("h_levelhead", "レベルヘッド"));
-    public static final BoolSetting levelhead = nametags.add(new BoolSetting("levelhead", "名前の上に Bed Wars の星・Duels の称号を表示（Hypixel・このモジュールがオフでも動く）", true));
+    public static final BoolSetting levelhead = nametags.add(new BoolSetting("levelhead", "名前の上に Bed Wars の星・Duels の称号・Hypixel レベルを表示（Hypixel・このモジュールがオフでも動く）", true));
     public static final BoolSetting levelheadSelf = nametags.add(new BoolSetting("levelheadself", "自分にも出す（F5）", false));
+    public static final BoolSetting levelheadNetwork = nametags.add(new BoolSetting("levelheadnet", "何もないときは Hypixel レベルを出す", true));
 
     // ---- Saturation
     public static final Module saturation = new Module("saturation", "Saturation", Category.HUD,

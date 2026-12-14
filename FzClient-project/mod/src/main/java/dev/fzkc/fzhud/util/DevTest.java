@@ -2006,7 +2006,7 @@ public class DevTest {
     // ---------------------------------------------------------------- levelhead
 
     private final java.util.List<net.minecraft.client.entity.EntityOtherPlayerMP> lhPlayers = new java.util.ArrayList<>();
-    private boolean lhOldStats, lhOldTags, lhOldOn, lhOldSelf, lhOldCheat, lhOldCheatTag;
+    private boolean lhOldStats, lhOldTags, lhOldOn, lhOldSelf, lhOldCheat, lhOldCheatTag, lhOldNet;
     private net.minecraft.scoreboard.ScoreObjective lhObjective;
 
     private static java.util.Map<String, Long> lhCounters(Object... kv) {
@@ -2066,6 +2066,37 @@ public class DevTest {
             lhOldCheatTag = Modules.cheatNametag.value;
             lhExpect("default on", String.valueOf(Modules.levelhead.def), "true");
             lhExpect("default self off", String.valueOf(Modules.levelheadSelf.def), "false");
+            lhOldNet = Modules.levelheadNetwork.value;
+            lhExpect("default network on", String.valueOf(Modules.levelheadNetwork.def), "true");
+            // network level: Hypixel's formula, floored (exp for a full level L = (1250 (L-2) + 10000) (L-1))
+            long[][] lv = {{0, 1}, {9999, 1}, {10000, 2}, {22499, 2}, {22500, 3}, {75000, 6}, {249496, 12}, {1000000, 26},
+                    {83512499, 255}, {83512500, 256}, {-5, 1}};
+            for (long[] r : lv) {
+                lhExpect("network level exp " + r[0], String.valueOf((long) Math.floor(dev.fzkc.fzhud.stats.PlayerData.networkLevel(r[0]))), String.valueOf(r[1]));
+            }
+            // read from a stats answer the way a real one is (Slim keeps plain values of the player object)
+            java.util.UUID pid = java.util.UUID.randomUUID();
+            String[][] parse = {
+                    {"{\"player\":{\"displayname\":\"A\",\"networkExp\":249496,\"stats\":{\"Bedwars\":{\"final_kills_bedwars\":3}}}}", "§bHypixel Level: §e12"},
+                    {"{\"player\":{\"displayname\":\"B\",\"networkExp\":8.3512500E7}}", "§bHypixel Level: §e256"},
+                    {"{\"player\":{\"displayname\":\"C\",\"networkExp\":0,\"networkLevel\":5}}", "§bHypixel Level: §e6"},
+                    // a cache that writes its own computed level there: not added on top again
+                    {"{\"player\":{\"displayname\":\"F\",\"networkExp\":1000000,\"networkLevel\":26}}", "§bHypixel Level: §e26"},
+                    {"{\"player\":{\"displayname\":\"G\",\"networkExp\":1000000,\"networkLevel\":26.43}}", "§bHypixel Level: §e26"},
+                    {"{\"player\":{\"displayname\":\"H\",\"networkExp\":1000000,\"networkLevel\":150.5}}", "§bHypixel Level: §e26"},
+                    {"{\"player\":{\"displayname\":\"D\",\"networkExp\":null}}", ""},
+                    {"{\"player\":{\"displayname\":\"E\"}}", ""},
+            };
+            for (String[] r : parse) {
+                String got;
+                try {
+                    got = dev.fzkc.fzhud.feature.Levelhead.network(dev.fzkc.fzhud.stats.PlayerData.devParse(pid, r[0]));
+                } catch (Exception ex) {
+                    got = "error " + ex;
+                }
+                lhExpect("parse " + r[0], got, r[1]);
+            }
+            Modules.levelheadNetwork.value = true;
             Modules.stats.enabled = true;
             Modules.nametags.enabled = false;
             Modules.levelhead.value = true;
@@ -2084,9 +2115,10 @@ public class DevTest {
             mc.thePlayer.rotationYawHead = yaw;
             String[] names = {"StarLow", "StarHigh", "StarZero", "Nicked", "Unknown"};
             java.util.Map<String, Long>[] data = new java.util.Map[]{
-                    lhCounters("bw.star", 523, "bw.fk", 1700, "bw.fd", 1000, "duels.w", 4210, "duels@classic.w", 2700, "duels@bridge.w", 1300),
-                    lhCounters("bw.star", 1203, "duels.w", 25000),
-                    lhCounters("bw.star", 0, "duels.w", 150, "duels@classic.w", 30),
+                    lhCounters("bw.star", 523, "bw.fk", 1700, "bw.fd", 1000, "duels.w", 4210, "duels@classic.w", 2700, "duels@bridge.w", 1300,
+                            "net.exp", 1000000),
+                    lhCounters("bw.star", 1203, "duels.w", 25000),   // no network exp from the source
+                    lhCounters("bw.star", 0, "duels.w", 150, "duels@classic.w", 30, "net.exp", 10000),
                     null, null};
             for (int i = 0; i < names.length; i++) {
                 double x = cx * 16 + 2.8 + i * 2.6, z = rowZ;
@@ -2107,11 +2139,16 @@ public class DevTest {
         }
         if (w == 45) {
             LOG.info("levelhead self uuid version " + mc.thePlayer.getUniqueID().version());
-            lhAll("bw game", "§3[523✫] §7/ §f1.70", dev.fzkc.fzhud.stats.Game.starText(1203), "", "", "");
+            lhAll("bw game", "§bBed Wars Level: §3[523✫] §7/ §f1.70", "§bBed Wars Level: " + dev.fzkc.fzhud.stats.Game.starText(1203), "§bHypixel Level: §e2", "", "");
             lhExpect("bw star1203 has frame", String.valueOf(dev.fzkc.fzhud.feature.Levelhead.devText(lhPlayers.get(1)).contains("[")), "true");
             lhExpect("self hidden by default", dev.fzkc.fzhud.feature.Levelhead.devText(mc.thePlayer), "");
             lhLocate(dev.fzkc.fzhud.stats.Game.BEDWARS, true, null);
-            lhAll("bw lobby", "§3[523✫] §7/ §f1.70", dev.fzkc.fzhud.stats.Game.starText(1203), "", "", "");
+            lhAll("bw lobby", "§bBed Wars Level: §3[523✫] §7/ §f1.70", "§bBed Wars Level: " + dev.fzkc.fzhud.stats.Game.starText(1203), "§bHypixel Level: §e2", "", "");
+            // the switch off: the old lines (the cached line is rebuilt when the switch changes)
+            Modules.levelheadNetwork.value = false;
+            lhAll("bw lobby network off", "§bBed Wars Level: §3[523✫] §7/ §f1.70", "§bBed Wars Level: " + dev.fzkc.fzhud.stats.Game.starText(1203), "", "", "");
+            Modules.levelheadNetwork.value = true;
+            lhAll("bw lobby network on again", "§bBed Wars Level: §3[523✫] §7/ §f1.70", "§bBed Wars Level: " + dev.fzkc.fzhud.stats.Game.starText(1203), "§bHypixel Level: §e2", "", "");
             lhLocate(dev.fzkc.fzhud.stats.Game.BEDWARS, false, null);
         }
         if (w == 60) shot(mc, "levelhead_bw");
@@ -2119,13 +2156,13 @@ public class DevTest {
         if (w == 78) shot(mc, "levelhead_bw_fz");
         if (w == 80) {
             lhLocate(dev.fzkc.fzhud.stats.Game.DUELS, false, "classic");
-            lhAll("duels classic", "§4§lClassic Legend II", "§5§lGodlike", "§8Rookie III", "", "");
+            lhAll("duels classic", "§bDuels Title: §4§lClassic Legend II", "§bDuels Title: §5§lGodlike", "§bDuels Title: §8Rookie III", "", "");
             lhLocate(dev.fzkc.fzhud.stats.Game.DUELS, false, "bridge");
-            lhAll("duels bridge", "§4§lBridge Legend II", "§5§lGodlike", "§8Rookie III", "", "");
+            lhAll("duels bridge", "§bDuels Title: §4§lBridge Legend II", "§bDuels Title: §5§lGodlike", "§bDuels Title: §8Rookie III", "", "");
             lhLocate(dev.fzkc.fzhud.stats.Game.DUELS, false, "tnt");
-            lhAll("duels tnt (overall)", "§4§lLegend", "§5§lGodlike", "§8Rookie III", "", "");
+            lhAll("duels tnt (overall)", "§bDuels Title: §4§lLegend", "§bDuels Title: §5§lGodlike", "§bDuels Title: §8Rookie III", "", "");
             lhLocate(dev.fzkc.fzhud.stats.Game.DUELS, true, null);
-            lhAll("duels lobby", "§4§lLegend", "§5§lGodlike", "§8Rookie III", "", "");
+            lhAll("duels lobby", "§bDuels Title: §4§lLegend", "§bDuels Title: §5§lGodlike", "§bDuels Title: §8Rookie III", "", "");
             lhLocate(dev.fzkc.fzhud.stats.Game.DUELS, false, "classic");
         }
         if (w == 96) shot(mc, "levelhead_duels");
@@ -2135,16 +2172,70 @@ public class DevTest {
         if (w == 114) shot(mc, "levelhead_duels_vanilla");
         if (w == 116) {
             Modules.nametags.enabled = true;
-            lhLocate(null, false, null);   // SkyWars and games without stats
-            lhAll("skywars", "", "", "", "", "");
+            lhLocate(null, false, null);   // SkyWars and games without stats: the network level only
+            lhAll("skywars", "§bHypixel Level: §e26", "", "§bHypixel Level: §e2", "", "");
+            lhLocate(null, true, null);   // the main lobby
+            lhAll("main lobby", "§bHypixel Level: §e26", "", "§bHypixel Level: §e2", "", "");
             lhLocate(dev.fzkc.fzhud.stats.Game.TNT_TAG, false, null);
-            lhAll("tnt tag", "", "", "", "", "");
+            lhAll("tnt tag", "§bHypixel Level: §e26", "", "§bHypixel Level: §e2", "", "");
+            Modules.levelheadNetwork.value = false;
+            lhAll("tnt tag network off", "", "", "", "", "");
+            lhLocate(null, true, null);
+            lhAll("main lobby network off", "", "", "", "", "");
+            lhLocate(dev.fzkc.fzhud.stats.Game.DUELS, false, "classic");
+            lhAll("duels classic network off", "§bDuels Title: §4§lClassic Legend II", "§bDuels Title: §5§lGodlike", "§bDuels Title: §8Rookie III", "", "");
+            Modules.levelheadNetwork.value = true;
+            // a Duels player with no title (overall or the mode's) gets the level too
+            java.util.UUID zeroId = lhPlayers.get(2).getUniqueID();
+            dev.fzkc.fzhud.stats.StatsApi.devPut(dev.fzkc.fzhud.stats.PlayerData.dev(zeroId, "StarZero", false,
+                    lhCounters("bw.star", 0, "net.exp", 10000)));
+            lhLocate(dev.fzkc.fzhud.stats.Game.DUELS, true, null);
+            lhAll("duels lobby no title", "§bDuels Title: §4§lLegend", "§bDuels Title: §5§lGodlike", "§bHypixel Level: §e2", "", "");
+            lhLocate(dev.fzkc.fzhud.stats.Game.DUELS, false, "classic");
+            lhAll("duels classic no title", "§bDuels Title: §4§lClassic Legend II", "§bDuels Title: §5§lGodlike", "§bHypixel Level: §e2", "", "");
+            Modules.levelheadNetwork.value = false;
+            lhAll("duels classic no title network off", "§bDuels Title: §4§lClassic Legend II", "§bDuels Title: §5§lGodlike", "", "", "");
+            Modules.levelheadNetwork.value = true;
+            dev.fzkc.fzhud.stats.StatsApi.devPut(dev.fzkc.fzhud.stats.PlayerData.dev(zeroId, "StarZero", false,
+                    lhCounters("bw.star", 0, "duels.w", 150, "duels@classic.w", 30, "net.exp", 10000)));
+            lhAll("duels classic title back", "§bDuels Title: §4§lClassic Legend II", "§bDuels Title: §5§lGodlike", "§bDuels Title: §8Rookie III", "", "");
+            // the once-a-second prefetch: quiet (Bordic only, no history) and at most 20 where only the level shows,
+            // nothing where the stats tab list already fetches (no denicked players here), normal in a Bed Wars game
+            Object[][] pre = {
+                    {null, true, false, "main lobby", "true 5"}, {null, false, false, "skywars", "true 5"},
+                    {dev.fzkc.fzhud.stats.Game.TNT_TAG, false, true, "tnt tag tab list", "none"},
+                    {dev.fzkc.fzhud.stats.Game.TNT_TAG, false, false, "tnt tag no tab list", "true 5"},
+                    {dev.fzkc.fzhud.stats.Game.BEDWARS, false, true, "bw game", "false 5"},
+                    {dev.fzkc.fzhud.stats.Game.BEDWARS, true, true, "bw lobby", "true 5"},
+                    {dev.fzkc.fzhud.stats.Game.DUELS, true, false, "duels lobby", "true 5"},
+            };
+            for (Object[] r : pre) {
+                lhLocate((dev.fzkc.fzhud.stats.Game) r[0], (Boolean) r[1], null);
+                int before = dev.fzkc.fzhud.stats.StatsApi.devPrefetches.get();
+                dev.fzkc.fzhud.feature.Levelhead.devPrefetch((Boolean) r[2]);
+                String got = dev.fzkc.fzhud.stats.StatsApi.devPrefetches.get() == before ? "none"
+                        : dev.fzkc.fzhud.stats.StatsApi.devLastQuiet + " " + dev.fzkc.fzhud.stats.StatsApi.devLastSize;
+                lhExpect("prefetch " + r[3], got, (String) r[4]);
+                if (!"none".equals(got)) lhExpect("prefetch cap " + r[3], String.valueOf(dev.fzkc.fzhud.stats.StatsApi.devLastSize <= (dev.fzkc.fzhud.stats.StatsApi.devLastQuiet ? 20 : 40)), "true");
+            }
+            // dropping old quiet copies keeps fresh and normal ones
+            dev.fzkc.fzhud.stats.StatsApi.evictQuiet();
+            lhExpect("evict keeps fresh", String.valueOf(dev.fzkc.fzhud.stats.StatsApi.peek(lhPlayers.get(0).getUniqueID()) != null), "true");
+            lhLocate(null, true, null);
+            dev.fzkc.fzhud.stats.Stats.located = false;
+            lhAll("not located", "", "", "", "", "");
             lhLocate(dev.fzkc.fzhud.stats.Game.BEDWARS, false, null);
             dev.fzkc.fzhud.stats.Stats.replay = true;
             lhAll("replay", "", "", "", "", "");
-            dev.fzkc.fzhud.stats.Stats.replay = false;
+            lhLocate(null, false, null);
+            dev.fzkc.fzhud.stats.Stats.replay = true;
+            lhAll("replay elsewhere", "", "", "", "", "");
+            lhLocate(dev.fzkc.fzhud.stats.Game.BEDWARS, false, null);
             Modules.levelhead.value = false;
             lhAll("switched off", "", "", "", "", "");
+            lhLocate(null, true, null);
+            lhAll("switched off main lobby", "", "", "", "", "");
+            lhLocate(dev.fzkc.fzhud.stats.Game.BEDWARS, false, null);
             Modules.levelhead.value = true;
             Modules.stats.enabled = false;
             lhAll("overlay off", "", "", "", "", "");
@@ -2163,7 +2254,7 @@ public class DevTest {
             mc.gameSettings.thirdPersonView = 1;
             lhExpect("self F5 default off", dev.fzkc.fzhud.feature.Levelhead.devText(mc.thePlayer), "");
             Modules.levelheadSelf.value = true;
-            lhExpect("self F5 on", dev.fzkc.fzhud.feature.Levelhead.devText(mc.thePlayer), dev.fzkc.fzhud.stats.Game.starText(3120));
+            lhExpect("self F5 on", dev.fzkc.fzhud.feature.Levelhead.devText(mc.thePlayer), "§bBed Wars Level: " + dev.fzkc.fzhud.stats.Game.starText(3120));
             mc.gameSettings.thirdPersonView = 0;
             lhExpect("self first person", dev.fzkc.fzhud.feature.Levelhead.devText(mc.thePlayer), "");
             mc.gameSettings.thirdPersonView = 1;
@@ -2191,12 +2282,21 @@ public class DevTest {
         if (w == 152) Modules.nametags.enabled = false;
         if (w == 168) shot(mc, "levelhead_below_ac_vanilla");
         if (w == 170) {
+            // the network level where nothing else is shown (main lobby), FzClient nametags
             mc.theWorld.getScoreboard().setObjectiveInDisplaySlot(2, null);
+            Modules.cheatOn.value = false;
+            Modules.nametags.enabled = true;
+            lhLocate(null, true, null);
+            lhAll("main lobby shot", "§bHypixel Level: §e26", "", "§bHypixel Level: §e2", "", "");
+        }
+        if (w == 186) shot(mc, "levelhead_network");
+        if (w == 190) {
             for (net.minecraft.client.entity.EntityOtherPlayerMP e : lhPlayers) mc.theWorld.removeEntityFromWorld(e.getEntityId());
             Modules.stats.enabled = lhOldStats;
             Modules.nametags.enabled = lhOldTags;
             Modules.levelhead.value = lhOldOn;
             Modules.levelheadSelf.value = lhOldSelf;
+            Modules.levelheadNetwork.value = lhOldNet;
             Modules.cheatOn.value = lhOldCheat;
             Modules.cheatNametag.value = lhOldCheatTag;
             dev.fzkc.fzhud.feature.Levelhead.devOn = false;

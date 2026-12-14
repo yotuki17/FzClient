@@ -148,6 +148,8 @@ const EN = {
   'キャンセル': 'Cancel',
   '{0} の Discord 連携を解除しました': 'Unlinked {0} from Discord',
   '解除できませんでした。少ししてからもう一度試してね': 'Could not unlink. Please try again in a moment',
+  'NEW：レベルヘッドで何もないときは Hypixel レベルを表示': 'NEW: Levelhead shows the Hypixel level when there is nothing else',
+  '変更：レベルヘッドに「Bed Wars Level:」などのラベルをつけた': 'Changed: Levelhead lines now have labels like Bed Wars Level:',
   'NEW：レベルヘッド（名前の上にベッドウォーズの星と FKDR・Duels の称号）': 'NEW: Levelhead shows the Bed Wars star and FKDR or the Duels title above names',
   'NEW：Duels の称号はモードごと、ロビーでは全モードの称号': 'NEW: Duels titles follow the current mode, or all modes in the lobby',
   '変更：チームの色は試合開始時に HUD で3秒だけ表示': 'Changed: Your team color now shows on the HUD for 3 seconds at game start',

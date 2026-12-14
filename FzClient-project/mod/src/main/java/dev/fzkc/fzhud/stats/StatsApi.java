@@ -303,7 +303,15 @@ public final class StatsApi {
         return d == null || d.fetchedAt < refreshedAt || now - d.fetchedAt > FRESH_MS;
     }
 
+    /** DevTest: the last prefetch call (how many players, quiet or not) and how many calls there were. */
+    public static volatile boolean devLastQuiet;
+    public static volatile int devLastSize;
+    public static final AtomicInteger devPrefetches = new AtomicInteger();
+
     private static void prefetch(List<UUID> ids, List<String> names, boolean quiet) {
+        devLastQuiet = quiet;
+        devLastSize = ids.size();
+        devPrefetches.incrementAndGet();
         long now = System.currentTimeMillis();
         List<UUID> need = new ArrayList<>();
         List<String> needNames = new ArrayList<>();
@@ -350,6 +358,25 @@ public final class StatsApi {
     }
 
     public static void clear() { CACHE.clear(); }
+
+    /** Quiet copies (and failed lookups) untouched this long are dropped: strangers passing by in a lobby. */
+    private static final long QUIET_KEEP_MS = 30 * 60_000L;
+
+    /**
+     * Drops quiet copies nobody asked for normally (Levelhead's nearby players in lobbies) and failed lookups that
+     * have not been fetched or retried for 30 minutes, so hours in a busy lobby do not keep every passer-by.
+     * Players still nearby are fetched again every 10 minutes (quietStale), so they are never dropped.
+     */
+    public static void evictQuiet() {
+        long now = System.currentTimeMillis();
+        CACHE.values().removeIf(e -> {
+            if (e.loading) return false;
+            PlayerData d = e.data;
+            if (d != null && !e.quiet) return false;
+            long last = Math.max(d == null ? 0 : d.fetchedAt, e.failedAt);
+            return last > 0 && now - last > QUIET_KEEP_MS;
+        });
+    }
 
     /** Everything fetched before this time is old (/refresh). */
     private static volatile long refreshedAt;

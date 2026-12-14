@@ -112,8 +112,11 @@ public final class History {
         // the time the numbers are from (a service's copy can be hours old; dataAt is the fetch time otherwise)
         long t = d.dataAt > 0 ? Math.min(d.dataAt, now) : now;
         Map<String, Long> c = new HashMap<>();
-        // only the overall counters (per-mode ones would make the file many times bigger)
-        for (Map.Entry<String, Long> e : d.counters.entrySet()) if (e.getKey().indexOf('@') < 0) c.put(e.getKey(), e.getValue());
+        // only the overall game counters (per-mode ones would make the file many times bigger; the network exp is
+        // not a period stat and would only add a new snapshot each time it grows)
+        for (Map.Entry<String, Long> e : d.counters.entrySet()) {
+            if (e.getKey().indexOf('@') < 0 && !e.getKey().startsWith("net.")) c.put(e.getKey(), e.getValue());
+        }
         int n = p.snaps.size();
         Snap last = n == 0 ? null : p.snaps.get(n - 1);
         if (last != null && t < last.t) return;   // older than what is stored already
