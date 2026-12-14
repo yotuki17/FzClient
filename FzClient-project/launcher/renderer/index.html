@@ -43,16 +43,19 @@
   <section class="page on" id="page-home">
     <div class="home-hero">
       <div class="home-left">
-        <div class="eyebrow" id="eyebrow">1.8.9 PVP CLIENT</div>
-        <img class="wordmark" src="assets/title.png" alt="FzClient">
-        <p class="tagline">軽くて、見やすくて、なめらか。いつものサーバーへ、ワンクリックで。</p>
-        <div class="launch glass">
+        <!-- data-hb: the parts that can be moved (テーマのカスタマイズ → 配置); hb-wrap boxes only show in that layout -->
+        <div class="hb-wrap" data-hb="brand">
+          <div class="eyebrow" id="eyebrow">1.8.9 PVP CLIENT</div>
+          <img class="wordmark" src="assets/title.png" alt="FzClient">
+          <p class="tagline">軽くて、見やすくて、なめらか。いつものサーバーへ、ワンクリックで。</p>
+        </div>
+        <div class="launch glass" data-hb="launch">
           <button class="play" id="play"><span class="label" id="playLabel">プレイ</span><span class="arrow"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z"/></svg></span></button>
           <div class="meta"><i></i><span id="who">アカウント未設定</span> · <button class="verbtn" id="verBtn" title="バージョンを選ぶ"><span id="verText">Minecraft 1.8.9 · Forge</span><svg viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3"/></svg></button></div>
           <div class="progress" id="progress"><div class="bar" id="bar"></div></div>
           <div class="status" id="status"></div>
         </div>
-        <div class="themes glass" id="themes">
+        <div class="themes glass" id="themes" data-hb="themes">
           <span>テーマ</span>
           <button data-theme="dark" title="ダーク" style="background:#5ce1e6"></button>
           <button data-theme="white" title="ホワイト" style="background:#2f80ed"></button>
@@ -61,10 +64,13 @@
           <button data-theme="sakura" title="サクラ" style="background:#ffb7c5"></button>
           <button data-theme="ocean" title="オーシャン" style="background:#4fc3f7"></button>
           <button data-theme="midnight" title="ミッドナイト" style="background:#9b8cff"></button>
+          <i class="th-sep" id="thSep"></i>
+          <button class="th-edit" id="thEdit" title="カスタマイズ" aria-label="カスタマイズ"><svg viewBox="0 0 16 16"><path d="M10.5 2.5l3 3L6 13H3v-3z"/><path d="M9 4l3 3"/></svg></button>
         </div>
       </div>
       <div class="home-right">
-        <div class="big-num" id="bigNum">1.8.9</div>
+        <div class="big-num" data-hb="bignum"><span id="bigNum">1.8.9</span></div>
+        <div class="hb-wrap" data-hb="skin">
         <div class="stage3d" id="homeStage">
           <canvas id="homeSkin"></canvas>
           <!-- shown until the 3D skin is ready (or when there is no skin to show) -->
@@ -77,19 +83,22 @@
           </svg>
         </div>
         <div class="pedestal glass"><i class="glow"></i><i class="ring"></i><i class="ring d"></i></div>
-        <button class="plate glass" id="homePlate" title="アカウント">
+        </div>
+        <button class="plate glass" id="homePlate" title="アカウント" data-hb="plate">
           <img id="homeFace" alt="">
           <span class="who"><b id="homeName">アカウント未設定</b><small id="homeType">クリックして追加</small></span>
           <span class="sw-btn"><svg viewBox="0 0 16 16"><path d="M2 5h10l-3-3M14 11H4l3 3"/></svg>切り替え</span>
         </button>
       </div>
     </div>
-    <div class="news glass">
+    <div class="news glass" data-hb="news">
       <b class="news-l">お知らせ</b>
-      <div class="news-h">FzClient 2.0.0</div>
+      <div class="news-h">FzClient 2.0.1</div>
       <ul>
-        <li>NEW：レベルヘッドで何もないときは Hypixel レベルを表示</li>
-        <li>変更：レベルヘッドに「Bed Wars Level:」などのラベルをつけた</li>
+        <li>NEW：ランチャーのテーマを自分で作れる（色・背景画像・角の丸さ・フォント・文字の大きさ）</li>
+        <li>NEW：ホーム画面のパーツをドラッグで好きな場所に動かせる（隠す・大きさ変更も）</li>
+        <li>NEW：作ったテーマは名前をつけて保存、コードで友だちと共有できる</li>
+        <li>NEW：テーマの横の鉛筆ボタンか、設定のテーマから編集</li>
       </ul>
     </div>
   </section>
@@ -324,6 +333,10 @@
       <div class="ctl"><input type="text" id="jvm" placeholder="例: -XX:+DisableExplicitGC"></div>
     </div>
     <div class="set">
+      <label>テーマ<small>色・背景・形と文字・ホーム画面の配置を自分で変えられます</small></label>
+      <div class="ctl"><button class="btn primary" id="setTheme">カスタマイズ…</button></div>
+    </div>
+    <div class="set">
       <label>言語<small>ランチャーの表示言語</small></label>
       <div class="ctl"><select id="lang"><option value="auto">Auto / 自動</option><option value="ja">日本語</option><option value="en">English</option></select></div>
     </div>
@@ -473,10 +486,74 @@
     <button class="btn" id="vClose">閉じる</button>
   </div>
 </div>
+<!-- THEME EDITOR (a drawer on the right; theme-editor.js) -->
+<aside class="te" id="themeEditor" aria-label="テーマのカスタマイズ">
+  <div class="te-h"><b>テーマのカスタマイズ</b><button class="x" id="teClose" title="閉じる">×</button></div>
+  <div class="te-body" id="teBody">
+    <details class="te-sec" open data-sec="theme"><summary>テーマ</summary>
+      <div class="te-row"><select id="teSel" aria-label="テーマ"></select></div>
+      <div class="te-btns"><button class="btn" id="teNew">新規</button><button class="btn" id="teDup">複製</button><button class="btn" id="teDel">削除</button></div>
+      <div class="te-row te-edit"><span>名前</span><input type="text" id="teName" maxlength="24"></div>
+      <p class="note" id="teHint">編集するには「新規」を押してください</p>
+    </details>
+    <details class="te-sec te-edit" open data-sec="colors"><summary>色</summary>
+      <div class="te-colors">
+        <label class="te-c"><input type="color" data-k="colors.accent"><span>アクセント1</span></label>
+        <label class="te-c"><input type="color" data-k="colors.accent2"><span>アクセント2</span></label>
+        <label class="te-c"><input type="color" data-k="colors.bg"><span>背景色</span></label>
+        <label class="te-c"><input type="color" data-k="colors.text"><span>文字色</span></label>
+        <label class="te-c"><input type="color" data-k="colors.muted"><span>補助の文字色</span></label>
+      </div>
+      <label class="te-row"><span>パネルの透明度</span><input type="range" min="0" max="100" data-k="colors.panelAlpha"><output></output></label>
+      <label class="te-row"><span>ガラスの透明度</span><input type="range" min="0" max="100" data-k="colors.glassAlpha"><output></output></label>
+      <label class="te-row"><span>カードの透明度</span><input type="range" min="0" max="100" data-k="colors.cardAlpha"><output></output></label>
+      <label class="te-row"><span>オーロラの濃さ</span><input type="range" min="0" max="100" data-k="colors.aurora"><output></output></label>
+    </details>
+    <details class="te-sec te-edit" open data-sec="bg"><summary>背景</summary>
+      <div class="te-img"><div class="thumb"><img id="teThumb" alt=""></div><div><button class="btn" id="tePick">画像を選ぶ</button><button class="btn" id="teUnpick">画像を外す</button></div></div>
+      <label class="te-row"><span>明るさ</span><input type="range" min="20" max="120" data-k="bg.bright"><output></output></label>
+      <label class="te-row"><span>ぼかし</span><input type="range" min="0" max="20" data-k="bg.blur"><output></output></label>
+      <label class="te-row"><span>色かぶり</span><input type="range" min="0" max="100" data-k="bg.tint"><output></output></label>
+      <label class="te-chk"><input type="checkbox" data-k="bg.motion"> パノラマを動かす</label>
+      <label class="te-chk"><input type="checkbox" data-k="bg.stars"> 星を表示</label>
+    </details>
+    <details class="te-sec te-edit" open data-sec="shape"><summary>形と文字</summary>
+      <label class="te-row"><span>角の丸さ</span><input type="range" min="0" max="200" step="5" data-k="shape.radius"><output></output></label>
+      <label class="te-row"><span>フォント</span><select data-k="shape.font" id="teFont">
+        <option value="default">標準</option><option value="yugothic">Yu Gothic</option><option value="meiryo">Meiryo</option><option value="bizud">BIZ UDPGothic</option>
+        <option value="msgothic">MS Gothic</option><option value="mincho">明朝</option><option value="mono">等幅</option></select></label>
+      <label class="te-row"><span>文字の大きさ</span><select data-k="shape.size"><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="120">120%</option></select></label>
+      <label class="te-row"><span>ボタンの形</span><select data-k="shape.button"><option value="solid">グラデーション</option><option value="flat">フラット</option><option value="outline">枠線</option><option value="glass">ガラス</option></select></label>
+    </details>
+    <details class="te-sec te-edit" open data-sec="layout"><summary>配置</summary>
+      <div class="te-row"><span class="te-state" id="teLayoutState">標準の配置</span></div>
+      <div class="te-btns"><button class="btn primary" id="teLayoutEdit">ホームで配置を編集</button><button class="btn" id="teLayoutReset">初期配置に戻す</button></div>
+    </details>
+    <details class="te-sec" open data-sec="share"><summary>共有</summary>
+      <div class="te-btns te-edit"><button class="btn" id="teExport">書き出す</button></div>
+      <textarea id="teCode" readonly hidden aria-label="書き出す"></textarea>
+      <p class="note">背景画像は共有されません</p>
+      <textarea id="teImportCode" placeholder="ここにテーマコードを貼り付け" spellcheck="false"></textarea>
+      <div class="te-err" id="teErr"></div>
+      <div class="te-btns"><button class="btn" id="teImport">読み込む</button></div>
+    </details>
+  </div>
+  <div class="te-foot"><button class="btn" id="teCancel">キャンセル</button><button class="btn primary" id="teSave">保存</button></div>
+</aside>
+<!-- LAYOUT EDITING (home screen) -->
+<div class="hb-bar glass" id="hbBar" title="ドラッグで移動、角で大きさ変更（Altでスナップ解除）" hidden>
+  <button class="btn" id="hbGrid">グリッド</button>
+  <div class="hb-hidden"><button class="btn" id="hbHiddenBtn">非表示のパーツ</button><div class="hb-menu glass" id="hbMenu" hidden></div></div>
+  <button class="btn" id="hbReset">初期配置に戻す</button>
+  <button class="btn" id="hbCancel">キャンセル</button>
+  <button class="btn primary" id="hbDone">完了</button>
+</div>
 <div class="toast" id="toast"></div>
 <button class="upd" id="upd"><span id="updText"></span></button>
 <script src="vendor/skinview3d.bundle.js"></script>
 <script src="i18n.js"></script>
+<script src="theme-custom.js"></script>
 <script src="app.js"></script>
+<script src="theme-editor.js"></script>
 </body>
 </html>

@@ -34,6 +34,7 @@ const { jarIcons } = require('./src/core/jaricon');
 const skins = require('./src/core/skins');
 const optimize = require('./src/core/optimize');
 const shots = require('./src/core/shots');
+const themebg = require('./src/core/themebg');
 const optifine = require('./src/core/optifine');
 const recorder = require('./src/core/recorder');
 const { Link } = require('./src/core/link');
@@ -907,6 +908,17 @@ ipcMain.handle('accounts:msaPending', () => msaPending);
 ipcMain.handle('clip:write', (e, text) => {
   if (!win || e.sender !== win.webContents || typeof text !== 'string' || text.length > 200) return false;
   clipboard.writeText(text);
+  return true;
+});
+// ---------------------------------------------------------------- own themes (renderer/theme-custom.js)
+/** A background picture for a theme: copied into the launcher's own folder as a new JPEG (themebg.js). */
+ipcMain.handle('theme:pickImage', e => (win && e.sender === win.webContents ? themebg.pick(win) : null));
+/** The pictures still used by a saved theme; the others are deleted. */
+ipcMain.handle('theme:gcImages', (e, keep) => (win && e.sender === win.webContents ? themebg.gc(keep) : false));
+/** A theme share code to the clipboard (longer than clip:write allows, but only that exact form). */
+ipcMain.handle('theme:copyCode', (e, code) => {
+  if (!win || e.sender !== win.webContents || typeof code !== 'string' || !/^FZT1:[A-Za-z0-9_-]{1,8000}$/.test(code)) return false;
+  clipboard.writeText(code);
   return true;
 });
 

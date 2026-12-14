@@ -19,6 +19,12 @@ contextBridge.exposeInMainWorld('fz', {
     url: url => ipcRenderer.invoke('open:url', url),
   },
   pickFolder: () => ipcRenderer.invoke('pick:folder'),
+  /** The launcher's own themes: a background picture (main makes a JPEG copy), unused pictures removed, a share code copied. */
+  theme: {
+    pickImage: () => ipcRenderer.invoke('theme:pickImage'),
+    gcImages: keep => ipcRenderer.invoke('theme:gcImages', keep),
+    copyCode: code => ipcRenderer.invoke('theme:copyCode', code),
+  },
   /** Short text to the clipboard (the sign-in code). */
   copyText: text => ipcRenderer.invoke('clip:write', text),
   /** The log window: 'game' (the game's output), 'latest' (latest.log) or 'crash' (the newest crash report). */

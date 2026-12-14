@@ -117,18 +117,104 @@ async function setFace(img, uuid) {
 // ---------------------------------------------------------------- theme (home screen picker)
 // <html data-theme> switches the colour variables in style.css. Kept in the settings, and in localStorage too so
 // the right colours are there from the first frame.
+// Own themes (theme-custom.js, edited in theme-editor.js) are a built-in theme plus changes: launcherTheme keeps the
+// built-in one (the log window and main.js only know those), launcherCustomId says which own theme is on top of it.
+let themeBase = 'dark';
+let customThemes = [];   // clean copies (FzTheme.sanitizeList), as saved
+let customId = '';       // the own theme in use, '' = just the built-in one
+let themesLoaded = false;   // customThemes is the saved list (until then only the localStorage copy): the editor waits for it
+let foreignThemes = [];  // saved themes from a newer launcher (v > 1): not shown, but kept when the list is saved again
+/** Every background picture a saved theme uses (own and newer ones), for themebg.gc. */
+function themeImages() {
+  const ids = [];
+  for (const x of customThemes.concat(foreignThemes)) {
+    const im = x && x.bg && typeof x.bg === 'object' ? x.bg.image : null;
+    if (typeof im === 'string' && /^[0-9a-f]{40}$/.test(im) && !ids.includes(im)) ids.push(im);
+  }
+  return ids.slice(0, 50);
+}
 function applyTheme(name) {
-  const k = name && name !== 'dark' ? name : '';
+  const k = name && name !== 'dark' && FzTheme.BASES.includes(name) ? name : '';
+  themeBase = k || 'dark';
   if (k) document.documentElement.dataset.theme = k; else delete document.documentElement.dataset.theme;
-  document.querySelectorAll('#themes button').forEach(b => b.classList.toggle('on', b.dataset.theme === (name || 'dark')));
+  markThemeButtons();
+}
+const activeCustom = () => customThemes.find(x => x.id === customId) || null;
+/** The picker's ring: on the own theme in use, else on the built-in one. */
+function markThemeButtons() {
+  document.querySelectorAll('#themes button[data-theme], #themes .th-custom').forEach(b =>
+    b.classList.toggle('on', customId ? b.dataset.custom === customId : b.dataset.theme === themeBase));
+}
+/** Shows an own theme (or none: only the built-in one), with its home layout. */
+function showCustom(theme) {
+  if (theme) { FzTheme.applyCustom(theme, applyTheme); FzTheme.setLayout(theme.layout); }
+  else { FzTheme.clearCustom(); FzTheme.setLayout(null); }
+  markThemeButtons();
+}
+/** The copy kept in localStorage, so the right look is there from the first frame. */
+function keepThemeLocally() {
+  try {
+    localStorage.setItem('theme', themeBase);
+    const c = activeCustom();
+    if (c) localStorage.setItem('customTheme', JSON.stringify(c)); else localStorage.removeItem('customTheme');
+  } catch { /* private */ }
+}
+/**
+ * One button per own theme in the home picker, before the customize button (names only as title text). At most
+ * SWATCHES of them (the one in use always among them) so the picker stays one row; the rest are in the editor.
+ */
+const SWATCHES = 5;
+function renderCustomButtons() {
+  const box = $('themes'), edit = $('thEdit');
+  box.querySelectorAll('.th-custom').forEach(b => b.remove());
+  const act = activeCustom();
+  const shown = customThemes.filter(x => x !== act).slice(0, act ? SWATCHES - 1 : SWATCHES);
+  if (act) shown.unshift(act);
+  const more = customThemes.length - shown.length;
+  edit.title = t('カスタマイズ') + (more > 0 ? ' (+' + more + ')' : '');
+  for (const ct of customThemes.filter(x => shown.includes(x))) {
+    const b = document.createElement('button');
+    b.className = 'th-custom';
+    b.dataset.custom = ct.id;
+    b.title = ct.name;
+    const c = ct.colors || FzTheme.baseColors(ct.base);
+    b.style.setProperty('--c0', c.bg);
+    b.style.setProperty('--c1', c.accent);
+    b.style.setProperty('--c2', c.accent2);
+    b.onclick = () => useTheme(ct.base, ct.id);
+    box.insertBefore(b, edit);
+  }
+  markThemeButtons();
+}
+/** Switches to a built-in theme (id '') or an own one, and saves that. */
+function useTheme(base, id) {
+  if (document.body.classList.contains('te-open')) return;   // the editor is showing its own choice
+  customId = id && customThemes.some(x => x.id === id) ? id : '';
+  const c = activeCustom();
+  if (c) showCustom(c); else { showCustom(null); applyTheme(base); }
+  keepThemeLocally();
+  fz.settings.set({ launcherTheme: themeBase, launcherCustomId: customId });
 }
 try { applyTheme(localStorage.getItem('theme') || 'dark'); } catch { applyTheme('dark'); }
-fz.settings.get().then(st => { if (st.launcherTheme) { applyTheme(st.launcherTheme); try { localStorage.setItem('theme', st.launcherTheme); } catch { /* private */ } } });
-document.querySelectorAll('#themes button').forEach(b => b.onclick = () => {
-  applyTheme(b.dataset.theme);
-  try { localStorage.setItem('theme', b.dataset.theme); } catch { /* private */ }
-  fz.settings.set({ launcherTheme: b.dataset.theme });
+try {
+  const raw = localStorage.getItem('customTheme');
+  const ct = raw ? FzTheme.sanitizeTheme(JSON.parse(raw)) : null;
+  if (ct) { customThemes = [ct]; customId = ct.id; showCustom(ct); }
+} catch { /* a broken copy: only the built-in theme until the settings are read */ }
+fz.settings.get().then(st => {
+  customThemes = FzTheme.sanitizeList(st.customThemes);
+  foreignThemes = (Array.isArray(st.customThemes) ? st.customThemes : [])
+    .filter(x => x && typeof x === 'object' && typeof x.v === 'number' && x.v > FzTheme.VERSION).slice(0, FzTheme.MAX_THEMES);
+  themesLoaded = true;
+  customId = customThemes.some(x => x.id === st.launcherCustomId) ? st.launcherCustomId : '';
+  const c = activeCustom();
+  if (c) showCustom(c); else { showCustom(null); applyTheme(FzTheme.BASES.includes(st.launcherTheme) ? st.launcherTheme : 'dark'); }
+  renderCustomButtons();
+  keepThemeLocally();
+  // pictures picked in the editor and then not saved (cancelled, or the launcher closed) are removed here
+  if (Array.isArray(st.customThemes)) Promise.resolve().then(() => fz.theme.gcImages(themeImages())).catch(() => { /* next start */ });
 });
+document.querySelectorAll('#themes button[data-theme]').forEach(b => b.onclick = () => useTheme(b.dataset.theme, ''));
 
 // ---------------------------------------------------------------- window + navigation
 $('wMin').onclick = () => fz.win.min();
@@ -185,7 +271,17 @@ document.querySelectorAll('.nav').forEach(b => b.onclick = () => {
   size();
   addEventListener('resize', size);
   let last = performance.now();
+  // an own theme can turn them off (<html data-nostars>): nothing is drawn or scheduled until it is on again
+  let off = false;
+  new MutationObserver(() => {
+    const no = document.documentElement.hasAttribute('data-nostars');
+    if (no === off) return;
+    off = no;
+    if (off) g.clearRect(0, 0, c.width, c.height);
+    else { last = performance.now(); requestAnimationFrame(frame); }
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-nostars'] });
   function frame(now) {
+    if (off) return;
     const dt = Math.min(.1, (now - last) / 1000); last = now;
     if (!document.hidden) {
       g.clearRect(0, 0, c.width, c.height);
@@ -198,7 +294,8 @@ document.querySelectorAll('.nav').forEach(b => b.onclick = () => {
     }
     requestAnimationFrame(frame);
   }
-  requestAnimationFrame(frame);
+  off = document.documentElement.hasAttribute('data-nostars');
+  if (!off) requestAnimationFrame(frame);
 })();
 
 // ---------------------------------------------------------------- accounts

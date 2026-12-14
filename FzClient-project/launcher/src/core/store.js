@@ -38,6 +38,9 @@ const DEFAULTS = {
   vcAutoSens: true,       // custom: voice activation finds its own threshold (above the background)
   vcVolumes: {},          // uuid -> 0-200 (%), this PC only
   vcMutes: {},            // uuid -> true: not heard here
+  // the launcher's own themes (renderer/theme-custom.js): up to 20; launcherTheme stays the built-in one each is based on
+  customThemes: [],
+  launcherCustomId: '',   // the own theme in use ('' = the built-in launcherTheme)
 };
 
 function file(name) {

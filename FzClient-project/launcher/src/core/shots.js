@@ -3,12 +3,14 @@
 // page and the Alt+X overlay. Files are served through the "fzshot:" scheme:
 //   fzshot://img/<file>    a screenshot, full size        fzshot://thumb/<file>   its small JPEG (cached on disk)
 //   fzshot://clip/<file>   a clip (with ranges: seeking)  fzshot://cthumb/<file>  a picture from it (ffmpeg, cached)
+//   fzshot://bg/<sha1>.jpg a theme's background picture (themebg.js)
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { Readable } = require('stream');
 const { spawn } = require('child_process');
 const { app, protocol, nativeImage, clipboard, shell } = require('electron');
+const themebg = require('./themebg');
 
 /** Must run before the app is ready. */
 function registerScheme() {
@@ -91,6 +93,10 @@ function handle(screenshots, recordings, ffmpegPath) {
   protocol.handle('fzshot', async req => {
     try {
       const u = new URL(req.url);
+      if (u.host === 'bg') {   // a theme's background picture (themebg.js): only <sha1>.jpg in its own folder
+        const full = themebg.fileOf(decodeURIComponent(u.pathname.slice(1)));
+        return full ? serveFile(full, 'image/jpeg', req) : new Response('not found', { status: 404 });
+      }
       const clip = u.host === 'clip' || u.host === 'cthumb';
       const full = fileIn(u.pathname.slice(1), clip ? 'clip' : 'shot');
       if (!full) return new Response('not found', { status: 404 });
