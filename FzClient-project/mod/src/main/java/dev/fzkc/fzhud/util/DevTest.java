@@ -67,6 +67,7 @@ public class DevTest {
             cosLink(mc, t);
             return;
         }
+        if (dev.fzkc.fzhud.billiards.BilliardDevTest.noWorld(mc, t, MODE)) return;   // bilsim, bilnet
         if (t == 200 && mc.theWorld == null) {
             java.io.File[] dirs = new java.io.File(mc.mcDataDir, "saves").listFiles();
             if (dirs != null) {
@@ -124,6 +125,7 @@ public class DevTest {
         else if ("bwteam".equals(MODE)) bwTeam(mc, w);
         else if ("recruit".equals(MODE)) recruit(mc, w);
         else if ("levelhead".equals(MODE)) levelhead(mc, w);
+        else if (MODE.startsWith("bil")) dev.fzkc.fzhud.billiards.BilliardDevTest.tick(mc, w, MODE);   // billiards, bilgate
         else if ("winkey".equals(MODE)) { if (w == 40) Modules.winKey.enabled = true; if (w == 1400) { Modules.winKey.enabled = false; LOG.info("winkey done"); mc.shutdown(); } }
     }
 

@@ -104,7 +104,9 @@ public final class Stats {
                 // the Bed Wars void alerts only run in a Bed Wars game
                 || Modules.chat.enabled && (Modules.bwVoidSound.get() != 0 || Modules.bwVoidParty.get())
                 // recruit pickup only runs in a lobby
-                || Modules.recruitEnabled();
+                || Modules.recruitEnabled()
+                // billiards only runs in lobbies
+                || Modules.billiardsEnabled();
     }
 
     public static void init() {

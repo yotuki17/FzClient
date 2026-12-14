@@ -507,6 +507,18 @@ public final class Modules {
     public static final BoolSetting hypWatchdog = hypixel.add(new BoolSetting("watchdog", "Watchdog の BAN 数のお知らせを消す", false));
     public static final BoolSetting hypRewards = hypixel.add(new BoolSetting("rewards", "試合中の「+25 coins!」などの報酬メッセージを消す", false));
 
+    // ---- Billiards (FzClient users play together in Hypixel lobbies; paused by itself in games)
+    public static final Module billiards = new Module("billiards", "Billiards", Category.HYPIXEL,
+            "FzClient同士でロビーでビリヤード（ゲーム中は自動で一時停止）", true);
+    public static final BoolSetting billiardsInvites = billiards.add(new BoolSetting("invites", "招待を受け取る", true));
+    public static final ChoiceSetting billiardsCpuLevel = billiards.add(new ChoiceSetting("cpulevel", "CPUの強さ", 1, "弱い", "普通", "強い"));
+    public static final BoolSetting billiardsCpuBody = billiards.add(new BoolSetting("cpubody", "CPUの姿を表示", true));
+    public static final BoolSetting billiardsSounds = billiards.add(new BoolSetting("sounds", "効果音", true));
+    public static final BoolSetting billiardsAimShare = billiards.add(new BoolSetting("aimshare", "狙いを相手に表示", true));
+
+    /** Billiards is on (it still only runs in lobbies: see BilliardGate). */
+    public static boolean billiardsEnabled() { return billiards.enabled; }
+
     // ---- Auto GG (Hypixel: every game with an end summary — Bed Wars, Duels, Sky Wars...)
     public static final Module autoGG = new Module("autogg", "Auto GG", Category.HYPIXEL,
             "ゲーム終了時に自動でgg", false);
@@ -814,6 +826,6 @@ public final class Modules {
     }
 
     public static final List<Module> FEATURES = new ArrayList<Module>(Arrays.asList(
-            sprint, fullbright, tnt, animations, itemPhysics, nametags, saturation, debugScreen, motionBlur, guiScale, borderless, winKey, noLoading, timeChanger, hotbar, zoom, snaplook, itemPos, rawInput, dropLock, partyDetect, partyWarp, requeue, hypixel, watchlist, stats, cosmetics, skinLayers, hitbox, hitDelayFix, blockOutline, launcherKeys, overlays, heightLimit, autoGG, bgFps, performance, optimize, fixes, chat, discord, reconnect, screenshot, lowHp, particles, deathCoords, nameHider, branding, menuSound, language, glassUi, theme));
+            sprint, fullbright, tnt, animations, itemPhysics, nametags, saturation, debugScreen, motionBlur, guiScale, borderless, winKey, noLoading, timeChanger, hotbar, zoom, snaplook, itemPos, rawInput, dropLock, partyDetect, partyWarp, requeue, hypixel, billiards, watchlist, stats, cosmetics, skinLayers, hitbox, hitDelayFix, blockOutline, launcherKeys, overlays, heightLimit, autoGG, bgFps, performance, optimize, fixes, chat, discord, reconnect, screenshot, lowHp, particles, deathCoords, nameHider, branding, menuSound, language, glassUi, theme));
 
 }

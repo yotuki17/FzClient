@@ -58,6 +58,15 @@
 //        /vc/kick {uuid} -> {ok} (owner)            /vc/leave -> {ok} (the owner leaving closes the room)
 //        /vc/signal {to, kind: offer|answer|ice|bye, body} -> {ok} (WebRTC signaling between members of one room)
 //        /vc/poll -> {me, room, requests, request, signals} (keeps me in the room; 30 s without a poll = out)
+//   POST /bl/...                                -> FzClient billiards (lobbies only, 1 vs 1 between FzClient users).
+//        Errors are {error: bad | size | auth | proof | limit | none | full | self | offline | closed | room | gone |
+//        alone | host | seq | slow | state}. /bl/hello {name, serverId, invites} -> {sid, uuid, name} (proven; its own
+//        session, so the launcher's VC session is untouched). Every other route takes that sid:
+//        /bl/inbox -> {invites, room}   /bl/settings {invites} -> {ok}   /bl/create -> {code, room}
+//        /bl/join {code} -> {room}      /bl/invite {name} -> {ok, name}  /bl/decline {from} -> {ok}
+//        /bl/start {state, rematch?} -> {ok, room}   /bl/move {seq, body} -> {ok, seq} | 409 {error:'seq', seq, turn}
+//        /bl/aim {dx, dz, p | clear} -> {ok}   /bl/poll {since} -> {room, moves, invites}   /bl/away {away} -> {ok}
+//        /bl/resign -> {ok}   /bl/leave -> {ok}. 90 s without a poll (15 min while away) = the other one wins.
 
 const ONLINE_MS = 15 * 60 * 1000;
 
@@ -2343,6 +2352,414 @@ async function announceRelease(env) {
   await stateSet(env, 'announce_done', left === 0 ? 'all' : JSON.stringify([...done]));
 }
 
+// ------------------------------------------------------------------ FzClient billiards (lobbies only, 1 vs 1)
+
+// Two FzClient players share one table. Every shot is simulated by the shooter's game, which sends the inputs and
+// the table at rest afterwards; the worker only keeps order (seq), whose turn it is and the latest table, so a
+// player who comes back (or misses moves) just takes the stored table. A session of its own (not vc_sessions:
+// /vc/hello keeps one session per account and would cut off the launcher's voice chat).
+const BL_CODE_CHARS = VC_CODE_CHARS;
+const BL_CODE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
+const BL_STATE = /^v1;[0-9;:.\-]{1,560}$/;
+/** A table as the games send it; the winner field (7th) must be -1, 0 or 1 (a client shows it as a player index). */
+const blState = s => typeof s === 'string' && BL_STATE.test(s) && ['-1', '0', '1'].includes(s.split(';')[6]);
+const BL_SESSION_MS = 12 * 3600 * 1000;  // a sid works for 12 h after its last use
+const BL_TOUCH_MS = 5 * 60 * 1000;       // the session's seen is written at most every 5 min (the inbox asks every 3 min)
+const BL_SEEN_MS = 5 * 1000;             // a member's seen in the room at most every 5 s
+const BL_ONLINE_MS = 20 * 1000;          // "online" in the room: polled in the last 20 s
+const BL_INVITE_MS = 5 * 60 * 1000;      // invites run out after 5 min (the game looks every 3 min)
+const BL_TARGET_MS = 15 * 60 * 1000;     // only players whose game said hello in the last 15 min can be invited
+const BL_AIM_MS = 3 * 1000;              // the shooter's aim preview is shown for 3 s
+const BL_GONE_MS = 90 * 1000;            // a member who stops polling for this long loses (forfeit)
+const BL_AWAY_MS = 15 * 60 * 1000;       // ... or this long while away (in a Hypixel game: billiards paused)
+const BL_IDLE_MS = 30 * 60 * 1000;       // rooms nobody touched for this long are deleted
+const BL_OVER_MS = 10 * 60 * 1000;       // finished matches are kept this long (rematch)
+const BL_KEEP = 30;                      // moves kept per room (further back = take the stored table)
+const BL_GAP_MS = 300;                   // per player: at most one move every 300 ms
+const BL_BODY = 2048, BL_MOVE_BODY = 1024;
+const BL_TRIES = 10, BL_TRIES_MS = 10 * 60 * 1000;    // wrong codes per player
+const BL_INVITES = 10, BL_INVITES_MS = 10 * 60 * 1000; // invites sent per player
+const blTries = new Map();               // uuid -> {n, since}; per worker instance like vcTries
+const blInvited = new Map();             // uuid -> {n, since}
+const blMoveAt = new Map();              // uuid -> last move time
+const blCreateAt = new Map();            // uuid -> last room made (at most one every 2 s)
+const blAimAt = new Map();               // uuid -> last aim (at most one a second; the game sends one every 1.5 s)
+let blSwept = 0;
+
+let blReady = false;
+async function blTables(env) {
+  if (blReady) return;
+  await env.DB.batch([
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS bl_sessions (sid TEXT PRIMARY KEY, uuid TEXT NOT NULL UNIQUE, name TEXT NOT NULL, lname TEXT NOT NULL, seen INTEGER NOT NULL, invites INTEGER NOT NULL DEFAULT 1)'),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS bl_sessions_lname ON bl_sessions (lname)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS bl_rooms (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE, host TEXT NOT NULL UNIQUE, host_name TEXT NOT NULL, '
+      + 'guest TEXT UNIQUE, guest_name TEXT, status TEXT NOT NULL, round INTEGER NOT NULL DEFAULT 0, seq INTEGER NOT NULL DEFAULT 0, turn INTEGER NOT NULL DEFAULT 1, state TEXT, '
+      + 'host_seen INTEGER NOT NULL DEFAULT 0, guest_seen INTEGER NOT NULL DEFAULT 0, host_away INTEGER NOT NULL DEFAULT 0, guest_away INTEGER NOT NULL DEFAULT 0, '
+      + 'aim TEXT, aim_at INTEGER NOT NULL DEFAULT 0, result TEXT, created INTEGER NOT NULL, touched INTEGER NOT NULL)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS bl_moves (room INTEGER NOT NULL, seq INTEGER NOT NULL, side INTEGER NOT NULL, body TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (room, seq))'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS bl_invites (to_uuid TEXT NOT NULL, from_uuid TEXT NOT NULL, from_name TEXT NOT NULL, room INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (to_uuid, from_uuid))'),
+  ]);
+  blReady = true;
+}
+
+function blCode() {
+  let s = '';
+  for (const x of crypto.getRandomValues(new Uint8Array(4))) s += BL_CODE_CHARS[x % 32];
+  return s;
+}
+
+/** Counts one more for this player; true when the limit was already reached (the try is refused). */
+function blOver(map, uuid, max, ms, now, count = true) {
+  let e = map.get(uuid);
+  if (!e || now - e.since > ms) {
+    if (map.size > 5000) map.clear();
+    e = { n: 0, since: now };
+    map.set(uuid, e);
+  }
+  if (e.n >= max) return true;
+  if (count) e.n++;
+  return false;
+}
+
+async function blAuth(env, body, now) {
+  const sid = typeof body.sid === 'string' && VC_SID.test(body.sid) ? body.sid : null;
+  if (!sid) return null;
+  const s = await env.DB.prepare('SELECT uuid, name, seen, invites FROM bl_sessions WHERE sid = ?1').bind(sid).first();
+  if (!s || s.seen < now - BL_SESSION_MS) return null;
+  return { sid, uuid: s.uuid, name: s.name, seen: s.seen, invites: s.invites };
+}
+
+async function blRoomOf(env, uuid) {
+  return env.DB.prepare('SELECT * FROM bl_rooms WHERE host = ?1 OR guest = ?1').bind(uuid).first();
+}
+
+/** The room as the caller sees it. state only when asked for (since < 0) or when the moves kept do not reach back. */
+function blView(r, uuid, now, since) {
+  if (!r) return null;
+  const side = r.host === uuid ? 0 : 1;
+  const v = {
+    id: r.id, code: r.code, side, host: r.host, host_name: r.host_name, guest: r.guest || '', guest_name: r.guest_name || '',
+    status: r.status, round: r.round, seq: r.seq, turn: r.turn,
+    online: [r.host_seen > now - BL_ONLINE_MS, !!r.guest && r.guest_seen > now - BL_ONLINE_MS],
+    away: [!!r.host_away, !!r.guest_away],
+    aim: r.aim && r.aim_at > now - BL_AIM_MS && r.status === 'playing' ? r.aim : '',
+    result: r.result || '',
+  };
+  if (r.state && (since < 0 || since < r.seq - BL_KEEP)) v.state = r.state;
+  return v;
+}
+
+/** Gone too long: the other one wins. The room stays as an open room of the one left (the result says who won). */
+function blGone(r, now) {
+  const gone = (seen, away) => seen < now - (away ? BL_AWAY_MS : BL_GONE_MS);
+  return { host: gone(r.host_seen, r.host_away), guest: !!r.guest && gone(r.guest_seen, r.guest_away) };
+}
+
+// The same 'gone' test as blGone, inside the statement: r may be a stale read (the sweep), so a player who polled
+// in between is not removed. a / g = the parameter numbers of now - BL_AWAY_MS and now - BL_GONE_MS.
+const blHostGone = (a, g) => `(host_seen < CASE WHEN host_away = 1 THEN ?${a} ELSE ?${g} END)`;
+const blGuestGone = (a, g) => `(guest_seen < CASE WHEN guest_away = 1 THEN ?${a} ELSE ?${g} END)`;
+// moves go only when the room is no longer that match (deleted, or turned back into an open room)
+const BL_MOVES_IF_ENDED = "DELETE FROM bl_moves WHERE room = ?1 AND NOT EXISTS (SELECT 1 FROM bl_rooms WHERE id = ?1 AND status = 'playing')";
+
+function blForfeitStmts(env, r, now) {
+  const g = blGone(r, now);
+  const A = now - BL_AWAY_MS, G = now - BL_GONE_MS;
+  if (g.host && (g.guest || !r.guest)) return [
+    env.DB.prepare('DELETE FROM bl_rooms WHERE id = ?1 AND host = ?2 AND ' + blHostGone(3, 4) + ' AND (guest IS NULL OR ' + blGuestGone(3, 4) + ')')
+      .bind(r.id, r.host, A, G),
+    env.DB.prepare('DELETE FROM bl_moves WHERE room = ?1 AND NOT EXISTS (SELECT 1 FROM bl_rooms WHERE id = ?1)').bind(r.id),
+  ];
+  const result = r.status === 'playing' ? 'w:0:forfeit' : null;
+  if (g.guest) return [
+    env.DB.prepare("UPDATE bl_rooms SET guest = NULL, guest_name = NULL, guest_seen = 0, guest_away = 0, status = 'open', result = ?3, aim = NULL, touched = ?4 WHERE id = ?1 AND guest = ?2 AND " + blGuestGone(5, 6))
+      .bind(r.id, r.guest, result, now, A, G),
+    env.DB.prepare(BL_MOVES_IF_ENDED).bind(r.id),
+  ];
+  if (g.host) return [
+    // the guest takes the room over (side 0 from now on, so 'w:0' is them)
+    env.DB.prepare("UPDATE bl_rooms SET host = guest, host_name = guest_name, host_seen = guest_seen, host_away = guest_away, guest = NULL, guest_name = NULL, guest_seen = 0, guest_away = 0, status = 'open', result = ?3, aim = NULL, touched = ?4 WHERE id = ?1 AND host = ?2 AND " + blHostGone(5, 6))
+      .bind(r.id, r.host, result, now, A, G),
+    env.DB.prepare(BL_MOVES_IF_ENDED).bind(r.id),
+  ];
+  return [];
+}
+
+/** Takes this player out of their room. The host leaving an open / finished room deletes it; leaving a match = resigning. */
+function blLeaveStmts(env, r, uuid, now) {
+  if (!r) return [];
+  const host = r.host === uuid;
+  const playing = r.status === 'playing';
+  if (host && !(playing && r.guest)) return [
+    env.DB.prepare('DELETE FROM bl_rooms WHERE id = ?1').bind(r.id),
+    env.DB.prepare('DELETE FROM bl_moves WHERE room = ?1').bind(r.id),
+    env.DB.prepare('DELETE FROM bl_invites WHERE room = ?1').bind(r.id),
+  ];
+  const result = playing ? 'w:0:leave' : (r.result || null);
+  if (host) return [
+    env.DB.prepare("UPDATE bl_rooms SET host = guest, host_name = guest_name, host_seen = guest_seen, host_away = guest_away, guest = NULL, guest_name = NULL, guest_seen = 0, guest_away = 0, status = 'open', result = ?2, aim = NULL, touched = ?3 WHERE id = ?1")
+      .bind(r.id, result, now),
+    env.DB.prepare('DELETE FROM bl_moves WHERE room = ?1').bind(r.id),
+    env.DB.prepare('DELETE FROM bl_invites WHERE room = ?1').bind(r.id),
+  ];
+  return [
+    env.DB.prepare("UPDATE bl_rooms SET guest = NULL, guest_name = NULL, guest_seen = 0, guest_away = 0, status = 'open', result = ?2, aim = NULL, touched = ?3 WHERE id = ?1")
+      .bind(r.id, result, now),
+    env.DB.prepare('DELETE FROM bl_moves WHERE room = ?1').bind(r.id),
+  ];
+}
+
+const BL_INVITES_SQL = "SELECT i.from_uuid, i.from_name, i.room, i.at, r.code FROM bl_invites i JOIN bl_rooms r ON r.id = i.room "
+  + "WHERE i.to_uuid = ?1 AND i.at > ?2 AND r.status = 'open' AND r.guest IS NULL ORDER BY i.at DESC LIMIT 10";
+
+function blInvitesOut(rows, now) {
+  return (rows || []).map(i => ({ from: i.from_uuid, name: i.from_name, room: i.room, code: i.code, age: Math.max(0, now - i.at) }));
+}
+
+/** Old sessions, invites, rooms and players who stopped polling are cleared now and then (at most once a minute). */
+function blSweep(env, ctx, now, caller = '') {
+  if (now - blSwept < 60000) return;
+  blSwept = now;
+  ctx.waitUntil((async () => {
+    const r = await env.DB.prepare('SELECT * FROM bl_rooms WHERE host_seen < ?1 OR (guest IS NOT NULL AND guest_seen < ?1)').bind(now - BL_GONE_MS).all();
+    const stmts = [];
+    // the caller's own room is left to their request (they are here, their seen is just not written yet)
+    for (const room of r.results || []) if (room.host !== caller && room.guest !== caller) stmts.push(...blForfeitStmts(env, room, now));
+    stmts.push(
+      env.DB.prepare("DELETE FROM bl_rooms WHERE touched < ?1 OR (status = 'over' AND touched < ?2)").bind(now - BL_IDLE_MS, now - BL_OVER_MS),
+      env.DB.prepare('DELETE FROM bl_moves WHERE room NOT IN (SELECT id FROM bl_rooms)'),
+      env.DB.prepare('DELETE FROM bl_invites WHERE at < ?1 OR room NOT IN (SELECT id FROM bl_rooms)').bind(now - BL_INVITE_MS),
+      env.DB.prepare('DELETE FROM bl_sessions WHERE seen < ?1').bind(now - BL_SESSION_MS),
+    );
+    await env.DB.batch(stmts);
+  })().catch(() => {}));
+  for (const m of [blTries, blInvited]) for (const [k, v] of m) if (v.since < now - BL_TRIES_MS) m.delete(k);
+  for (const m of [blMoveAt, blCreateAt, blAimAt]) for (const [k, v] of m) if (v < now - 60000) m.delete(k);
+}
+
+const blNum = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
+
+async function billiards(req, env, ctx, url) {
+  if (req.method !== 'POST') return vcErr('bad', 400);
+  const raw = await req.text();
+  if (new TextEncoder().encode(raw).length > BL_BODY) return vcErr('size', 413);
+  let body;
+  try { body = JSON.parse(raw); } catch { return vcErr('bad', 400); }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return vcErr('bad', 400);
+  await blTables(env);
+  const now = Date.now();
+  const path = url.pathname;
+
+  if (path === '/bl/hello') {
+    const v = await verify(env, body.name, body.serverId);
+    if (!v.id) return vcErr('proof', 403);
+    if (ipUuidBrake(req, v.id)) return vcErr('limit', 429);
+    const name = String(body.name);
+    const sid = vcHex(16);
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM bl_sessions WHERE uuid = ?1').bind(v.id),
+      env.DB.prepare('INSERT INTO bl_sessions (sid, uuid, name, lname, seen, invites) VALUES (?1, ?2, ?3, ?4, ?5, ?6)')
+        .bind(sid, v.id, name, name.toLowerCase(), now, body.invites === false || body.invites === 0 ? 0 : 1),
+    ]);
+    blSweep(env, ctx, now);
+    return json({ sid, uuid: v.id, name });
+  }
+
+  const me = await blAuth(env, body, now);
+  if (!me) return vcErr('auth', 403);
+  if (me.seen < now - BL_TOUCH_MS) await env.DB.prepare('UPDATE bl_sessions SET seen = ?2 WHERE sid = ?1').bind(me.sid, now).run();
+  blSweep(env, ctx, now, me.uuid);
+
+  if (path === '/bl/settings') {
+    const on = body.invites === false || body.invites === 0 ? 0 : 1;
+    await env.DB.prepare('UPDATE bl_sessions SET invites = ?2 WHERE sid = ?1').bind(me.sid, on).run();
+    return json({ ok: true });
+  }
+
+  if (path === '/bl/inbox') {
+    const r = await env.DB.prepare(BL_INVITES_SQL).bind(me.uuid, now - BL_INVITE_MS).all();
+    const room = await blRoomOf(env, me.uuid);
+    return json({ invites: blInvitesOut(r.results, now), room: blView(room, me.uuid, now, 0) });
+  }
+
+  if (path === '/bl/create') {
+    if (now - (blCreateAt.get(me.uuid) || 0) < 2000) return vcErr('slow', 429);
+    blCreateAt.set(me.uuid, now);
+    const old = await blRoomOf(env, me.uuid);
+    if (old) await env.DB.batch(blLeaveStmts(env, old, me.uuid, now));
+    for (let i = 0; i < 6; i++) {
+      const r = await env.DB.prepare("INSERT OR IGNORE INTO bl_rooms (code, host, host_name, status, round, seq, turn, host_seen, created, touched) VALUES (?1, ?2, ?3, 'open', 0, 0, 1, ?4, ?4, ?4)")
+        .bind(blCode(), me.uuid, me.name, now).run();
+      if (r.meta.changes === 1) {
+        const room = await blRoomOf(env, me.uuid);
+        return json({ code: room.code, room: blView(room, me.uuid, now, -1) });
+      }
+    }
+    return vcErr('busy', 503);   // six codes in a row were taken (practically never)
+  }
+
+  if (path === '/bl/join') {
+    const code = typeof body.code === 'string' ? body.code.toUpperCase() : '';
+    if (blOver(blTries, me.uuid, BL_TRIES, BL_TRIES_MS, now, false)) return vcErr('limit', 429);
+    const r = BL_CODE.test(code) ? await env.DB.prepare('SELECT * FROM bl_rooms WHERE code = ?1').bind(code).first() : null;
+    if (!r) {
+      blOver(blTries, me.uuid, BL_TRIES, BL_TRIES_MS, now);
+      return vcErr('none', 404);
+    }
+    if (r.host === me.uuid) return vcErr('self', 409);
+    if (r.guest === me.uuid) return json({ room: blView(r, me.uuid, now, -1) });
+    if (r.guest || r.status !== 'open') return vcErr('full', 409);
+    const old = await blRoomOf(env, me.uuid);
+    if (old) await env.DB.batch(blLeaveStmts(env, old, me.uuid, now));
+    const up = await env.DB.prepare("UPDATE bl_rooms SET guest = ?1, guest_name = ?2, guest_seen = ?3, guest_away = 0, touched = ?3, result = NULL WHERE code = ?4 AND guest IS NULL AND host <> ?1 AND status = 'open'")
+      .bind(me.uuid, me.name, now, code).run();
+    if (up.meta.changes !== 1) return vcErr('full', 409);
+    await env.DB.prepare('DELETE FROM bl_invites WHERE to_uuid = ?1 AND room = ?2').bind(me.uuid, r.id).run();
+    return json({ room: blView(await blRoomOf(env, me.uuid), me.uuid, now, -1) });
+  }
+
+  const room = await blRoomOf(env, me.uuid);
+
+  if (path === '/bl/invite') {
+    if (!room || room.host !== me.uuid || room.status !== 'open' || room.guest) return vcErr('room', 409);
+    const name = typeof body.name === 'string' && /^[A-Za-z0-9_]{1,16}$/.test(body.name) ? body.name.toLowerCase() : null;
+    if (!name) return vcErr('bad', 400);
+    if (name === me.name.toLowerCase()) return vcErr('self', 400);
+    const t = await env.DB.prepare('SELECT uuid, name, invites, seen FROM bl_sessions WHERE lname = ?1 AND seen > ?2 ORDER BY seen DESC LIMIT 1')
+      .bind(name, now - BL_TARGET_MS).first();
+    if (!t) return vcErr('offline', 404);
+    if (!t.invites) return vcErr('closed', 403);
+    if (blOver(blInvited, me.uuid, BL_INVITES, BL_INVITES_MS, now)) return vcErr('limit', 429);
+    await env.DB.batch([
+      env.DB.prepare('INSERT INTO bl_invites (to_uuid, from_uuid, from_name, room, at) VALUES (?1, ?2, ?3, ?4, ?5) '
+        + 'ON CONFLICT (to_uuid, from_uuid) DO UPDATE SET from_name = excluded.from_name, room = excluded.room, at = excluded.at')
+        .bind(t.uuid, me.uuid, me.name, room.id, now),
+      env.DB.prepare('UPDATE bl_rooms SET result = NULL, touched = ?2 WHERE id = ?1').bind(room.id, now),
+    ]);
+    return json({ ok: true, name: t.name });
+  }
+
+  if (path === '/bl/decline') {
+    const from = clean(body.from);
+    if (!from) return vcErr('bad', 400);
+    // only an invite that was really sent to me can be turned down (the note first, while the invite is still there)
+    await env.DB.batch([
+      env.DB.prepare("UPDATE bl_rooms SET result = ?2 WHERE host = ?1 AND status = 'open' AND guest IS NULL "
+        + 'AND EXISTS (SELECT 1 FROM bl_invites WHERE to_uuid = ?3 AND from_uuid = ?1 AND room = bl_rooms.id)').bind(from, 'declined:' + me.name, me.uuid),
+      env.DB.prepare('DELETE FROM bl_invites WHERE to_uuid = ?1 AND from_uuid = ?2').bind(me.uuid, from),
+    ]);
+    return json({ ok: true });
+  }
+
+  if (path === '/bl/poll') {
+    const since = Number.isInteger(body.since) ? body.since : -1;
+    let r = room;
+    if (r) {
+      // the caller is here right now: only the other player can be gone
+      const f = blForfeitStmts(env, r.host === me.uuid ? { ...r, host_seen: now, host_away: 0 } : { ...r, guest_seen: now, guest_away: 0 }, now);
+      if (f.length) {
+        await env.DB.batch(f);
+        r = await blRoomOf(env, me.uuid);
+      }
+    }
+    const stmts = [env.DB.prepare(BL_INVITES_SQL).bind(me.uuid, now - BL_INVITE_MS)];
+    if (r) {
+      stmts.push(env.DB.prepare('SELECT seq, side, body FROM bl_moves WHERE room = ?1 AND seq > ?2 ORDER BY seq LIMIT 40').bind(r.id, Math.max(0, since)));
+      const side = r.host === me.uuid ? 0 : 1;
+      const seen = side === 0 ? r.host_seen : r.guest_seen;
+      const away = side === 0 ? r.host_away : r.guest_away;
+      // the game only polls while billiards is allowed (a lobby): polling means back, so away is cleared here too
+      // (an away sent while leaving the server is otherwise never taken back)
+      if (seen < now - BL_SEEN_MS || away) {
+        stmts.push(env.DB.prepare(side === 0 ? 'UPDATE bl_rooms SET host_seen = ?2, host_away = 0, touched = ?2 WHERE id = ?1' : 'UPDATE bl_rooms SET guest_seen = ?2, guest_away = 0, touched = ?2 WHERE id = ?1').bind(r.id, now));
+        if (side === 0) { r.host_seen = now; r.host_away = 0; } else { r.guest_seen = now; r.guest_away = 0; }
+      }
+    }
+    const out = await env.DB.batch(stmts);
+    const moves = r ? (out[1].results || []).map(m => ({ seq: m.seq, side: m.side, body: m.body })) : [];
+    return json({ room: blView(r, me.uuid, now, since), moves, invites: blInvitesOut(out[0].results, now) });
+  }
+
+  if (!room) return vcErr('gone', 404);
+  const side = room.host === me.uuid ? 0 : 1;
+
+  if (path === '/bl/leave') {
+    await env.DB.batch(blLeaveStmts(env, room, me.uuid, now));
+    return json({ ok: true });
+  }
+
+  if (path === '/bl/away') {
+    const away = body.away === true || body.away === 1 ? 1 : 0;
+    await env.DB.prepare(side === 0 ? 'UPDATE bl_rooms SET host_away = ?2, host_seen = ?3 WHERE id = ?1' : 'UPDATE bl_rooms SET guest_away = ?2, guest_seen = ?3 WHERE id = ?1')
+      .bind(room.id, away, now).run();
+    return json({ ok: true });
+  }
+
+  if (path === '/bl/start') {
+    const state = blState(body.state) ? body.state : null;
+    if (!state) return vcErr('bad', 400);
+    if (!room.guest) return vcErr('alone', 409);
+    if (side !== 0 && !(body.rematch && room.status === 'over')) return vcErr('host', 403);
+    if (room.status === 'playing') return json({ ok: true, already: true, room: blView(room, me.uuid, now, -1) });
+    const r = await env.DB.batch([
+      env.DB.prepare("UPDATE bl_rooms SET status = 'playing', round = round + 1, seq = 0, turn = 1, state = ?2, result = NULL, aim = NULL, aim_at = 0, host_away = 0, guest_away = 0, touched = ?3 WHERE id = ?1 AND status <> 'playing' AND guest IS NOT NULL")
+        .bind(room.id, state, now),
+      env.DB.prepare('DELETE FROM bl_moves WHERE room = ?1').bind(room.id),
+    ]);
+    return json({ ok: true, already: r[0].meta.changes !== 1, room: blView(await blRoomOf(env, me.uuid), me.uuid, now, -1) });
+  }
+
+  if (path === '/bl/move') {
+    const text = typeof body.body === 'string' ? body.body : '';
+    if (new TextEncoder().encode(text).length > BL_MOVE_BODY) return vcErr('size', 413);
+    if (!Number.isInteger(body.seq) || body.seq < 1) return vcErr('bad', 400);
+    let m;
+    try { m = JSON.parse(text); } catch { return vcErr('bad', 400); }
+    if (!m || (m.k !== 's' && m.k !== 'p') || !blState(m.post)) return vcErr('bad', 400);
+    const next = m.next;
+    if (next !== -1 && next !== 0 && next !== 1) return vcErr('bad', 400);
+    if (next === -1 && m.w !== 0 && m.w !== 1) return vcErr('bad', 400);
+    if (now - (blMoveAt.get(me.uuid) || 0) < BL_GAP_MS) return vcErr('slow', 429);
+    blMoveAt.set(me.uuid, now);
+    const over = next === -1;
+    const r = await env.DB.batch([
+      env.DB.prepare("UPDATE bl_rooms SET seq = ?2, turn = ?3, state = ?4, status = ?5, result = ?6, aim = NULL, touched = ?7 WHERE id = ?1 AND seq = ?8 AND status = 'playing' AND turn = ?9")
+        .bind(room.id, body.seq, over ? side : next, m.post, over ? 'over' : 'playing', over ? 'w:' + m.w + ':win' : null, now, body.seq - 1, side),
+      env.DB.prepare('INSERT OR IGNORE INTO bl_moves (room, seq, side, body, at) SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT seq FROM bl_rooms WHERE id = ?1) = ?2')
+        .bind(room.id, body.seq, side, text, now),
+      env.DB.prepare('DELETE FROM bl_moves WHERE room = ?1 AND seq <= ?2').bind(room.id, body.seq - BL_KEEP),
+    ]);
+    if (r[0].meta.changes !== 1) {
+      const now2 = await blRoomOf(env, me.uuid);
+      return json({ error: 'seq', seq: now2 ? now2.seq : 0, turn: now2 ? now2.turn : 0, status: now2 ? now2.status : '' }, 409);
+    }
+    return json({ ok: true, seq: body.seq });
+  }
+
+  if (path === '/bl/aim') {
+    let aim = null;
+    if (!body.clear) {
+      const dx = blNum(body.dx, -1.001, 1.001), dz = blNum(body.dz, -1.001, 1.001), p = blNum(body.p, 0, 1);
+      if (dx === null || dz === null || p === null) return vcErr('bad', 400);
+      if (now - (blAimAt.get(me.uuid) || 0) < 1000) return json({ ok: false });
+      blAimAt.set(me.uuid, now);
+      aim = dx.toFixed(3) + ',' + dz.toFixed(3) + ',' + p.toFixed(2);
+    }
+    const r = await env.DB.prepare("UPDATE bl_rooms SET aim = ?2, aim_at = ?3 WHERE id = ?1 AND status = 'playing' AND turn = ?4")
+      .bind(room.id, aim, now, side).run();
+    return json({ ok: r.meta.changes === 1 });
+  }
+
+  if (path === '/bl/resign') {
+    if (room.status !== 'playing') return vcErr('state', 409);
+    await env.DB.prepare("UPDATE bl_rooms SET status = 'over', result = ?2, aim = NULL, touched = ?3 WHERE id = ?1 AND status = 'playing'")
+      .bind(room.id, 'w:' + (1 - side) + ':resign', now).run();
+    return json({ ok: true });
+  }
+
+  return vcErr('bad', 404);
+}
+
 export default {
   async scheduled(event, env, ctx) {
     await botTables(env);
@@ -2372,6 +2789,7 @@ async function route(req, env, ctx) {
     if (url.pathname.startsWith('/dvc/')) return discordVc(req, env, url);
     if (url.pathname.startsWith('/dn/')) return denicks(req, env, ctx, url);
     if (url.pathname.startsWith('/vc/')) return voiceChat(req, env, ctx, url);
+    if (url.pathname.startsWith('/bl/')) return billiards(req, env, ctx, url);
     if (req.method !== 'POST') return new Response('FzClient users', { status: 200 });
     let body;
     try {

@@ -23,6 +23,7 @@ public class FzCommand extends CommandBase {
             {"/fz", "", "FzClient のメニューを開く"},
             {"/fz hud", "", "HUD の位置と大きさを変える画面を開く"},
             {"/fz help", "", "このリストを出す"},
+            {"/fz billiards", "", "ビリヤード（ロビー限定）"},
             {"/pv", "[名前] [bw|duels|tnttag|bowspleef|mm] [total|daily|weekly|monthly]", "統計を見る。/fzstats・/fzs でも同じ"},
             {"/refresh", "", "オーバーレイの統計・タグ・ping を読み込み直す"},
             {"/rq", "", "同じゲームにもう一度入る・Hypixel"},
@@ -39,7 +40,7 @@ public class FzCommand extends CommandBase {
 
     @Override public String getCommandName() { return "fz"; }
 
-    @Override public String getCommandUsage(ICommandSender sender) { return "/fz [hud|help]"; }
+    @Override public String getCommandUsage(ICommandSender sender) { return "/fz [hud|help|billiards]"; }
 
     @Override public int getRequiredPermissionLevel() { return 0; }
 
@@ -47,7 +48,7 @@ public class FzCommand extends CommandBase {
 
     @Override
     public List<String> addTabCompletionOptions(ICommandSender sender, String[] args, BlockPos pos) {
-        return args.length == 1 ? getListOfStringsMatchingLastWord(args, "hud", "help") : null;
+        return args.length == 1 ? getListOfStringsMatchingLastWord(args, "hud", "help", "billiards") : null;
     }
 
     @Override
@@ -59,6 +60,8 @@ public class FzCommand extends CommandBase {
             dev.fzkc.fzhud.stats.StatsCommand.pendingScreen = new dev.fzkc.fzhud.gui.ModsScreen(null);
         } else if (sub.equals("hud") || sub.equals("edit")) {
             if (mc.theWorld != null) dev.fzkc.fzhud.stats.StatsCommand.pendingScreen = new dev.fzkc.fzhud.gui.EditScreen(null);
+        } else if (sub.equals("billiards") || sub.equals("bil")) {
+            dev.fzkc.fzhud.billiards.client.BilliardSession.openMenuFromCommand();
         } else {
             help(mc);
         }

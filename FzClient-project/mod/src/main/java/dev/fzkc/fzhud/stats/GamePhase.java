@@ -42,6 +42,9 @@ public final class GamePhase {
     private static int game;
     /** Developer check: forces the phase (-1 = off, 0 = waiting lobby, 1 = started). */
     static int devForce = -1;
+
+    /** Developer check from other packages (the billiards gate test): -1 = off, 0 = waiting lobby, 1 = started. */
+    public static void devForce(int v) { devForce = v; }
     private static final org.apache.logging.log4j.Logger LOG = org.apache.logging.log4j.LogManager.getLogger("FzClient-Stats");
 
     public GamePhase() {}

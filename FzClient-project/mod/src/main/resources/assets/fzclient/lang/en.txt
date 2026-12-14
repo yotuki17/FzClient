@@ -1554,3 +1554,135 @@ Hypixel のロビーで「2/4」みたいな募集をした人の名前を全体
 名前の上に Bed Wars の星・Duels の称号・Hypixel レベルを表示（Hypixel・このモジュールがオフでも動く）	Bed Wars star / Duels title / Hypixel level above names (Hypixel, works even with this module off)
 自分にも出す（F5）	Show it on yourself too (F5)
 何もないときは Hypixel レベルを出す	Show the Hypixel network level when there is nothing else
+4 文字のコード	4-letter code
+8 ボール対戦	8-ball match
+8 番より先に別の球に当てた	Hit another ball before the 8
+CPU 対戦（8 ボール）	vs CPU (8-ball)
+CPUが考え中…	CPU is thinking…
+CPUと練習	Practice vs CPU
+CPUの姿を表示	Show CPU body
+CPUの強さ	CPU strength
+FzClient同士でロビーでビリヤード（ゲーム中は自動で一時停止）	Play billiards with other FzClient users in lobbies (pauses automatically in games)
+Hypixel のロビーで遊べます	Playable in Hypixel lobbies
+{0} からビリヤードの招待	Billiards invite from {0}
+{0} が 8 番を早く落としてしまった	{0} pocketed the 8 too early
+{0} が 8 番を沈めた！	{0} sank the 8!
+{0} が招待を断りました	{0} declined the invite
+{0} が白球を置きました	{0} placed the cue ball
+{0} が白球を置くのを待ってね	Wait for {0} to place the cue ball
+{0} が部屋に入りました	{0} joined the room
+{0} の勝ち	{0} wins
+{0} の勝ち！	{0} wins!
+{0} はもう一回打てます	{0} shoots again
+{0} はボールインハンド！台の上を右クリックして白球を置いてね	{0} has ball in hand! Right-click the table to place the cue ball
+{0} 打	{0} shots
+{0} 番がポケットイン！	{0} ball pocketed!
+{0}: もう一度 / 終了	{0}: Rematch / Quit
+{0}§r は {1}§r に決定！	{0}§r takes {1}§r!
+{0}の番です	{0}'s turn
+▶ {0} の番	▶ {0}'s turn
+あなたの番です	Your turn
+あなたの番！	Your turn!
+あなたの部屋	Your room
+うまくいきませんでした	That didn't work
+ここには置けません	Can't place the ball here
+このセッションの勝敗 {0}-{1}	Session score {0}-{1}
+この対戦は終わりました	This match is over
+この招待は期限切れです	This invite has expired
+そのプレイヤーはFzClientでオンラインではありません	That player is not online with FzClient
+だれも来なかったので部屋を閉じました	Nobody joined, so the room was closed
+どの球にも当たらなかった	No ball was hit
+まず白球を置いてね（台の上を右クリック）	Place the cue ball first (right-click the table)
+もう一度	Rematch
+もう一度押すと投了	Press again to resign
+オンライン対戦	Online match
+オンライン対戦にはMicrosoftアカウントが必要です	Online play needs a Microsoft account
+クリックで断る	Click to decline
+クリックで部屋に入る	Click to join the room
+ゲーム終了	Game over
+ゲーム終了！ メニューの「もう一度」で並べ直せます	Game over! Use "Rematch" in the menu to re-rack
+コードが違います	Wrong code
+サーバーにつながりません。少し待ってからもう一度	Can't reach the server. Try again in a moment
+スタート	Start
+ストライプ(9-15)	Stripes (9-15)
+ソリッド(1-7)	Solids (1-7)
+テーブルを目の前に移動	Move table here
+ビリヤード	Billiards
+ビリヤード メニュー	Billiards menu
+ビリヤードの招待	Billiards invite
+ビリヤードはオフです（設定 → Billiards）	Billiards is off (Settings → Billiards)
+ビリヤードを一時停止しました（ゲーム中は遊べません）	Billiards paused (not available in games)
+ビリヤードを再開しました	Billiards resumed
+ビリヤード開始	Billiards start
+ビリヤード（ロビー限定）	Billiards (lobbies only)
+ファウル：{0}	Foul: {0}
+プレイヤー	Players
+プレイヤーを招待	Invite a player
+ホイールで強さ・左クリックで中止	Scroll for power, left click to cancel
+ホイールで強さ・離して打つ	Scroll for power, release to shoot
+ホストが開始するのを待っています	Waiting for the host to start
+ボールが転がっています	Balls are rolling
+ラックし直す	Re-rack
+ロビーでのみ遊べます	You can only play in lobbies
+不戦勝	Win by forfeit
+今は {0} の番です	It's {0}'s turn now
+全部入れた！ {0} 打でクリア！	All in! Cleared in {0} shots!
+再開	Resume
+勝ち！	You win!
+参加中の部屋	Joined room
+台の上を右クリックして白球を置いてね	Right-click the table to place the cue ball
+台の上を右クリックして白球を置こう	Right-click the table to place the cue ball
+台の近くで右クリック長押し	Hold right-click near the table
+台の近くで右クリック長押しで構える → ホイールで強さ → 離して打つ（左クリックでやめる）	Hold right-click near the table to aim → scroll for power → release to shoot (left click cancels)
+右クリック長押しで構えて、離して打つ	Hold right-click to aim, release to shoot
+名前（Tabで補完）	Name (Tab completes)
+弱い	Easy
+強い	Hard
+手球を置けます	Place the cue ball
+投了	Resign
+投了しました	You resigned
+招待	Invites
+招待が多すぎます。少し待ってください	Too many invites, please wait
+招待しました	Invite sent
+招待はありません	No invites
+招待を受け付けていません	They are not accepting invites
+招待を受け取る	Receive invites
+招待を断りました	Invite declined
+普通	Normal
+未定	Open
+構えた！	Ready!
+構えるのをやめました（打っていません）	Stopped aiming (no shot taken)
+残り {0}	{0} left
+球が止まるまで待ってね	Wait for the balls to stop
+白球がありません	No cue ball
+白球がポケットに落ちた！（ファウル）	Cue ball pocketed! (foul)
+白球にもっと近づいて打とう	Get closer to the cue ball to shoot
+白球を落とした	Pocketed the cue ball
+相手がいない部屋のホストだけが招待できます	Only the host of a room without an opponent can invite
+相手が切断しました	Opponent disconnected
+相手が投了しました	Opponent resigned
+相手が部屋を出ました	Opponent left the room
+相手の接続を待っています…	Waiting for the opponent to connect…
+相手の球（か 8 番）に先に当てた	Hit the opponent's ball (or the 8) first
+相手の画面に届くまで最大3分かかります	It can take up to 3 minutes to reach them
+相手はゲーム中です（一時停止・最大15分）	Opponent is in a game (paused, up to 15 min)
+相手を待っています	Waiting for opponent
+真下を見ていると打てません	Can't shoot while looking straight down
+終了	Quit
+練習モード	Practice
+自分の部屋です	That's your own room
+自分は招待できません	You can't invite yourself
+試しすぎです。少し待ってください	Too many tries, please wait
+負け…	You lose…
+送信中…	Sending…
+部屋が満員です	The room is full
+部屋を作って、コードを伝えるか FzClient の人を招待しよう	Create a room, then share the code or invite an FzClient user
+開始	Start
+離すと打つ ／ 左クリックでキャンセル	Release to shoot / left click to cancel
+（台の上の、球と重ならない場所を右クリック）	(Right-click a spot on the table that doesn't overlap a ball)
+効果音	Sound effects
+狙いを相手に表示	Show my aim to opponent
+もう一度押すと退出（投了）	Press again to leave (resign)
+対戦が始まらなかったので部屋を閉じました	The match never started, so the room was closed
+アカウントを確認できませんでした。数分後にもう一度	Couldn't verify your account. Try again in a few minutes
+混み合っています。少し待ってからもう一度	Busy right now. Wait a moment and try again

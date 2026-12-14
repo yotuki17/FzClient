@@ -179,6 +179,7 @@ public class FzHud {
         ClientRegistry.registerKeyBinding(dev.fzkc.fzhud.feature.Snaplook.KEY);
         ClientRegistry.registerKeyBinding(dev.fzkc.fzhud.feature.WinKeyLock.KEY);
         ClientRegistry.registerKeyBinding(dev.fzkc.fzhud.chat.RecruitPickup.KEY);   // party recruit pickup on / off (no key by default)
+        ClientRegistry.registerKeyBinding(dev.fzkc.fzhud.billiards.client.BilliardSession.KEY);   // billiards menu (no key by default)
         ClientRegistry.registerKeyBinding(dev.fzkc.fzhud.feature.LauncherLink.KEY_OVERLAY);
         ClientRegistry.registerKeyBinding(dev.fzkc.fzhud.feature.LauncherLink.KEY_PTT);   // FzClient VC (the launcher's voice chat)
         if (dev.fzkc.fzhud.util.Os.WIN) {   // the launcher's recorder is Windows only
@@ -246,6 +247,10 @@ public class FzHud {
         dev.fzkc.fzhud.chat.RecruitPickup recruit = new dev.fzkc.fzhud.chat.RecruitPickup();   // lobby "2/4" posts: the poster's name in all chat (off by default)
         MinecraftForge.EVENT_BUS.register(recruit);
         FMLCommonHandler.instance().bus().register(recruit);
+        dev.fzkc.fzhud.billiards.BilliardEvents billiards = new dev.fzkc.fzhud.billiards.BilliardEvents();   // billiards in lobbies (FzClient users, through the worker)
+        MinecraftForge.EVENT_BUS.register(billiards);
+        FMLCommonHandler.instance().bus().register(billiards);
+        net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.billiards.net.BilliardInvites.Command());
         MinecraftForge.EVENT_BUS.register(new CommandSuggest());
         MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.chat.Romaji());   // romaji typed in the chat goes out as Japanese
         dev.fzkc.fzhud.chat.KnownNames knownNames = new dev.fzkc.fzhud.chat.KnownNames();   // names for the command suggestions
