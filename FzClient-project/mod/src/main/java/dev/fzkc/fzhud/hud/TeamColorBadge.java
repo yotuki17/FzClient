@@ -11,7 +11,7 @@ public class TeamColorBadge extends HudElement {
     public static TeamColorBadge instance;
 
     public TeamColorBadge(float defX, float defY) {
-        super("bwteam", "Team Color", "Bed Wars：自分のチームの色を試合中ずっと出す", defX, defY, CENTER, true);
+        super("bwteam", "Team Color", "Bed Wars：試合が始まったら自分のチームの色を3秒出す", defX, defY, CENTER, true);
         withBackground();
         instance = this;
     }
@@ -30,6 +30,7 @@ public class TeamColorBadge extends HudElement {
         if (t == null) t = BedwarsTeam.TEAMS[0];   // the editor's picture
         String name = t.label();
         lastW = 4f + 8f + 4f + R.measure(name) + 5f;
+        if (!preview) alpha *= BedwarsTeam.badgeFade();
         bg(0, 0, lastW, 14f, alpha);
         R.rounded(4f, 3f, 8f, 8f, 2f, R.alpha(t.rgb, alpha));
         R.text(name, 16f, 3f, R.alpha(t.rgb, alpha));

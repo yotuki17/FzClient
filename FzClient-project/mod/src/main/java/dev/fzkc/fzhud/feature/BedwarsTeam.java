@@ -1,25 +1,17 @@
 package dev.fzkc.fzhud.feature;
 
-import dev.fzkc.fzhud.Modules;
 import dev.fzkc.fzhud.hud.TeamColorBadge;
-import dev.fzkc.fzhud.render.R;
 import dev.fzkc.fzhud.stats.Game;
 import dev.fzkc.fzhud.stats.GamePhase;
 import dev.fzkc.fzhud.stats.Stats;
 import dev.fzkc.fzhud.util.Lang;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.audio.PositionedSoundRecord;
-import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.network.NetworkPlayerInfo;
-import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.scoreboard.Score;
 import net.minecraft.scoreboard.ScoreObjective;
 import net.minecraft.scoreboard.ScorePlayerTeam;
 import net.minecraft.scoreboard.Scoreboard;
-import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.EnumChatFormatting;
-import net.minecraft.util.ResourceLocation;
-import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 
@@ -66,7 +58,7 @@ public final class BedwarsTeam {
             new Team("灰色チーム", "Gray", '8', 'S', 0xFF8A8A8A),
     };
 
-    private static final long FIRST_LOOK_MS = 1000L, GIVE_UP_MS = 10_000L, TITLE_MS = 3500L;
+    private static final long FIRST_LOOK_MS = 1000L, GIVE_UP_MS = 10_000L, SHOW_MS = 3000L, FADE_MS = 500L;
     /** Sidebar: "R Red: ✔ YOU" (after junk characters are dropped). */
     private static final Pattern SIDEBAR = Pattern.compile("\\b(Red|Blue|Green|Yellow|Aqua|White|Pink|Gray|Grey)\\b\\s*:.*\\bYOU\\b");
     /** Everything but printable ASCII (Hypixel puts emoji into sidebar lines so they stay unique). */
@@ -80,8 +72,8 @@ public final class BedwarsTeam {
     /** When the start was seen (0 = not yet), and whether the looking is over (found or given up). */
     private static long startSeen;
     private static boolean done;
-    /** When the title went up (0 = none). */
-    private static long titleAt;
+    /** When your team was found (0 = not yet): the HUD badge shows for SHOW_MS from then. */
+    private static long foundAt;
     private static int ticks;
 
     /** Developer check: counts on Hypixel in a Bed Wars game (the test runs in single player). */
@@ -97,24 +89,27 @@ public final class BedwarsTeam {
         return Stats.onHypixel() && Stats.current == Game.BEDWARS && !Stats.lobby && !Stats.replay && !Stats.replayChat;
     }
 
-    private static boolean titleWanted() {
-        return Modules.chat.enabled && Modules.bwTeamTitle.get();
-    }
-
     private static boolean badgeWanted() {
         return TeamColorBadge.instance != null && TeamColorBadge.instance.enabled;
     }
 
-    /** Shown by the badge: in a game, with the team known. */
+    /** Shown by the badge: in a game, for SHOW_MS after your team was found. */
     public static boolean showBadge() {
-        return team != null && eligible();
+        return team != null && foundAt != 0 && System.currentTimeMillis() - foundAt < SHOW_MS && eligible();
+    }
+
+    /** The badge's opacity: fades out over the last FADE_MS (1 in the HUD editor). */
+    public static float badgeFade() {
+        if (foundAt == 0) return 1f;
+        long left = SHOW_MS - (System.currentTimeMillis() - foundAt);
+        return Math.max(0f, Math.min(1f, left / (float) FADE_MS));
     }
 
     private static void reset() {
         team = null;
         startSeen = 0;
         done = false;
-        titleAt = 0;
+        foundAt = 0;
         devFrom = null;
     }
 
@@ -134,7 +129,7 @@ public final class BedwarsTeam {
         }
         if (mc.theWorld == null || mc.thePlayer == null) return;
         if (++ticks % 5 != 0) return;   // four times a second
-        if (!titleWanted() && !badgeWanted()) return;
+        if (!badgeWanted()) return;
         if (!eligible()) {
             if (team != null || startSeen != 0) reset();
             return;
@@ -164,13 +159,8 @@ public final class BedwarsTeam {
         team = t;
         done = true;
         devFrom = from;
-        if (titleWanted()) {
-            titleAt = now;
-            devTitles++;
-            mc.ingameGUI.getChatGUI().printChatMessage(new ChatComponentText(
-                    "§8[§bFzClient§8]§r §f" + Lang.t("あなたは") + " §" + t.code + "§l" + t.label()));
-            mc.getSoundHandler().playSound(PositionedSoundRecord.create(new ResourceLocation("random.levelup"), 1.6f));
-        }
+        foundAt = now;
+        devTitles++;   // developer check: times a team was found
     }
 
     /** Your scoreboard team (Hypixel's nametag prefix), by your name or your nick's. */
@@ -232,34 +222,5 @@ public final class BedwarsTeam {
             for (Team t : TEAMS) if (t.word.equals(word)) return t;
         }
         return null;
-    }
-
-    /** The title in the middle of the screen: "あなたは" and the team in its colour, fading in and out. */
-    @SubscribeEvent
-    public void onOverlay(RenderGameOverlayEvent.Post event) {
-        if (event.type != RenderGameOverlayEvent.ElementType.ALL || titleAt == 0 || team == null) return;
-        long gone = System.currentTimeMillis() - titleAt;
-        if (gone > TITLE_MS) {
-            titleAt = 0;
-            return;
-        }
-        float a = Math.min(1f, gone / 250f) * Math.min(1f, (TITLE_MS - gone) / 700f);
-        if (a < 0.03f) return;
-        ScaledResolution sr = event.resolution;
-        float cx = sr.getScaledWidth() / 2f, y = sr.getScaledHeight() * 0.22f;
-        // a little pop: starts slightly bigger and settles
-        float pop = 1f + 0.25f * Math.max(0f, 1f - gone / 250f);
-        String top = Lang.t("あなたは"), name = team.label();
-        float big = 4f * pop, small = 2f;
-        float w = Math.max(R.measure(top) * small, R.measure(name) * big) + 28f;
-        float h = 9f * small + 9f * big + 16f;
-        GlStateManager.pushMatrix();
-        GlStateManager.enableBlend();
-        R.rounded(cx - w / 2f, y - 6f, w, h, 6f, R.alpha(0xB0000000, a));
-        R.rect(cx - w / 2f + 6f, y + h - 9f, w - 12f, 2f, R.alpha(team.rgb, a));
-        R.textScaledCentered(top, cx, y, small, R.alpha(0xFFFFFFFF, a));
-        R.textScaledCentered(name, cx, y + 9f * small + 2f, big, R.alpha(team.rgb, a));
-        GlStateManager.color(1f, 1f, 1f, 1f);
-        GlStateManager.popMatrix();
     }
 }

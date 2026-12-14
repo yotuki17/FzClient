@@ -680,9 +680,6 @@ public final class Modules {
     public static final BoolSetting bwVoidParty = chat.add(new BoolSetting("voidparty", "味方が落ちたらパーティチャットに送る", false));
     public static final TextSetting bwVoidText = chat.add(new TextSetting("voidtext", "送る文（{name} = 落ちた人の名前）", "{name} fell into the void!", 80));
     public static final BoolSetting bwVoidPartySelf = chat.add(new BoolSetting("voidpartyself", "自分が落ちた時も送る", false));
-    /** Your team colour when a Bed Wars game starts (BedwarsTeam); the badge is the Team Color HUD element too. */
-    public static final HeaderSetting bwHeadTeam = chat.add(new HeaderSetting("h_team", "自分のチームの色"));
-    public static final BoolSetting bwTeamTitle = chat.add(new BoolSetting("teamtitle", "試合が始まったら自分のチームの色を画面の真ん中に出す", true));
 
     /** Party recruit pickup (RecruitPickup): a lobby post like "bw 4s 2/4" gets the poster's name sent in all chat. */
     public static final dev.fzkc.fzhud.config.PageSetting chatPage_recruit = chat.add(new dev.fzkc.fzhud.config.PageSetting("p_recruit", "募集拾い"));

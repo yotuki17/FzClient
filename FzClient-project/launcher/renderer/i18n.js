@@ -148,6 +148,8 @@ const EN = {
   'キャンセル': 'Cancel',
   '{0} の Discord 連携を解除しました': 'Unlinked {0} from Discord',
   '解除できませんでした。少ししてからもう一度試してね': 'Could not unlink. Please try again in a moment',
+  '変更：チームの色は試合開始時に HUD で3秒だけ表示': 'Changed: Your team color now shows on the HUD for 3 seconds at game start',
+  '変更：チームの色のタイトル・チャット・音をなくした': 'Changed: The team color title, chat line and sound were removed',
   'NEW：ロビーの募集（〇/2・〇/3・〇/4）を拾って名前を自動で送る「募集拾い」': 'NEW: Recruit pickup sends the name of a lobby recruit post (x/2, x/3, x/4) automatically',
   'NEW：募集拾いはキーワードで絞れて、キーでオン・オフできる': 'NEW: Recruit pickup has a keyword filter and a toggle key',
   '変更：/fzac コマンドを削除': 'Changed: The /fzac command was removed',

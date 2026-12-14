@@ -1522,11 +1522,8 @@ Hypixel ではない	not on Hypixel
 更新中…	Refreshing…
 更新できませんでした。前のデータです	Couldn't refresh, showing older data
 更新失敗	refresh failed
-自分のチームの色	Your team color
-試合が始まったら自分のチームの色を画面の真ん中に出す	When the game starts, show your team color in the middle of the screen
-Bed Wars：自分のチームの色を試合中ずっと出す	Bed Wars: your team color for the whole game
+Bed Wars：試合が始まったら自分のチームの色を3秒出す	Bed Wars: show your team color for 3 seconds when the game starts
 /fzac debug の表示 (チート検知が動いているか・判定の進み具合)	/fzac debug panel (whether cheat detection runs and how far the checks are)
-あなたは	You are on the
 赤チーム	Red team
 青チーム	Blue team
 緑チーム	Green team

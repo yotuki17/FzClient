@@ -175,7 +175,7 @@ public class DevTest {
         }
     }
 
-    private boolean teamChatBefore, teamTitleBefore, teamBadgeBefore;
+    private boolean teamChatBefore, teamBadgeBefore;
 
     /** Puts you into a made-up scoreboard team with this prefix (null = no team). */
     private static void myTeam(Minecraft mc, String id, String prefix) {
@@ -373,13 +373,11 @@ public class DevTest {
             saveHud();
             badge.resetPosition();   // an earlier run may have saved another place
             teamChatBefore = Modules.chat.enabled;
-            teamTitleBefore = Modules.bwTeamTitle.value;
             teamBadgeBefore = badge.enabled;
             langBefore = Modules.langChoice.index;
             Modules.langChoice.index = 0;
             Modules.chat.enabled = true;
-            Modules.bwTeamTitle.value = true;
-            badge.enabled = false;
+            badge.enabled = true;
             dev.fzkc.fzhud.feature.BedwarsTeam.devOn = true;
             dev.fzkc.fzhud.stats.TagAlert.devPhase(0);   // the waiting lobby
             mc.thePlayer.rotationPitch = -10;
@@ -399,11 +397,10 @@ public class DevTest {
             serverChat(mc, "§f§l    Protect your bed and destroy the enemy beds.");
             dev.fzkc.fzhud.stats.TagAlert.devPhase(1);
         }
-        if (w == 110) shot(mc, "bwteam_title_pop");
         if (w == 125) {
             LOG.info("bwteam start team=" + name(dev.fzkc.fzhud.feature.BedwarsTeam.team()) + " from=" + dev.fzkc.fzhud.feature.BedwarsTeam.devFrom
-                    + " titles=" + dev.fzkc.fzhud.feature.BedwarsTeam.devTitles + " (want Red team 1)");
-            shot(mc, "bwteam_title");
+                    + " titles=" + dev.fzkc.fzhud.feature.BedwarsTeam.devTitles + " active=" + badge.active() + " (want Red team 1 true)");
+            shot(mc, "bwteam_badge");
         }
         if (w == 140) serverChat(mc, "§f§l    Protect your bed and destroy the enemy beds.");   // once per game
         if (w == 200) {
@@ -411,8 +408,7 @@ public class DevTest {
             badge.enabled = true;
         }
         if (w == 230) {
-            LOG.info("bwteam badge hud on: hud enabled=" + badge.enabled + " active=" + badge.active() + " (want true true)");
-            shot(mc, "bwteam_badge");
+            LOG.info("bwteam badge after 3 s: hud enabled=" + badge.enabled + " active=" + badge.active() + " (want true false)");
             // a new game with no team: the sidebar's YOU line (Blue)
             myTeam(mc, null, null);
             sidebar(mc, "§7 11/30/26 §8m12A", " ", "§fDiamond II in §a4:59", "  ", "§cR §fRed: §a✔", "§9B §fBlue: §a✔ §7YOU", "   ", "§ewww.hypixel.net");
@@ -456,7 +452,6 @@ public class DevTest {
             myTeam(mc, null, null);
             restoreHud();
             Modules.chat.enabled = teamChatBefore;
-            Modules.bwTeamTitle.value = teamTitleBefore;
             badge.enabled = teamBadgeBefore;
             restoreLang();
             LOG.info("bwteam done");
