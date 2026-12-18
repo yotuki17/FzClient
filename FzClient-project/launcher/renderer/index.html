@@ -93,14 +93,13 @@
     </div>
     <div class="news glass" data-hb="news">
       <b class="news-l">お知らせ</b>
-      <div class="news-h">FzClient 2.0.3</div>
+      <div class="news-h">FzClient 2.0.4</div>
       <ul>
-        <li>NEW：/pv をカード型に一新。更新ボタン（F5）とギルド表示</li>
-        <li>NEW：Hypixel の入った・出た・カウントダウンを見やすく整理。AFK 表示も消せる</li>
-        <li>NEW：VC と録画の通知をランチャーのオーバーレイに。Alt+X で好きな場所へ</li>
-        <li>NEW：Watchlist を全員に。Tab に [WL]、パーティ警告、/tagignore</li>
-        <li>NEW：隠した連勝の推定、当たり判定とネームタグのチーム色</li>
-        <li>変更：録画は自動で準備、OptiFine はスイッチでオンオフ</li>
+        <li>変更：ゲーム内の VC 表示を削除。VC はランチャーのオーバーレイだけに表示</li>
+        <li>変更：Discord VC の表示設定は Alt+X の配置メニューへ（今の設定を引き継ぎ）</li>
+        <li>NEW：Mac でも FzClient VC をオーバーレイに表示</li>
+        <li>修正：試合開始の一覧に自分のチームしか出ないことがある</li>
+        <li>修正：統計が取れない人にもタグ（⚠）を表示</li>
       </ul>
     </div>
   </section>
@@ -360,12 +359,12 @@
       <label>録画の音<small>録画の開始・停止と、直前を保存したときに音を鳴らします（録画には入りません）</small></label>
       <div class="ctl"><label class="chk"><input type="checkbox" id="recSound"> 鳴らす</label></div>
     </div>
-    <div class="set win-only">
-      <label>オーバーレイ<small>ゲームの上にランチャーが表示するもの。位置・大きさ・濃さは、ゲーム中に Alt+X →「配置」で自由に変えられます。オフにすると今までどおりゲーム側が表示します</small></label>
-      <div class="ctl col"><label class="chk"><input type="checkbox" id="hudDvc"> Discord VC（通話中の人）</label>
+    <div class="set">
+      <label>オーバーレイ<small>ゲームの上にランチャーが表示するもの（オフなら表示しません）。位置・大きさ・濃さ<span class="win-only">と Discord VC の表示内容</span>は、ゲーム中に Alt+X →「配置」で変えられます<span class="win-only">。排他フルスクリーンの上には何も表示できないので、FzClient の「Borderless」（F11 で枠なし全画面、最初からオン）を使ってください</span></small></label>
+      <div class="ctl col"><label class="chk win-only"><input type="checkbox" id="dvcShow"> Discord VC（通話中の人・PC の Discord アプリから読みます）</label>
         <label class="chk"><input type="checkbox" id="hudVc"> FzClient VC（部屋の人）</label>
-        <label class="chk"><input type="checkbox" id="hudToast"> 録画の通知（開始・保存など）</label>
-        <label class="chk"><input type="checkbox" id="recBadge"> 録画中のマーク</label></div>
+        <label class="chk win-only"><input type="checkbox" id="hudToast"> 録画の通知（開始・保存など）</label>
+        <label class="chk win-only"><input type="checkbox" id="recBadge"> 録画中のマーク</label></div>
     </div>
     <div class="set win-only">
       <label>録画・配信に映す<small>オフなら、オーバーレイと上の表示は画面の録画や配信に映りません（見えるのは自分だけ）</small></label>

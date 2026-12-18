@@ -1,11 +1,17 @@
 'use strict';
-// The launcher's HUD over the game: what it shows, where, and who draws it (the launcher or the game). Only pure
+// The launcher's HUD over the game: what it shows, where, and with which options. Since FzClient 2.0.4 the game draws
+// no VC list of its own: Discord VC and FzClient VC are only these widgets (a game of 2.0.3, "hud" 1 in its hello,
+// still draws its own when a widget is not the launcher's; see owner). Only pure
 // functions, no Electron: used by main.js / hudlayer.js, loaded as a plain script by the overlay's page (so both
 // put a widget at exactly the same place), and tested with plain node.
 (function (root) {
-  /** The parts of the HUD. "rec" keeps its old setting (recBadge). */
+  /**
+   * The parts of the HUD and their on / off setting. "rec" keeps its old setting (recBadge). Discord VC has a new one
+   * (dvcShow, null = never chosen = off): hudDvc meant "the launcher draws it, else the game does" and was on for
+   * everyone, but Discord VC opens a connection to the Discord app (and its login), so nobody gets it unasked.
+   */
   const WIDGETS = ['dvc', 'vc', 'toast', 'rec'];
-  const SETTING = { dvc: 'hudDvc', vc: 'hudVc', toast: 'hudToast', rec: 'recBadge' };
+  const SETTING = { dvc: 'dvcShow', vc: 'hudVc', toast: 'hudToast', rec: 'recBadge' };
   /** The overlay's own panels (voice: shown by itself while in a room, until it is switched by hand). */
   const PANELS = ['perf', 'rec', 'quick', 'voice', 'gallery'];
   const MARGIN = 6;          // the gap to the screen's edge that a dragged part snaps to
@@ -121,11 +127,59 @@
     return 'https://cdn.discordapp.com' + p + (p.startsWith('/embed/') ? '' : '?size=64');
   }
 
+  // ---------------------------------------------------------------- Discord VC's options (the launcher's settings: dvcOpts)
+
+  /** avatar: small / medium / large, names: always / while talking / never, users: everyone / only who talks, max (0 = no limit). */
+  const DVC_OPTS = { avatar: 2, names: 0, users: 0, max: 8, self: true, header: true, live: true, camera: true, opacity: 1, pill: 0.88 };
+
+  /** Saved or sent options, every value checked; anything missing or odd is the default. */
+  function cleanDvcOpts(v) {
+    const o = obj(v), int = (x, lo, hi, def) => Math.round(num(x, lo, hi, def)), bool = (x, def) => (typeof x === 'boolean' ? x : def);
+    const r2 = n => Math.round(n * 100) / 100;
+    return {
+      avatar: int(o.avatar, 0, 2, DVC_OPTS.avatar), names: int(o.names, 0, 2, DVC_OPTS.names), users: int(o.users, 0, 1, DVC_OPTS.users),
+      max: int(o.max, 0, 25, DVC_OPTS.max), self: bool(o.self, true), header: bool(o.header, true), live: bool(o.live, true),
+      camera: bool(o.camera, true), opacity: r2(num(o.opacity, 0.1, 1, 1)), pill: r2(num(o.pill, 0, 1, DVC_OPTS.pill)),
+    };
+  }
+
+  /** The options a game of 2.0.3 sends with its Discord VC state (its own HUD's settings), checked; null = none sent. */
+  function sentOpts(m) {
+    m = obj(m);
+    return m.opts && typeof m.opts === 'object' && !Array.isArray(m.opts) ? cleanDvcOpts(m.opts) : null;
+  }
+
+  /**
+   * The settings of the game's old VC HUDs ({"t":"legacy","dvc":{"on","opts"},"vc":{"on"}} from FzClient 2.0.4+, sent
+   * while its config still has them) as a patch of the launcher's settings, taken once: Discord VC's on / off and
+   * options only while the launcher has none of its own, FzClient VC's on / off once (hudMigrated). The old HUD's
+   * opacity becomes the widget's (the widget has one already: two sliders for the same would be confusing).
+   */
+  function migrateLegacy(s, legacy) {
+    s = obj(s);
+    const l = obj(legacy), d = obj(l.dvc), v = obj(l.vc), patch = {};
+    if (s.dvcShow == null && typeof d.on === 'boolean') patch.dvcShow = d.on;
+    if (s.dvcOpts == null && d.opts && typeof d.opts === 'object' && !Array.isArray(d.opts)) {
+      const o = cleanDvcOpts(d.opts);
+      if (o.opacity < 1) {
+        const lay = cleanLayout(s.hud);
+        patch.hud = { ...lay, dvc: { ...lay.dvc, o: Math.round(Math.max(10, Math.min(100, lay.dvc.o * o.opacity))) } };
+      }
+      patch.dvcOpts = { ...o, opacity: 1 };
+    }
+    if (s.hudMigrated !== true) {
+      // until now "off" meant "the game draws it": FzClient VC as the game had it (its HUD on = shown)
+      if (typeof v.on === 'boolean') patch.hudVc = v.on;
+      patch.hudMigrated = true;
+    }
+    return patch;
+  }
+
   /** {"t":"dvc"} from the game, checked: null = nothing to show (not in a channel, or not a real message). */
   function cleanDvc(m) {
     m = obj(m);
     if (m.on !== true || !Array.isArray(m.members)) return null;
-    const o = obj(m.opts), seen = new Set(), members = [];
+    const seen = new Set(), members = [];
     for (const raw of m.members.slice(0, 25)) {
       const p = obj(raw), id = typeof p.id === 'string' && /^[0-9A-Za-z_-]{1,32}$/.test(p.id) ? p.id : '';
       if (!id || seen.has(id)) continue;
@@ -133,14 +187,7 @@
       members.push({ id, name: text(p.name, 48) || '?', avatar: avatar(p.avatar), talking: p.talking === true, mute: p.mute === true,
         deaf: p.deaf === true, live: p.live === true, camera: p.camera === true });
     }
-    const int = (v, lo, hi, def) => Math.round(num(v, lo, hi, def));
-    return {
-      channel: text(m.channel, 100), me: typeof m.me === 'string' ? m.me.slice(0, 32) : '', members,
-      opts: {
-        avatar: int(o.avatar, 0, 2, 2), names: int(o.names, 0, 2, 0), users: int(o.users, 0, 1, 0), max: int(o.max, 0, 25, 8),
-        self: o.self !== false, header: o.header !== false, opacity: num(o.opacity, 0.1, 1, 1), pill: num(o.pill, 0, 1, 0.88),
-      },
-    };
+    return { channel: text(m.channel, 100), me: typeof m.me === 'string' ? m.me.slice(0, 32) : '', members };
   }
 
   /** {"t":"state"} from the game. excl = exclusive fullscreen; an older game only says fullscreen: taken as that. */
@@ -149,16 +196,36 @@
     return { active: m.active === true, fs: m.fs === true, excl: typeof m.excl === 'boolean' ? m.excl : m.fs === true };
   }
 
-  // ---------------------------------------------------------------- who draws what
+  // ---------------------------------------------------------------- what is shown
 
   /**
-   * What the launcher draws now (= what the game leaves out): { dvc, vc, toast }. s: settings, hud: the number the
-   * game's hello gave (0 = an older FzClient, which keeps drawing everything itself), excl: exclusive fullscreen,
-   * where no window can be seen over the game. supported: false on a Mac (see hudlayer.js).
+   * Whether a widget is switched on. hud: the game's hello. Discord VC with a game of 2.0.3 (hud 1): never chosen
+   * counts as on there, as it did with the launcher of 2.0.3 (off = the game draws its own).
+   */
+  function widgetOn(s, id, hud) {
+    s = obj(s);
+    if (id === 'dvc') return hud === 1 ? s.dvcShow !== false : s.dvcShow === true;
+    return s[SETTING[id]] !== false;
+  }
+
+  /**
+   * What the launcher draws now: { dvc, vc, toast }. s: settings, hud: the number the game's hello gave (0 = an older
+   * FzClient, which keeps drawing everything itself; 1 = 2.0.3, which draws a VC list itself while it is not the
+   * launcher's; 2 = draws none), excl: exclusive fullscreen, where no window can be seen over the game. supported:
+   * false where the HUD's windows cannot be shown (see hudlayer.js).
    */
   function owner({ s, hud, excl, supported = true }) {
     const can = supported && hud >= 1 && !excl;
-    return { dvc: can && s.hudDvc !== false, vc: can && s.hudVc !== false, toast: can && s.hudToast !== false };
+    return { dvc: can && widgetOn(s, 'dvc', hud), vc: can && widgetOn(s, 'vc', hud), toast: can && widgetOn(s, 'toast', hud) };
+  }
+
+  /**
+   * {"t":"hud"} for the game. dvc / vc / toast: what the launcher draws (a game of 2.0.3 leaves those out). dvcWant:
+   * the Discord VC widget is on, so the game (2.0.4+) reads Discord's voice state; only then does it talk to the
+   * Discord app. Not tied to exclusive fullscreen (the widget is only hidden there: no reconnecting on every F11).
+   */
+  function hudMessage({ s, hud, excl, supported = true }) {
+    return { t: 'hud', ...owner({ s, hud, excl, supported }), dvcWant: hud >= 2 && widgetOn(s, 'dvc', hud) };
   }
 
   /**
@@ -176,10 +243,10 @@
 
   // ---------------------------------------------------------------- what the widgets show (null = nothing: no window)
 
-  /** Discord VC: the people to list, as set in the game. */
-  function dvcView(d) {
+  /** Discord VC: the people to list, with the launcher's options (cleanDvcOpts). */
+  function dvcView(d, opts) {
     if (!d) return null;
-    const o = d.opts;
+    const o = cleanDvcOpts(opts);
     const list = d.members.filter(m => (o.self || m.id !== d.me) && (o.users !== 1 || m.talking));
     if (!list.length) return null;
     const n = o.max > 0 ? Math.min(o.max, list.length) : list.length;
@@ -188,7 +255,7 @@
       size: o.avatar, opacity: o.opacity, pill: o.pill, head: o.header, title: o.header ? d.channel : '', more: list.length - n,
       rows: list.slice(0, n).map(m => ({
         id: m.id, name: o.names === 0 || (o.names === 1 && m.talking) ? m.name : '', initial: [...m.name][0] || '?', avatar: m.avatar,
-        talking: m.talking, icon: m.deaf ? 'deaf' : m.mute ? 'mute' : '', camera: m.camera, live: m.live,
+        talking: m.talking, icon: m.deaf ? 'deaf' : m.mute ? 'mute' : '', camera: o.camera && m.camera, live: o.live && m.live,
       })),
     };
   }
@@ -245,12 +312,19 @@
 
   // ---------------------------------------------------------------- samples (while placing a widget that is empty)
 
-  function samples(lang) {
+  /** dvcOpts: Discord VC's options (the sample shows what they change; Alice is "me"). */
+  function samples(lang, dvcOpts) {
     const en = lang === 'en';
     const row = (id, name, more) => ({ id, name, initial: name[0], avatar: '', talking: false, icon: '', camera: false, live: false, ...more });
+    const dvc = dvcView({ channel: en ? 'Voice channel' : 'ボイスチャンネル', me: '1', members: [
+      { id: '1', name: 'Alice', avatar: '', talking: true, mute: false, deaf: false, live: false, camera: false },
+      { id: '2', name: 'Bob', avatar: '', talking: false, mute: true, deaf: false, live: false, camera: false },
+      { id: '3', name: 'Charlie', avatar: '', talking: false, mute: false, deaf: false, live: true, camera: true },
+      { id: '4', name: 'Dave', avatar: '', talking: false, mute: true, deaf: true, live: false, camera: false },
+    ] }, dvcOpts);
     return {
-      dvc: { size: 2, opacity: 1, pill: 0.88, head: true, title: en ? 'Voice channel' : 'ボイスチャンネル', more: 0,
-        rows: [row('1', 'Alice', { talking: true }), row('2', 'Bob', { icon: 'mute' }), row('3', 'Charlie', { live: true, camera: true }), row('4', 'Dave', { icon: 'deaf' })] },
+      // (null when the options leave nobody: "only who talks" without "me")
+      dvc: dvc || { size: 2, opacity: 1, pill: 0.88, head: true, title: en ? 'Voice channel' : 'ボイスチャンネル', more: 0, rows: [] },
       vc: { size: 1, opacity: 1, pill: 0.88, head: true, title: en ? "Alice's room" : 'Alice の部屋', talkOn: null, more: 0,
         rows: [row('1', 'Alice', { talking: true }), row('2', 'Bob'), row('3', 'Charlie', { icon: 'mute' })] },
       toast: [{ id: -1, kind: 'start', text: '録画を始めました', arg: '' }, { id: -2, kind: 'saved', text: '録画を保存しました', arg: 'FzClient_2026-01-01_12.00.00.mp4' }],
@@ -258,8 +332,20 @@
     };
   }
 
-  const api = { WIDGETS, SETTING, PANELS, MARGIN, TOAST_MS, DEFAULTS, cleanWidget, cleanLayout, cleanPanels, place, anchor, snap, text, avatar,
-    cleanDvc, cleanState, owner, visible, dvcView, fit, vcView, recView, addToast, failNotice, samples };
+  /**
+   * The one line for the chat when the game is in exclusive fullscreen while a VC widget has something to show (no
+   * window can be seen over it there), or null. Only for a game that draws no VC list itself (hud 2+). mac: a Mac has
+   * no Borderless (FzClient's is Windows only) and only FzClient VC: back to a window with F11 is all there is.
+   */
+  function exclNotice({ hud, excl, dvc, vc, mac = false }) {
+    if (!(hud >= 2 && excl && (dvc || vc))) return null;
+    return mac ? 'FzClient VC の表示は、全画面（F11）の上では見えません。F11 でウィンドウに戻すと表示されます'
+      : 'Discord VC・FzClient VC の表示は、排他フルスクリーンの上では見えません。設定 →「Borderless」をオンにして、F11 で全画面にし直してください';
+  }
+
+  const api = { WIDGETS, SETTING, PANELS, MARGIN, TOAST_MS, DEFAULTS, DVC_OPTS, cleanWidget, cleanLayout, cleanPanels, place, anchor, snap, text, avatar,
+    cleanDvcOpts, sentOpts, migrateLegacy, cleanDvc, cleanState, widgetOn, owner, hudMessage, visible, dvcView, fit, vcView, recView, addToast,
+    failNotice, exclNotice, samples };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.HUD = api;
 })(this);

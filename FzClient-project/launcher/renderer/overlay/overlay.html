@@ -96,7 +96,7 @@
   <button class="x" id="closeBtn" title="閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
 </div>
 
-<!-- arranging the HUD: which parts the launcher shows (off = the game shows it as before), then where -->
+<!-- arranging the HUD: which parts are shown over the game (the game draws no VC list itself any more), then where -->
 <div class="editbar" id="editBar">
   <div class="ebrow">
     <small>HUD</small>
@@ -117,6 +117,20 @@
   <div class="pop-h"><b id="popName"></b><button class="sw" id="popOn"></button></div>
   <label><span>大きさ</span><input type="range" id="popSize" min="50" max="200" step="5"><output id="popSizeV"></output></label>
   <label><span>濃さ</span><input type="range" id="popAlpha" min="10" max="100" step="5"><output id="popAlphaV"></output></label>
+  <!-- Discord VC's own options (the game had them in its HUD settings until 2.0.3) -->
+  <div id="popDvc" hidden>
+    <div class="pseg" data-o="avatar"><span>アイコン</span><div><button data-v="0">小</button><button data-v="1">中</button><button data-v="2">大</button></div></div>
+    <div class="pseg" data-o="names"><span>名前</span><div><button data-v="0">常に</button><button data-v="1">話す時</button><button data-v="2">なし</button></div></div>
+    <div class="pseg" data-o="users"><span>表示する人</span><div><button data-v="0">全員</button><button data-v="1">話している人</button></div></div>
+    <label><span>最大人数</span><input type="range" id="popMax" min="0" max="25" step="1"><output id="popMaxV"></output></label>
+    <label><span>背景の濃さ</span><input type="range" id="popPill" min="0" max="100" step="5"><output id="popPillV"></output></label>
+    <div class="pchk">
+      <label><input type="checkbox" data-o="self"> 自分も表示</label>
+      <label><input type="checkbox" data-o="header"> チャンネル名</label>
+      <label><input type="checkbox" data-o="live"> LIVE（自分だけ）</label>
+      <label><input type="checkbox" data-o="camera"> カメラ（自分だけ）</label>
+    </div>
+  </div>
   <p class="note small" id="popNote"></p>
   <button class="link" id="popReset">初期設定に戻す</button>
 </div>

@@ -1,4 +1,6 @@
 'use strict';
+// The HUD's own little process (a Mac: see src/core/hudhost.js): the same program, started with --fz-hud-host
+if (process.argv.includes('--fz-hud-host')) return void require('./src/core/hudhost').runHost();
 const { app, BrowserWindow, ipcMain, shell, globalShortcut, Notification, Menu, clipboard } = require('electron');
 /** A Mac: the game, the window and the menus work a little differently; recording and the PC optimisation are Windows only. */
 const MAC = process.platform === 'darwin';
@@ -46,6 +48,7 @@ const { ModernGame } = require('./src/core/modern');
 const { VcClient } = require('./src/core/vc');
 const HUD = require('./src/core/hud');
 const { HudLayer } = require('./src/core/hudlayer');
+const { HostedHudLayer } = require('./src/core/hudhost');
 
 shots.registerScheme();   // fzshot: pictures for the screenshot page (must happen before "ready")
 const modsDir = () => path.join(dirs().gameDir, 'mods');
@@ -289,13 +292,15 @@ ipcMain.on('win:close', () => win.close());
 // ---------------------------------------------------------------- settings / info
 ipcMain.handle('settings:get', () => settings.get());
 ipcMain.handle('settings:set', (e, patch) => {
+  // FzClient VC switched here: the game's old HUD setting is never taken over it any more (hud.js migrateLegacy)
+  if (patch && typeof patch === 'object' && 'hudVc' in patch) patch = { ...patch, hudMigrated: true };
   const r = settings.set(patch);
   // recording options: the running recorder starts again with them
   if (patch && play && play.capture && Object.keys(patch).some(k => /^rec/.test(k))) {
     if (Object.keys(patch).some(k => /^rec(?!Badge|ReplaySeconds|Enabled|PrepFail)/.test(k))) play.capture.optionsChanged();
     pushOverlay();
   }
-  if (patch && Object.keys(patch).some(k => /^(hud|recBadge|lang)/.test(k))) hudSettingsChanged();
+  if (patch && Object.keys(patch).some(k => /^(hud|dvc|recBadge|lang)/.test(k))) hudSettingsChanged();
   if (patch && 'recEnabled' in patch) recSwitched();
   // the log window follows the launcher's theme and language
   if (patch && 'launcherTheme' in patch) sendLog('logwin:theme', String(patch.launcherTheme || 'dark'));
@@ -690,7 +695,8 @@ function showOverlay(open) {
   const w = overlayWindow();
   const { screen } = require('electron');
   // the game's monitor: the mouse is there (the game holds it in the middle of its window)
-  w.setBounds(MAC ? screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds : hudLayer.findDisplay().bounds);
+  const gameDisplay = !MAC && hudLayer.findDisplay();   // (the HUD in its own process: null, it finds it itself)
+  w.setBounds(gameDisplay ? gameDisplay.bounds : screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds);
   const go = () => {
     if (MAC) app.focus({ steal: true });   // a Mac only gives the keys to another program's window when asked
     w.show();
@@ -716,39 +722,50 @@ function hideOverlay() {
 // ---------------------------------------------------------------- the HUD over the game: Discord VC, FzClient VC, notices, the recording mark
 // What the widgets show and where: src/core/hud.js. Their windows: src/core/hudlayer.js. While the overlay is open its
 // page draws them instead (there they can be moved).
-const hudLayer = new HudLayer({ record: () => !!settings.get().hudRecord, log });
+// a Mac: in a process of its own (hudhost.js); FZ_HUD_HOST=1 tries that on Windows (development checks)
+const hudLayer = MAC || process.env.FZ_HUD_HOST === '1'
+  ? new HostedHudLayer({ record: () => !!settings.get().hudRecord, log }) : new HudLayer({ record: () => !!settings.get().hudRecord, log });
 let toasts = [], toastId = 0;
 const toastTimers = new Map();
 
 /** Which widgets the launcher draws now, by the settings and what the game can (hud.js owner). */
 function hudOwner(s = settings.get()) {
-  return HUD.owner({ s, hud: play ? play.hud : 0, excl: !!play && play.excl, supported: !MAC });
+  return HUD.owner({ s, hud: play ? play.hud : 0, excl: !!play && play.excl, supported: hudLayer.supported });
 }
 
-/** Tells the game which of its own HUDs it leaves out, whenever that changes (only one that knows about it). */
+/** Tells the game what the launcher shows and whether it wants Discord VC, whenever that changes (only one that knows about it). */
 function sendHudOwner() {
   if (!play || !play.hud || !play.link.connected) return;
-  const own = hudOwner(), json = JSON.stringify(own);
+  const m = HUD.hudMessage({ s: settings.get(), hud: play.hud, excl: play.excl, supported: hudLayer.supported }), json = JSON.stringify(m);
   if (json === play.ownerSent) return;
   play.ownerSent = json;
-  play.link.send({ t: 'hud', ...own });
+  play.link.send(m);
 }
 
 function updateHud() {
   if (!play) return;
-  const s = settings.get(), own = hudOwner(s), open = overlayVisible();
+  const s = settings.get(), own = hudOwner(s), open = overlayVisible(), opts = HUD.cleanDvcOpts(s.dvcOpts);
+  const dvcView = HUD.dvcView(play.dvc, opts), vcView = vc.room ? HUD.vcView(vcState()) : null;
   const views = {
-    dvc: own.dvc ? HUD.dvcView(play.dvc) : null,
-    vc: own.vc && vc.room ? HUD.vcView(vcState()) : null,
+    dvc: own.dvc ? dvcView : null,
+    vc: own.vc ? vcView : null,
     toast: own.toast && toasts.length ? toasts : null,
     rec: s.recBadge !== false && play.capture ? HUD.recView(play.capture.state()) : null,
   };
   const layout = HUD.cleanLayout(s.hud), lang = uiLang();
-  if (!MAC) hudLayer.update({ show: HUD.visible({ running: true, linked: play.link.connected, active: play.active, excl: play.excl, hud: play.hud, overlay: open }), views, layout, lang });
+  if (hudLayer.supported) hudLayer.update({ show: HUD.visible({ running: true, linked: play.link.connected, active: play.active, excl: play.excl, hud: play.hud, overlay: open }), views, layout, lang });
+  // exclusive fullscreen: no window can be seen over it. Said once per game in its chat, when there is something to show
+  if (play.link.connected && !play.exclNoted && hudLayer.supported) {
+    const text = HUD.exclNotice({ hud: play.hud, excl: play.excl, dvc: !MAC && HUD.widgetOn(s, 'dvc', play.hud) && !!dvcView,
+      vc: HUD.widgetOn(s, 'vc', play.hud) && !!vcView, mac: MAC });
+    // keep: a game of 2.0.4+ shows it once a world is loaded (on the title screen it has no chat)
+    if (text) { play.exclNoted = true; play.link.send({ t: 'chat', text, keep: true }); }
+  }
   if (open) {
     const on = {};
-    for (const id of HUD.WIDGETS) on[id] = s[HUD.SETTING[id]] !== false;
-    overlay.webContents.send('ov:hud', { views, layout, on, panels: HUD.cleanPanels(s.ovPanels), old: play.link.connected && !play.hud, excl: play.excl });
+    for (const id of HUD.WIDGETS) on[id] = HUD.widgetOn(s, id, play.hud);
+    overlay.webContents.send('ov:hud', { views, layout, on, panels: HUD.cleanPanels(s.ovPanels), old: play.link.connected && !play.hud,
+      oldDvc: play.link.connected && play.hud === 1, excl: play.excl, dvcOpts: opts });
   }
 }
 
@@ -854,7 +871,19 @@ function gameMessage(m) {
     updateHud();
   } else if (m.t === 'dvc') {
     play.dvc = HUD.cleanDvc(m);
+    // a game of 2.0.3 sends its own HUD's options each time: taken once, while the launcher has none of its own
+    const sent = play.hud < 2 ? HUD.sentOpts(m) : null;
+    if (sent && settings.get().dvcOpts == null) { settings.set({ dvcOpts: sent }); send('rec:settings', settings.get()); }
     updateHud();
+  } else if (m.t === 'legacy') {
+    // FzClient 2.0.4+: the settings of the VC HUDs it drew itself before, kept until we have them (taken once)
+    const patch = HUD.migrateLegacy(settings.get(), m);
+    if (Object.keys(patch).length) {
+      log('[hud] took over the game\'s old VC HUD settings: ' + Object.keys(patch).join(', '));
+      send('rec:settings', settings.set(patch));
+      hudSettingsChanged();
+    }
+    play.link.send({ t: 'legacy', done: true });
   } else if (m.t === 'stats') {
     if (overlayVisible()) overlay.webContents.send('ov:stats', m);
   } else if (m.t === 'recent') {
@@ -899,7 +928,7 @@ function startPlay(child, link, tools) {
   if (!tools && recAuto.state === 'ready' && settings.get().recEnabled !== false) tools = recorder.forLaunch();
   const capture = tools ? makeCapture(child, tools) : null;
   // active / excl: what the game says about its window; hud, ownerSent, dvc: see the HUD above
-  play = { child, link, capture, active: false, excl: false, hud: 0, ownerSent: '', dvc: null, recStatus: '' };
+  play = { child, link, capture, active: false, excl: false, hud: 0, ownerSent: '', dvc: null, recStatus: '', exclNoted: false };
   link.on('message', gameMessage);
   link.on('connected', () => { hudLinkReset(); updateShortcuts(); pushOverlay(); pushVc(); });
   link.on('disconnected', () => { updateShortcuts(); pushOverlay(); vcGameOpen = false; vcPttKey(false); hudLinkReset(); });
@@ -957,8 +986,15 @@ ipcMain.on('ov:widget', (e, id, place) => {
 });
 ipcMain.on('ov:widgetOn', (e, id, on) => {
   if (!fromOverlay(e) || !HUD.WIDGETS.includes(id)) return;
-  send('rec:settings', settings.set({ [HUD.SETTING[id]]: !!on }));   // the launcher's settings page shows it too
+  // (FzClient VC switched here: the game's old HUD setting is never taken over it any more, hud.js migrateLegacy)
+  send('rec:settings', settings.set({ [HUD.SETTING[id]]: !!on, ...(id === 'vc' ? { hudMigrated: true } : {}) }));   // the settings page shows it too
   hudSettingsChanged();
+});
+/** Discord VC's options, changed in the overlay (hud.js cleanDvcOpts checks every value). */
+ipcMain.on('ov:dvcOpts', (e, o) => {
+  if (!fromOverlay(e)) return;
+  settings.set({ dvcOpts: HUD.cleanDvcOpts(o) });
+  updateHud();
 });
 /** A panel of the overlay: shown, locked, where (remembered). */
 ipcMain.on('ov:panel', (e, id, panel) => {

@@ -3,8 +3,6 @@ package dev.fzkc.fzhud.util;
 import dev.fzkc.fzhud.FzHud;
 import dev.fzkc.fzhud.feature.LauncherLink;
 import dev.fzkc.fzhud.feature.Vc;
-import dev.fzkc.fzhud.hud.DiscordVcHud;
-import dev.fzkc.fzhud.hud.FzVcHud;
 import dev.fzkc.fzhud.hud.HudElement;
 import dev.fzkc.fzhud.integration.DiscordVoice;
 import net.minecraft.client.Minecraft;
@@ -18,8 +16,9 @@ import java.util.HashSet;
 
 /**
  * Dev check (-Dfzclient.uitest=hudreal): like hudlink, but with the real launcher (its link from the launcher's
- * stdin handover). Only a made-up Discord VC state (Fuzuki_flan17, Steve) and a log line every second; the launcher's
- * side checks itself. Ends when the launcher went away (after a picture) or when -Dfzclient.hudreal.quit names a file
+ * stdin handover). Only a made-up Discord VC state (Fuzuki_flan17, Steve; never the Discord app: devFake) and a log
+ * line every second; the launcher's side checks itself. The game has no VC HUD of its own: the log says so
+ * (vcHudElements=0). Ends when the launcher went away (after a picture) or when -Dfzclient.hudreal.quit names a file
  * that exists (the game ending), at the latest after 4 minutes.
  */
 final class HudRealTest {
@@ -31,11 +30,6 @@ final class HudRealTest {
     private static boolean was, talk;
     private static int goneAt = -1;
 
-    private static FzVcHud fzVc() {
-        for (HudElement e : FzHud.elements) if (e instanceof FzVcHud) return (FzVcHud) e;
-        return null;
-    }
-
     private static void voice(boolean meTalking) {
         DiscordVoice.devSet("テスト", ME, PEOPLE, new HashSet<>(Arrays.asList(meTalking ? ME : OTHER)));
     }
@@ -45,23 +39,26 @@ final class HudRealTest {
         LOG.info("hudreal shot " + name);
     }
 
-    private static String status(DiscordVcHud dvc, FzVcHud fz) {
-        return "connected=" + LauncherLink.connected() + " drawsDvc=" + LauncherLink.drawsDvc() + " drawsVc=" + LauncherLink.drawsVc()
-                + " drawsToasts=" + LauncherLink.drawsToasts() + " gameDrawsDvc=" + dvc.active()
-                + " gameDrawsVc=" + (fz != null && fz.active()) + " vcRoom=" + Vc.inRoom() + " focus=" + Display.isActive();
+    private static int vcElements() {
+        int n = 0;
+        for (HudElement e : FzHud.elements) if ("discordvc".equals(e.id) || "fzvc".equals(e.id)) n++;
+        return n;
+    }
+
+    private static String status() {
+        return "connected=" + LauncherLink.connected() + " wantsDvc=" + LauncherLink.wantsDvc() + " drawsToasts=" + LauncherLink.drawsToasts()
+                + " dvcWanted=" + DiscordVoice.wanted() + " vcHudElements=" + vcElements() + " vcRoom=" + Vc.inRoom()
+                + " legacy=" + (LauncherLink.legacy() != null) + " focus=" + Display.isActive();
     }
 
     static void tick(Minecraft mc, int w) {
-        DiscordVcHud dvc = DiscordVcHud.instance;
-        FzVcHud fz = fzVc();
         if (w == 1) {
             mc.gameSettings.pauseOnLostFocus = false;   // the launcher's windows never take the focus, but a click might
-            dvc.enabled = true;
-            if (fz != null) fz.enabled = true;
+            DiscordVoice.devFake = true;
             voice(false);
         }
         if (w > 0 && w % 100 == 0) voice(talk = !talk);   // a change the launcher must draw
-        if (w % 20 == 0) LOG.info("hudreal w=" + w + " " + status(dvc, fz));
+        if (w % 20 == 0) LOG.info("hudreal w=" + w + " " + status());
         if (w == 160 || w == 400) shot(mc, "hudreal_" + w);
         boolean c = LauncherLink.connected();
         if (c) { was = true; goneAt = -1; }
@@ -70,7 +67,7 @@ final class HudRealTest {
             LOG.info("hudreal launcher gone at w=" + w);
         }
         if (goneAt >= 0 && w == goneAt + 40) {
-            LOG.info("hudreal after launcher gone: " + status(dvc, fz));
+            LOG.info("hudreal after launcher gone: " + status());
             shot(mc, "hudreal_after");
         }
         String quit = System.getProperty("fzclient.hudreal.quit", "");

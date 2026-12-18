@@ -27,8 +27,10 @@ const DEFAULTS = {
   recFps: 60,
   recBadge: true,         // the small mark in the corner while recording
   recSound: true,         // a sound when a recording starts / stops and when the last seconds are saved
-  // the launcher's HUD over the game (src/core/hud.js). A widget that is off is drawn by the game as before
-  hudDvc: true,           // Discord VC
+  // the launcher's HUD over the game (src/core/hud.js). Since FzClient 2.0.4 the game draws no VC list itself: off = not shown
+  dvcShow: null,          // Discord VC (null = never chosen = off: it talks to the Discord app; the old hudDvc meant something else)
+  dvcOpts: null,          // Discord VC's options (hud.js cleanDvcOpts; null = the defaults, or the game's old ones once)
+  hudMigrated: false,     // the game's old VC HUD settings were taken over once (hud.js migrateLegacy)
   hudVc: true,            // FzClient VC
   hudToast: true,         // notices: recording started / saved...
   hudRecord: false,       // the overlay and the HUD can be seen in recordings and streams

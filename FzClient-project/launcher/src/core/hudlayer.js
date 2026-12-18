@@ -7,18 +7,20 @@
 // windows as big as their widgets cost next to nothing. A window is made the first time its widget has something to
 // show, hidden as soon as it has not, and nothing in it moves by itself (no endless animations, no timers).
 //
-// The windows let every click through, never get the focus, and are destroyed when the game ends. Windows only: on a
-// Mac hiding the overlay hides the whole launcher (that gives the keys back to the game), these windows with it, so
-// the game keeps drawing its own HUDs there.
+// The windows let every click through, never get the focus, and are destroyed when the game ends. On a Mac hiding the
+// overlay hides the whole launcher (that gives the keys back to the game), and these windows would go with it: there
+// they live in a small process of their own instead (hudhost.js), which runs this same class.
 const path = require('path');
 const { BrowserWindow, screen } = require('electron');
 const HUD = require('./hud');
 
 class HudLayer {
-  /** record(): the windows may be seen in recordings and streams. */
-  constructor({ record, log }) {
+  /** record(): the windows may be seen in recordings and streams. host: in the HUD's own process (hudhost.js). */
+  constructor({ record, log, host = false }) {
     this.record = record;
     this.log = log || (() => {});
+    // in the launcher's own process only on Windows (see above)
+    this.supported = host || process.platform !== 'darwin';
     this.wins = {};        // widget -> { win, ready, seq, sent, w, h, shown }
     this.display = null;   // the game's monitor (its id)
     this.away = 0;
@@ -94,6 +96,8 @@ class HudLayer {
     const e = { win, ready: false, seq: 0, sent: '', w: 0, h: 0, shown: false };
     this.wins[id] = e;
     win.setAlwaysOnTop(true, 'screen-saver');   // over the game, which is on top itself while it has the focus
+    // a Mac: also over a fullscreen game's Space (as the overlay); the HUD's process has no Dock icon anyway
+    if (process.platform === 'darwin') win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
     win.setIgnoreMouseEvents(true);
     win.setContentProtection(!this.record());
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));

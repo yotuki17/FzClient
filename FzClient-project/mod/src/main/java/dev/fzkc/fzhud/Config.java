@@ -84,6 +84,9 @@ public final class Config {
             // v3: Snaplook's default moved from V (the VC push-to-talk default) to B; options.txt keeps the old V
             if (version < 3) dev.fzkc.fzhud.feature.Snaplook.moveOffV = true;
 
+            // the VC HUDs the game drew until 2.0.3: their options go to the launcher, which draws them now
+            dev.fzkc.fzhud.feature.LauncherLink.setLegacy(legacyHud(root, modules));
+
             if (root.has("keybinds") && root.get("keybinds").isJsonObject()) {
                 dev.fzkc.fzhud.feature.KeyCombos.load(root.getAsJsonObject("keybinds"));
             }
@@ -109,6 +112,50 @@ public final class Config {
         } finally {
             if (r != null) try { r.close(); } catch (Exception ignored) {}
         }
+    }
+
+    /**
+     * The Discord VC / FzClient VC HUDs of 2.0.3 and older ("discordvc", "fzvc" in "modules"): whether they were on
+     * and the Discord VC options, as the launcher keeps them ({"dvc":{"on","opts"},"vc":{"on"}}), or null when the
+     * file has none. Kept as "legacyHud" until the launcher has them (LauncherLink); anything odd in them is left out
+     * (the launcher checks every value again).
+     */
+    public static JsonObject legacyHud(JsonObject root, JsonObject modules) {
+        try {
+            if (root.has("legacyHud") && root.get("legacyHud").isJsonObject()) return root.getAsJsonObject("legacyHud");
+            JsonObject d = modules.has("discordvc") && modules.get("discordvc").isJsonObject() ? modules.getAsJsonObject("discordvc") : null;
+            JsonObject v = modules.has("fzvc") && modules.get("fzvc").isJsonObject() ? modules.getAsJsonObject("fzvc") : null;
+            if (d == null && v == null) return null;
+            JsonObject out = new JsonObject();
+            if (d != null) {
+                JsonObject st = d.has("settings") && d.get("settings").isJsonObject() ? d.getAsJsonObject("settings") : new JsonObject();
+                JsonObject opts = new JsonObject();
+                // old key -> the launcher's
+                String[][] keys = {{"avatar", "avatar"}, {"names", "names"}, {"users", "users"}, {"maxusers", "max"}, {"self", "self"},
+                        {"header", "header"}, {"live", "live"}, {"camera", "camera"}, {"opacity", "opacity"}, {"pillalpha", "pill"}};
+                for (String[] k : keys) {
+                    JsonElement e = st.get(k[0]);
+                    if (e != null && e.isJsonPrimitive() && (e.getAsJsonPrimitive().isNumber() || e.getAsJsonPrimitive().isBoolean())) opts.add(k[1], e);
+                }
+                JsonObject dvc = new JsonObject();
+                dvc.addProperty("on", flag(d, false));   // it started switched off
+                dvc.add("opts", opts);
+                out.add("dvc", dvc);
+            }
+            if (v != null) {
+                JsonObject vc = new JsonObject();
+                vc.addProperty("on", flag(v, true));
+                out.add("vc", vc);
+            }
+            return out;
+        } catch (Exception e) {
+            return null;   // never worth a broken start
+        }
+    }
+
+    private static boolean flag(JsonObject module, boolean def) {
+        JsonElement e = module.get("enabled");
+        return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isBoolean() ? e.getAsBoolean() : def;
     }
 
     /** The five chat modules became one "chat" module: carry their on/off states and settings over. */
@@ -200,6 +247,8 @@ public final class Config {
         }
         root.add("elements", elements);
         root.add("keybinds", dev.fzkc.fzhud.feature.KeyCombos.save());   // second keys and Ctrl / Shift / Alt
+        JsonObject legacyHud = dev.fzkc.fzhud.feature.LauncherLink.legacy();
+        if (legacyHud != null) root.add("legacyHud", legacyHud);   // until the launcher has taken it
 
         // nothing changed since the last save -> don't touch the disk (menus save every time they close)
         String json = GSON.toJson(root);

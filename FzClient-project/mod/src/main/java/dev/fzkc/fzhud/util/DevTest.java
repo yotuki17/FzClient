@@ -137,6 +137,7 @@ public class DevTest {
         else if ("hychat".equals(MODE)) HyChatTest.tick(mc, w);
         else if ("hudlink".equals(MODE)) HudLinkTest.tick(mc, w);   // the launcher drawing the VC HUDs (fake launcher)
         else if ("mellowgap".equals(MODE)) MellowGapTest.tick(mc, w);   // the features added after comparing with Mellow
+        else if ("startlist".equals(MODE)) StartListTest.tick(mc, w);   // the game start list: late teams, Duels, no teams, tags without stats
         else if ("hudreal".equals(MODE)) HudRealTest.tick(mc, w);   // the same with the real launcher (its link from stdin)
         else if ("levelhead".equals(MODE)) levelhead(mc, w);
         else if (MODE.startsWith("bil")) dev.fzkc.fzhud.billiards.BilliardDevTest.tick(mc, w, MODE);   // billiards, bilgate
@@ -1934,11 +1935,10 @@ public class DevTest {
 
     /** Discord VC against the fake Discord (-Dfzclient.vctest): logs the channel and the people every 2 seconds. */
     private void vc(Minecraft mc, int w) {
-        if (w == 20) dev.fzkc.fzhud.hud.DiscordVcHud.instance.enabled = true;
+        if (w == 20) dev.fzkc.fzhud.integration.DiscordVoice.devWant = true;   // as if the launcher showed Discord VC
         // the mute key twice (on, then off) and the deafen key once: the fake Discord logs what it was asked to set
         if (w == 200 || w == 260) dev.fzkc.fzhud.integration.DiscordVoice.toggle("mute");
         if (w == 320) dev.fzkc.fzhud.integration.DiscordVoice.toggle("deaf");
-        if (w == 100) shot(mc, "vc_hud");   // with -Dfzclient.dvctest: the sample list (camera icon, LIVE)
         if (w % 40 == 0) {
             StringBuilder sb = new StringBuilder();
             for (dev.fzkc.fzhud.integration.DiscordVoice.Member m : dev.fzkc.fzhud.integration.DiscordVoice.snapshot()) sb.append(m.name).append(' ');

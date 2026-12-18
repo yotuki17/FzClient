@@ -3,8 +3,15 @@
 // size and opacity). Places are kept in the launcher's settings as distances to the nearest edge (src/core/hud.js).
 const PANELS = HUD.PANELS;
 const NAMES = { dvc: 'Discord VC', vc: 'FzClient VC', toast: '通知', rec: '録画マーク' };
+/** What each widget shows (the chips' tooltips). Off = not shown at all: the game draws no VC list itself any more. */
+const ABOUT = {
+  dvc: 'Discord の通話に入っている人を表示します（PC の Discord アプリから読みます）',
+  vc: 'FzClient VC で同じ部屋にいる人を表示します',
+  toast: '録画の開始・保存などのお知らせを表示します',
+  rec: '録画中に小さな印を出します',
+};
 let panels = null;                                  // id -> { shown, lock, place } (null until main.js sent them)
-let hud = { views: {}, layout: HUD.cleanLayout({}), on: {}, old: false, excl: false };
+let hud = { views: {}, layout: HUD.cleanLayout({}), on: {}, old: false, oldDvc: false, excl: false, dvcOpts: HUD.cleanDvcOpts(null) };
 let editing = false, picked = null, dragging = null;
 let sliding = null;                                 // a widget whose size / opacity slider is held (not saved yet)
 let voice = null;                                   // the FzClient VC state (main.js vcState)
@@ -216,7 +223,7 @@ for (const id of HUD.WIDGETS) {
 function viewOf(id) {
   if (!hud.on[id]) return null;
   const v = hud.views[id];
-  const out = v && (id !== 'toast' || v.length) ? v : editing ? HUD.samples(state.lang)[id] : null;
+  const out = v && (id !== 'toast' || v.length) ? v : editing ? HUD.samples(state.lang, hud.dvcOpts)[id] : null;
   return id === 'dvc' || id === 'vc' ? HUD.fit(out, hud.layout[id].s, innerHeight) : out;   // as in the HUD's windows
 }
 
@@ -266,7 +273,7 @@ function drawWidgets() {
     putWidget(id);
     const b = document.querySelector(`#editBar [data-w="${id}"]`);
     b.classList.toggle('on', !!hud.on[id]);
-    b.title = t(id === 'rec' ? '録画中に小さな印を出します' : hud.on[id] ? 'ランチャーが表示しています。オフにするとゲームが表示します' : 'ゲームが表示しています。オンにするとランチャーが表示します');
+    b.title = t(ABOUT[id]);
   }
   if (picked && !viewOf(picked)) pick(null);
   coverWidgets();
@@ -289,11 +296,50 @@ function pick(id) {
   if (!id) return;
   $('popName').textContent = t(NAMES[id]);
   $('popOn').classList.toggle('on', !!hud.on[id]);
+  // exclusive fullscreen: no window can be seen over it (a game of 2.0.3 then draws its own lists; a newer one none)
   $('popNote').textContent = id === 'rec' ? '' : hud.old ? t('FzClient を新しくすると、ゲームの代わりにここで表示します')
-    : hud.excl ? t('全画面（F11）では見えないので、ゲームが表示します。ボーダーレスなら見えます') : '';
+    : hud.excl ? t(hud.oldDvc ? '全画面（F11）では見えないので、ゲームが表示します。ボーダーレスなら見えます'
+      // a Mac has no Borderless (Windows only in FzClient)
+      : state.mac ? '全画面（F11）では見えません。F11 でウィンドウに戻すと表示されます'
+        : '排他フルスクリーンでは見えません。FzClient の設定で「Borderless」をオンにしてください') : '';
   popValues();
+  popDvc();
   putPop();
 }
+
+// ---------------------------------------------------------------- Discord VC's options (saved by the launcher: dvcOpts)
+function popDvc() {
+  const on = picked === 'dvc';
+  $('popDvc').hidden = !on;
+  if (!on) return;
+  const o = hud.dvcOpts;
+  document.querySelectorAll('#popDvc .pseg').forEach(g => {
+    for (const b of g.querySelectorAll('button')) b.classList.toggle('on', +b.dataset.v === o[g.dataset.o]);
+  });
+  $('popMax').value = o.max;
+  $('popMaxV').textContent = o.max ? String(o.max) : t('全員');
+  $('popPill').value = Math.round(o.pill * 100);
+  $('popPillV').textContent = Math.round(o.pill * 100) + '%';
+  for (const c of document.querySelectorAll('#popDvc input[type="checkbox"]')) c.checked = !!o[c.dataset.o];
+}
+
+let dvcSliding = false;   // a slider of Discord VC's options is held (not saved yet)
+/** save false: only shown here while a slider is held (saved when it is let go). */
+function setDvc(patch, save = true) {
+  hud.dvcOpts = HUD.cleanDvcOpts({ ...hud.dvcOpts, ...patch });
+  dvcSliding = !save;
+  popDvc();
+  if (save) fzo.setDvcOpts(hud.dvcOpts);
+  if (!hud.views.dvc) drawWidgets();   // the sample follows at once (the real list comes back from the launcher)
+}
+document.querySelectorAll('#popDvc .pseg').forEach(g => {
+  for (const b of g.querySelectorAll('button')) b.onclick = () => setDvc({ [g.dataset.o]: +b.dataset.v });
+});
+for (const c of document.querySelectorAll('#popDvc input[type="checkbox"]')) c.onchange = () => setDvc({ [c.dataset.o]: c.checked });
+$('popMax').oninput = () => setDvc({ max: +$('popMax').value }, false);
+$('popMax').onchange = () => setDvc({ max: +$('popMax').value });
+$('popPill').oninput = () => setDvc({ pill: +$('popPill').value / 100 }, false);
+$('popPill').onchange = () => setDvc({ pill: +$('popPill').value / 100 });
 
 function popValues() {
   const l = hud.layout[picked];
@@ -309,8 +355,10 @@ function putPop() {
   const x = r.right + G + w <= innerWidth - 8 ? r.right + G : r.left - G - w >= 8 ? r.left - G - w : Math.max(8, Math.min(innerWidth - w - 8, r.left));
   const beside = x >= r.right || x + w <= r.left;
   const bar = barRect(), min = x < bar.right && x + w > bar.left ? bar.bottom + 8 : 8;   // never over the bar
+  // nor over the edit bar (its switches), as long as there is room above it
+  const eb = $('editBar').getBoundingClientRect(), under = editing && x < eb.right && x + w > eb.left && eb.top - h - 8 >= min;
   const y = beside ? r.top : r.bottom + G + h <= innerHeight ? r.bottom + G : r.top - G - h;
-  move(p, x, Math.max(min, Math.min(innerHeight - h - 8, y)));
+  move(p, x, Math.max(min, Math.min((under ? eb.top : innerHeight) - h - 8, y)));
 }
 
 function setLook(patch, save) {
@@ -327,7 +375,11 @@ $('popSize').onchange = () => setLook({ s: +$('popSize').value }, true);
 $('popAlpha').oninput = () => setLook({ o: +$('popAlpha').value });
 $('popAlpha').onchange = () => setLook({ o: +$('popAlpha').value }, true);
 for (const r of [$('popSize'), $('popAlpha')]) r.addEventListener('pointerup', () => { if (sliding) setLook({}, true); });
-$('popReset').onclick = () => { hud.layout[picked] = HUD.cleanWidget(picked, null); setLook({}, true); };
+$('popReset').onclick = () => {
+  hud.layout[picked] = HUD.cleanWidget(picked, null);
+  if (picked === 'dvc') setDvc(HUD.DVC_OPTS);   // its options too
+  setLook({}, true);
+};
 $('popOn').onclick = () => switchWidget(picked, false);
 
 function switchWidget(id, on) {
@@ -350,10 +402,12 @@ fzo.onHud(h => {
   if (dragging) { h.layout = hud.layout; h.panels = panels || h.panels; }   // what is being moved here counts
   // (the recording sends news every second: a held slider must not jump back to what is saved)
   else if (sliding && hud.layout[sliding]) h.layout = { ...h.layout, [sliding]: hud.layout[sliding] };
+  if (dvcSliding) h.dvcOpts = hud.dvcOpts;
   hud = h;
   panels = h.panels;
   drawWidgets();
   applyPanels();
+  if (picked === 'dvc' && !dvcSliding) popDvc();
 });
 
 // ---------------------------------------------------------------- the bar
@@ -379,7 +433,7 @@ function stepBack() {
 
 function deskOpen() {
   document.body.classList.add('open');
-  document.body.classList.toggle('mac', !!state.mac);   // the HUD is Windows only
+  document.body.classList.toggle('mac', !!state.mac);   // no recording and no Discord VC on a Mac
   drawClock();
   clearInterval(clockTimer);
   clockTimer = setInterval(drawClock, 5000);

@@ -7,7 +7,6 @@ import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
-import dev.fzkc.fzhud.hud.DiscordVcHud;
 import net.minecraft.client.Minecraft;
 import net.minecraft.command.CommandBase;
 import net.minecraft.command.ICommandSender;
@@ -42,9 +41,13 @@ import java.util.UUID;
  * Who is in your Discord voice channel and who is talking, read from the Discord app on your PC (its local RPC
  * pipe, like the Rich Presence in DiscordRpc). Nothing goes through any server of ours.
  *
+ * The list itself is drawn by the launcher over the game (its "Discord VC" widget): the connection to the Discord app
+ * is only opened while the launcher asks for it ({@link dev.fzkc.fzhud.feature.LauncherLink#wantsDvc()}), so nothing
+ * talks to Discord while nobody shows the widget.
+ *
  * Login (first time only):
- *   1. your browser opens Discord's authorization page for YOUR OWN Discord application (its Client ID and Client
- *      Secret go into the "Discord VC" HUD settings),
+ *   1. your browser opens Discord's authorization page for FzClient's Discord application (its ID comes from the
+ *      FzClient server, the secret never leaves it),
  *   2. after you press "Authorize" Discord sends the browser to http://localhost/?code=...; a tiny local web server
  *      (only reachable from this PC, only while logging in) picks the code up - or, if port 80 is busy, you paste
  *      the address into the chat with /fzvc <address>,
@@ -90,7 +93,7 @@ public final class DiscordVoice {
     private static volatile boolean connected;
     private static volatile int generation;
     private static volatile String runningFor = "";
-    /** Credentials the login gave up on: not retried until the HUD is switched off and on again. */
+    /** Credentials the login gave up on: not retried until the launcher's Discord VC is switched off and on again. */
     private static volatile String halted = "";
     private static volatile String manualCode;
     private static Thread worker;
@@ -105,7 +108,7 @@ public final class DiscordVoice {
         generation++; // the stuck connection ends as soon as it wakes up
         if (++stalls >= 3) {
             halted = runningFor;
-            notice(dev.fzkc.fzhud.util.Lang.t("返事がないので止めます。Discordを再起動して、HUDを一度OFFにしてからONにしてください"));
+            notice(dev.fzkc.fzhud.util.Lang.t("返事がないので止めます。Discordを再起動して、ランチャーの Discord VC 表示を一度オフにしてからオンにしてください"));
         } else {
             runningFor = "stalled"; // the next tick sees different credentials and starts a new connection
             halted = "";
@@ -295,7 +298,7 @@ public final class DiscordVoice {
     /** Toggles your own mute ("mute") or deafen ("deaf") in Discord. Needs the login with the rpc.voice.write scope. */
     public static void toggle(String what) {
         if (!connected) {
-            hint(dev.fzkc.fzhud.util.Lang.t("Discord VC: つながっていません（Discord VC の HUD をオンにしてください）"));
+            hint(dev.fzkc.fzhud.util.Lang.t("Discord VC: つながっていません（Alt+X →「配置」で Discord VC をオンにしてください）"));
             return;
         }
         if (!canControl) {
@@ -319,17 +322,57 @@ public final class DiscordVoice {
 
     // ---- client tick -----------------------------------------------------------------------------
 
-    /** Starts / restarts / stops the connection when the HUD is switched on or its credentials change. */
+    /** When the launcher last wanted the Discord VC state (0 = never this run). */
+    private static long wantedAt;
+    /** How long the connection stays after the launcher stopped asking (a reconnect, F11 with an older launcher). */
+    private static final long LINGER_MS = 10000L;
+    /** Dev check only: how often a connection to the Discord app was started, and a "wanted" without a launcher. */
+    public static volatile int devStarts;
+    public static volatile boolean devWant;
+    /** Dev check only: never start a connection (the made-up state of devSet stays), however it is wanted. */
+    public static volatile boolean devFake;
+    /** The launcher said "off" after the login was halted (only "on" again then clears the halt). */
+    private static boolean offSinceHalt;
+    /** Dev check only: stands for the launcher saying "off" while halted (devWant has no launcher). */
+    public static volatile boolean devHaltOff;
+
+    /** Dev check only: halts the current key as a failed login does, so the off / on retry can be checked. */
+    public static void devHalt() { halted = runningFor; generation++; }
+
+    /** Dev check only: the login is halted now. */
+    public static boolean devHalted() { return !halted.isEmpty(); }
+
+    /** Dev check only: a connection to the Discord app is kept going now (started, or waiting to try again). */
+    public static boolean devRunning() { return !runningFor.isEmpty(); }
+
+    /** The connection to the Discord app is wanted now (the launcher's widget is on, or was a moment ago). */
+    public static boolean wanted() {
+        return wantedAt > 0 && System.currentTimeMillis() - wantedAt < LINGER_MS;
+    }
+
+    /** Starts / restarts / stops the connection when the launcher starts / stops asking for it. */
     public static void tick() {
         long now = System.currentTimeMillis();
+        boolean want = dev.fzkc.fzhud.feature.LauncherLink.wantsDvc() || devWant && dev.fzkc.fzhud.util.DevTest.MODE != null;
+        if (want) wantedAt = now;
+        // a halted login: the launcher's Discord VC switched off and on again tries once more, even within the
+        // linger (where the key stays the same)
+        if (halted.isEmpty()) offSinceHalt = false;
+        else if (dev.fzkc.fzhud.feature.LauncherLink.dvcSwitchedOff() || devHaltOff) offSinceHalt = true;
+        else if (want && offSinceHalt) {
+            offSinceHalt = false;
+            devHaltOff = false;
+            halted = "";
+            stalls = 0;
+            nextCheck = 0;
+        }
         if (now < nextCheck) return;
         nextCheck = now + 2000L;
 
-        DiscordVcHud hud = DiscordVcHud.instance;
         String cid = "", secret = "";
-        boolean on = hud != null && hud.enabled
-                && System.getProperty("os.name", "").toLowerCase().startsWith("windows");
+        boolean on = wanted() && System.getProperty("os.name", "").toLowerCase().startsWith("windows");
         if (System.getProperty("fzclient.discordipc") != null && TEST_PIPE == null) on = false;   // a test: never the real Discord
+        if (devFake) on = false;
         if (on) cid = TEST_PIPE != null ? "1" : sharedId();
         String key = cid.isEmpty() ? "" : cid;
 
@@ -374,6 +417,7 @@ public final class DiscordVoice {
     }
 
     private static void start(final String cid, final String secret, final String key) {
+        devStarts++;
         final int gen = generation;
         worker = new Thread(() -> run(gen, cid, secret, key), "FzClient-DiscordVC");
         worker.setDaemon(true);
@@ -425,7 +469,7 @@ public final class DiscordVoice {
                 if (gen != generation) return;
                 notice(dev.fzkc.fzhud.util.Lang.t("認証できませんでした: ") + e.getMessage());
                 if (++rejected >= 2) {
-                    notice(dev.fzkc.fzhud.util.Lang.t("認証がうまくいかないので止めます。設定を確認して、HUDを一度OFFにしてからONにしてください"));
+                    notice(dev.fzkc.fzhud.util.Lang.t("認証がうまくいかないので止めます。ランチャーの Discord VC 表示を一度オフにしてからオンにしてください"));
                     halted = key;
                     return;
                 }

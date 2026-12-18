@@ -403,7 +403,8 @@ public class VcScreen extends FzScreen {
         if (!tag.isEmpty()) R.text(Ui.trim(tag, tagW + 1), after + 2, y + 5, R.alpha(tagColor, o));
     }
 
-    private static int FzVcHudRed() { return dev.fzkc.fzhud.hud.FzVcHud.MUTE_RED; }
+    /** Discord's red for "muted". */
+    private static int FzVcHudRed() { return 0xFFED4245; }
 
     /** A square button with a microphone: red with a slash when muted. */
     private void micButton(String key, float x, float y, float size, boolean muted, int mx, int my, float o, boolean inList, Runnable run) {

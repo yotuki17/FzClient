@@ -64,24 +64,51 @@ public final class LauncherLink {
     public static boolean watching() { return watching; }
 
     /**
-     * What the launcher draws itself in its window over the game ({"t":"hud"}): the Discord VC HUD, the FzClient VC
-     * HUD, the recording notices. While true (and connected) the game leaves those out. An older launcher never
-     * sends it, so all stays false; everything goes back to false when the connection ends.
+     * The launcher's HUD over the game ({"t":"hud"}). The game draws no VC list of its own any more: Discord VC and
+     * FzClient VC are only the launcher's widgets. What matters here:
+     *  - dvcWant: the launcher shows the Discord VC widget, so the game reads Discord's voice state for it (only then
+     *    is the connection to the Discord app opened, see {@link #wantsDvc()}). A launcher from before that field
+     *    (2.0.3) only says "dvc", true by default: taken only when the old Discord VC HUD was switched on.
+     *  - toast: the launcher shows the recording notices (else they come to the chat).
+     * All false until the launcher says otherwise, and again when the connection ends.
      */
-    private static volatile boolean hudDvc, hudVc, hudToast;
+    private static volatile boolean dvcWant, hudToast;
     /** The Discord VC state goes out again (after connecting, after "hud"). */
     private static volatile boolean dvcForce;
     /** The last Discord VC state sent (its hash) and when it was last looked at. */
     private static long dvcSent, dvcCheckedAt, dvcAskedAt;
 
-    /** The launcher draws the Discord VC HUD now: the game does not. */
-    public static boolean drawsDvc() { return hudDvc && connected; }
+    /** The launcher wants the Discord VC state (its widget is on): the only reason to talk to the Discord app. */
+    public static boolean wantsDvc() { return dvcWant && connected; }
 
-    /** The launcher draws the FzClient VC HUD now: the game does not. */
-    public static boolean drawsVc() { return hudVc && connected; }
+    /** The launcher is there and says its Discord VC widget is off now (switching it off and on retries a halted login). */
+    public static boolean dvcSwitchedOff() { return connected && !dvcWant; }
+
+    /** The old Discord VC HUD was switched on in the config of before 2.0.4 (kept while the launcher has not taken it). */
+    private static boolean legacyDvcOn() {
+        try {
+            JsonObject l = legacy;
+            return l != null && l.has("dvc") && l.get("dvc").isJsonObject() && l.getAsJsonObject("dvc").has("on")
+                    && l.getAsJsonObject("dvc").get("on").getAsBoolean();
+        } catch (Exception e) {
+            return false;
+        }
+    }
 
     /** The launcher shows the recording notices itself now. */
     public static boolean drawsToasts() { return hudToast && connected; }
+
+    /**
+     * The Discord VC HUD's options and the two VC HUDs' on / off from a config of before 2.0.4, when the game drew
+     * them ({"dvc":{"on","opts"},"vc":{"on"}}), or null. Sent to the launcher once ({"t":"legacy"}), which takes them
+     * as its own if it has none yet; kept in the config until the launcher said it has them ({"t":"legacy","done"}).
+     */
+    private static volatile JsonObject legacy;
+    private static volatile boolean legacySent;
+
+    public static void setLegacy(JsonObject o) { legacy = o; }
+
+    public static JsonObject legacy() { return legacy; }
 
     /** Dev check only: the address of a made-up launcher (port:token), used from the next attempt on. */
     private static volatile String devAddress;
@@ -132,7 +159,8 @@ public final class LauncherLink {
                 JsonObject hello = new JsonObject();
                 hello.addProperty("t", "hello");
                 hello.addProperty("token", token);
-                hello.addProperty("hud", 1);   // this mod can hide its VC HUDs while the launcher draws them
+                // 2: draws no VC HUD itself, reads Discord only when asked ("dvcWant"); 1 (2.0.3) hid them on "hud"
+                hello.addProperty("hud", 2);
                 os.write((hello + "\n").getBytes(StandardCharsets.UTF_8));
                 os.flush();
                 out.clear();   // before connected: a dvc the game thread offers from now on must stay
@@ -140,6 +168,8 @@ public final class LauncherLink {
                 dvcForce = true;   // the Discord VC state once after connecting
                 connected = true;
                 send(state());
+                legacySent = false;
+                sendLegacy();
                 Thread writer = new Thread(() -> {
                     try {
                         while (!s.isClosed()) {
@@ -163,8 +193,7 @@ public final class LauncherLink {
             } finally {
                 connected = false;
                 watching = false;
-                hudDvc = false;   // the launcher is gone: the game draws its VC HUDs again
-                hudVc = false;
+                dvcWant = false;   // the launcher is gone: nobody shows Discord VC (DiscordVoice lets go of Discord)
                 hudToast = false;
                 Minecraft.getMinecraft().addScheduledTask(() -> {
                     restorePause();
@@ -241,11 +270,18 @@ public final class LauncherLink {
                 }
                 break;
             }
-            case "hud":      // what the launcher draws itself from now on
-                hudDvc = bool(o, "dvc");
-                hudVc = bool(o, "vc");
+            case "hud":      // what the launcher shows from now on
+                // a launcher of 2.0.3 has no dvcWant and says dvc:true by default: taken only for someone who had the
+                // old Discord VC HUD switched on (it started off), so nobody else gets a Discord login unasked
+                dvcWant = o.has("dvcWant") ? bool(o, "dvcWant") : bool(o, "dvc") && legacyDvcOn();
                 hudToast = bool(o, "toast");
                 dvcForce = true;
+                break;
+            case "legacy":   // the launcher has the old HUD settings now (or its own ones): no need to keep them
+                if (bool(o, "done") && legacy != null) {
+                    legacy = null;
+                    Config.save();
+                }
                 break;
             case "menu":
                 mc.displayGuiScreen(new dev.fzkc.fzhud.gui.ModsScreen(mc.currentScreen));
@@ -257,15 +293,23 @@ public final class LauncherLink {
                 dev.fzkc.fzhud.util.RecentShots.fromLauncher(o);
                 break;
             case "chat":
-                if (mc.thePlayer != null) {
-                    boolean bad = o.has("error") && o.get("error").getAsBoolean();
-                    mc.thePlayer.addChatMessage(new ChatComponentText(EnumChatFormatting.AQUA + "[FzClient] "
-                            + (bad ? EnumChatFormatting.RED : EnumChatFormatting.YELLOW) + Lang.t(o.get("text").getAsString())
-                            + (o.has("arg") ? o.get("arg").getAsString() : "")));
-                }
+                if (mc.thePlayer != null) chat(mc, o);
+                else if (bool(o, "keep")) keptChat = o;   // a notice said only once: shown when a world is loaded
                 break;
             default:
         }
+    }
+
+    /** A chat line from the launcher marked "keep" that came while no world was loaded (only the newest). */
+    private static JsonObject keptChat;
+
+    private static void chat(Minecraft mc, JsonObject o) {
+        try {
+            boolean bad = o.has("error") && o.get("error").getAsBoolean();
+            mc.thePlayer.addChatMessage(new ChatComponentText(EnumChatFormatting.AQUA + "[FzClient] "
+                    + (bad ? EnumChatFormatting.RED : EnumChatFormatting.YELLOW) + Lang.t(o.get("text").getAsString())
+                    + (o.has("arg") ? o.get("arg").getAsString() : "")));
+        } catch (Exception ignored) { }
     }
 
     private static void restorePause() {
@@ -285,6 +329,11 @@ public final class LauncherLink {
         while (KEY_SAVE.isPressed()) { }
         while (KEY_PTT.isPressed()) { }
         ptt(mc);
+        if (keptChat != null && mc.thePlayer != null) {
+            JsonObject k = keptChat;
+            keptChat = null;
+            chat(mc, k);
+        }
         if (watching && ++ticks % 5 == 0) send(stats());
     }
 
@@ -303,40 +352,52 @@ public final class LauncherLink {
         if (watching) FrameStats.sampleCpu();
     }
 
+    /** The old HUD settings to the launcher, once per connection while they are kept. */
+    private static void sendLegacy() {
+        JsonObject l = legacy;
+        if (l == null || legacySent) return;
+        legacySent = true;
+        JsonObject o = msg("legacy");
+        for (java.util.Map.Entry<String, com.google.gson.JsonElement> e : l.entrySet()) o.add(e.getKey(), e.getValue());
+        send(o);
+    }
+
     /**
-     * The Discord VC state for the launcher's overlay: looked at no more than every 50 ms, and built and sent only
+     * The Discord VC state for the launcher's widget: looked at no more than every 50 ms, and built and sent only
      * when its hash changed (or after connecting / "hud"). Only names, pictures and voice states go out: never a
-     * Discord login.
+     * Discord login. The launcher filters and lays it out with its own options.
      */
     private static void dvc() {
         if (!connected) return;
         long now = System.nanoTime();
         if (now - dvcCheckedAt < 50_000_000L) return;
         dvcCheckedAt = now;
-        dev.fzkc.fzhud.hud.DiscordVcHud hud = dev.fzkc.fzhud.hud.DiscordVcHud.instance;
-        if (hud == null) return;
-        boolean on = dvcOn(hud);
-        // the HUD asks for the server profile pictures while it draws; while the launcher draws, ask from here, once a
-        // second (the ask has its own 3 s throttle) so a throttled or failed ask is tried again without a state change
-        if (on && drawsDvc() && now - dvcAskedAt >= 1_000_000_000L) {
+        boolean on = dvcOn();
+        // the server profile pictures: asked for once a second (the ask has its own 3 s throttle), so a throttled or
+        // failed ask is tried again without a state change
+        if (on && now - dvcAskedAt >= 1_000_000_000L) {
             dvcAskedAt = now;
             dev.fzkc.fzhud.integration.DiscordVoice.askGuildAvatars();
         }
-        long h = on ? dev.fzkc.fzhud.integration.DiscordVoice.stateHash() * 31 + hud.optsHash() : hud.optsHash() * 7 + 1;
+        long h = on ? dev.fzkc.fzhud.integration.DiscordVoice.stateHash() * 31 + 5 : 7;
+        if (legacy != null) h = h * 31 + 1;
         if (!dvcForce && h == dvcSent) return;
         dvcForce = false;
         dvcSent = h;
-        send(dvcMessage(hud, on));
+        send(dvcMessage(on));
     }
 
-    /** The Discord VC HUD is switched on and a voice channel is joined. */
-    private static boolean dvcOn(dev.fzkc.fzhud.hud.DiscordVcHud hud) {
-        return hud.enabled && dev.fzkc.fzhud.integration.DiscordVoice.connected()
+    /** The launcher wants Discord VC and a voice channel is joined. */
+    private static boolean dvcOn() {
+        return wantsDvc() && dev.fzkc.fzhud.integration.DiscordVoice.connected()
                 && dev.fzkc.fzhud.integration.DiscordVoice.channel() != null;
     }
 
-    /** {"t":"dvc","on","channel","me","members":[...] (at most 25, unfiltered),"opts":{...}}. */
-    static JsonObject dvcMessage(dev.fzkc.fzhud.hud.DiscordVcHud hud, boolean on) {
+    /**
+     * {"t":"dvc","on","channel","me","members":[...] (at most 25, unfiltered)}. While old HUD settings are kept, also
+     * their "opts" (a launcher of 2.0.3 lays the list out with them; a newer one takes them once, see "legacy").
+     */
+    static JsonObject dvcMessage(boolean on) {
         JsonObject o = msg("dvc");
         o.addProperty("on", on);
         String channel = on ? dev.fzkc.fzhud.integration.DiscordVoice.channel() : null;
@@ -344,8 +405,12 @@ public final class LauncherLink {
         o.addProperty("channel", channel == null ? "" : channel);
         o.addProperty("me", me == null ? "" : me);
         JsonArray members = new JsonArray();
+        JsonObject l = legacy;
+        JsonObject lo = l != null && l.has("dvc") && l.get("dvc").isJsonObject() && l.getAsJsonObject("dvc").has("opts")
+                && l.getAsJsonObject("dvc").get("opts").isJsonObject() ? l.getAsJsonObject("dvc").getAsJsonObject("opts") : null;
         if (on) {
-            boolean liveOn = hud.liveShown(), camOn = hud.cameraShown();
+            // LIVE / the camera: the launcher's options say whether they are shown (a 2.0.3 launcher: the old ones)
+            boolean liveOn = lo == null || !lo.has("live") || bool(lo, "live"), camOn = lo == null || !lo.has("camera") || bool(lo, "camera");
             boolean selfLive = dev.fzkc.fzhud.integration.DiscordVoice.selfScreen();
             boolean selfCam = dev.fzkc.fzhud.integration.DiscordVoice.selfVideo();
             for (dev.fzkc.fzhud.integration.DiscordVoice.Member m : dev.fzkc.fzhud.integration.DiscordVoice.snapshot()) {
@@ -358,14 +423,14 @@ public final class LauncherLink {
                 j.addProperty("talking", m.speaking);
                 j.addProperty("mute", m.mute);
                 j.addProperty("deaf", m.deaf);
-                // known for oneself only (Discord tells nothing like it about the others); off when the HUD's setting is
+                // known for oneself only (Discord tells nothing like it about the others)
                 j.addProperty("live", liveOn && (m.stream || self && selfLive));
                 j.addProperty("camera", camOn && (m.video || self && selfCam));
                 members.add(j);
             }
         }
         o.add("members", members);
-        o.add("opts", hud.opts());
+        if (lo != null) o.add("opts", lo);
         return o;
     }
 

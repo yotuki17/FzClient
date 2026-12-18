@@ -1618,7 +1618,7 @@ $('recRetry').onclick = async () => {
   try { await fz.rec.retry(); } catch (e) { toast(errText(e), true); }
   loadRecorder();
 };
-const HUD_KEYS = ['hudDvc', 'hudVc', 'hudToast'];
+const HUD_KEYS = ['hudVc', 'hudToast'];
 function showRecSettings(s) {
   showRecSwitch(s.recEnabled !== false);
   $('recArea').value = s.recArea === 'monitor' ? 'monitor' : 'game';
@@ -1628,10 +1628,11 @@ function showRecSettings(s) {
   $('recBadge').checked = s.recBadge !== false;
   $('recSound').checked = s.recSound !== false;
   for (const k of HUD_KEYS) $(k).checked = s[k] !== false;
+  $('dvcShow').checked = s.dvcShow === true;   // null = never chosen = off (src/core/hud.js widgetOn)
   $('hudRecord').checked = !!s.hudRecord;
 }
 // the launcher's HUD over the game (src/core/hud.js)
-for (const k of [...HUD_KEYS, 'hudRecord']) $(k).onchange = () => save({ [k]: $(k).checked });
+for (const k of [...HUD_KEYS, 'dvcShow', 'hudRecord']) $(k).onchange = () => save({ [k]: $(k).checked });
 $('recBadge').onchange = () => save({ recBadge: $('recBadge').checked });
 $('recSound').onchange = () => save({ recSound: $('recSound').checked });
 $('recArea').onchange = () => save({ recArea: $('recArea').value });

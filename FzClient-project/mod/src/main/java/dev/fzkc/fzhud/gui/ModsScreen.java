@@ -61,6 +61,15 @@ public class ModsScreen extends FzScreen {
         cat = category;
     }
 
+    /** Dev check: type into the search box / scroll the cards. */
+    public void devQuery(String q) {
+        query = q;
+        cursor = q.length();
+        scrollTarget = 0;
+    }
+
+    public void devScroll(float to) { scrollTarget = to; }
+
     /** The HUD editor: back to the one this was opened from (Right Shift), or a new one. */
     private void editHud() {
         EditScreen.openFrom(mc, this, parent);

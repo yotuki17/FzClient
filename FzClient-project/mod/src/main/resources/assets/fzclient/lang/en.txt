@@ -474,9 +474,6 @@ Hypixelの主なコマンドも候補に入れる	Include common Hypixel command
 VCの参加者を表示	Show who is in your voice chat
 Client Secret（人に見せない）	Client Secret (keep it private)
 表示する人数	People to show
-話している人だけ表示	Only show who is talking
-自分も表示	Show yourself
-チャンネル名を表示	Show the channel name
 人	human
 メニューのクリック音	Menu click sound
 ボタン	Button
@@ -507,9 +504,9 @@ FzClient の Party Relay のテストです。これが見えれば設定は成�
 送れませんでした: 	Could not send: 
 Discordから返事がありません（{0}）。Discordアプリを再起動してから、もう一度お試しください	Discord is not answering ({0}). Restart the Discord app and try again
 最初のあいさつ	handshake
-返事がないので止めます。Discordを再起動して、HUDを一度OFFにしてからONにしてください	Stopped because Discord does not answer. Restart Discord, then turn the HUD off and on again
+返事がないので止めます。Discordを再起動して、ランチャーの Discord VC 表示を一度オフにしてからオンにしてください	Stopped because Discord does not answer. Restart Discord, then turn Discord VC in the launcher off and on again
 認証できませんでした: 	Could not authorize: 
-認証がうまくいかないので止めます。設定を確認して、HUDを一度OFFにしてからONにしてください	Stopped because authorization keeps failing. Check the settings, then turn the HUD off and on again
+認証がうまくいかないので止めます。ランチャーの Discord VC 表示を一度オフにしてからオンにしてください	Stopped because authorization keeps failing. Turn Discord VC in the launcher off and on again
 接続が切れました。15秒後にやり直します: 	Disconnected. Retrying in 15 seconds: 
 Discordのデスクトップアプリが見つかりません（開いているか、通常の権限で起動しているか確認してください）	Discord desktop app not found (check that it is open and not running as administrator)
 Client ID が正しくないようです: 	The Client ID seems to be wrong: 
@@ -1147,20 +1144,7 @@ Bordic のデータが30分より古い時は Hypixel API / Urchin のキーで�
 視点	View
 前から自分を見る（後ろを振り返る）	From the front (look behind you)
 後ろから自分を見る	From behind
-VCの参加者を表示（Discordのオーバーレイ風）	Shows who is in your voice channel (like the Discord overlay)
-アバターのサイズ	Avatar size
-小	Small
-中	Medium
-大	Large
-表示名	Names
-常に表示	Always
-話している時だけ	Only while talking
-表示しない	Never
-ユーザーを表示	Show users
-話している人だけ	Only people talking
-表示するユーザー数の上限（0 = オフ）	Max users shown (0 = off)
 配信中の人に LIVE を表示	Show LIVE for people streaming
-ボイスチャンネル	Voice channel
 まだ入り直せるゲームがありません（一度ゲームに入ると使えます）	No game to join again yet (play one game first)
 /rq と打つと、同じゲームにもう一度入る（Hypixel）	Type /rq to join the same game again (Hypixel)
 ロビーで描くプレイヤーの数（近い順・100 = 全員）	Players drawn in lobbies (nearest first, 100 = everyone)
@@ -1245,16 +1229,13 @@ Windows キーを無効にしました	Windows keys locked
 Windows キーを使えるようにしました	Windows keys unlocked
 Discord ミュート切替	Discord Mute
 Discord スピーカーミュート切替	Discord Deafen
-Discord VC: つながっていません（Discord VC の HUD をオンにしてください）	Discord VC: not connected (turn on the Discord VC HUD)
+Discord VC: つながっていません（Alt+X →「配置」で Discord VC をオンにしてください）	Discord VC: not connected (turn on Discord VC with Alt+X > Layout)
 Discord VC: この環境ではキーで操作できません	Discord VC: keys can not control Discord here
 スピーカーミュート	Deafen
 Discord VC: キー操作には /fzvc reset でログインし直してください	Discord VC: log in again with /fzvc reset to use the keys
 Discord VC: Discordから返事がありませんでした	Discord VC: Discord did not answer
 Discord VC: 操作できませんでした: 	Discord VC: could not control Discord: 
 Discordの応答	Discord answer
-画面共有中に LIVE を表示（自分だけ）	Show LIVE while screen sharing (yourself only)
-カメラがオンのときにアイコンを表示（自分だけ）	Show an icon while your camera is on (yourself only)
-全体の濃さ	Overall opacity
 /fzlink <Discord で /fzclient-link を使って出た6桁のコード>	/fzlink <the 6 digit code from /fzclient-link in Discord>
 使い方: Discord で FzClient bot の /fzclient-link を使い、出てきた6桁のコードを /fzlink 123456 のように入力	Usage: use /fzclient-link of the FzClient bot in Discord, then type the 6 digit code like /fzlink 123456
 Discord と連携しています…	Linking with Discord...
@@ -1426,8 +1407,6 @@ FzClient ランチャーからゲームを起動すると、ここで部屋を�
 つながりません	Can't connect
 接続中…	Connecting…
 キーなし	No key
-FzClient のボイスチャットで、同じ部屋の人と話している人を表示	Shows who is talking in your FzClient voice chat room
-部屋の名前を表示	Show the room name
 VC: 参加の申請:	VC: join request:
 VC: 部屋に入りました:	VC: joined the room:
 VC: 参加の申請が断られました	VC: your join request was declined
@@ -1724,7 +1703,6 @@ Hypixel のロビーで遊べます	Playable in Hypixel lobbies
 過去24時間 WLR	WLR, past 24 hours
 過去24時間 KDR	KDR, past 24 hours
 ファイナル/試合	Finals/game
-ランチャーのオーバーレイが表示中・Alt+X で動かせます	Shown by the launcher overlay now · move it with Alt+X
 タグの通知を出さない人に追加しました	Tag alerts turned off for
 /pv では今まで通り出ます	/pv still shows their tags
 タグの通知を出さない人はいません	No players with tag alerts turned off
@@ -1760,3 +1738,5 @@ Bed Wars で連勝を隠している人は Aurora の推定を ~12 のように�
 自分で選んだプレイヤーがロビーや試合にいたら知らせる・/watch add 名前 で追加	Tells you when a player you picked is in your lobby or game - add with /watch add name
 <add|remove|note|list|import> [名前] [メモ]	<add|remove|note|list|import> [name] [memo]
 <add|remove|list> [名前]	<add|remove|list> [name]
+Discord VC・FzClient VC の表示は、排他フルスクリーンの上では見えません。設定 →「Borderless」をオンにして、F11 で全画面にし直してください	Discord VC and FzClient VC cannot be seen over exclusive fullscreen. Turn on Borderless in the settings, then go fullscreen again with F11
+FzClient VC の表示は、全画面（F11）の上では見えません。F11 でウィンドウに戻すと表示されます	FzClient VC cannot be seen over fullscreen (F11). Press F11 again to go back to a window and it shows

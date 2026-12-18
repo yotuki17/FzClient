@@ -121,6 +121,30 @@ public class ChatStats {
     private Object startWorld;
     private long startAt, startUntil;
     private boolean startDone;
+    /** How many players (you too) the tab list held at the countdown: tells a half-filled list at the start apart. */
+    private int lobbyCount;
+    /** The newest instance (for the developer check). */
+    private static ChatStats self;
+
+    public ChatStats() {
+        self = this;
+    }
+
+    /** DevTest: the next countdown makes a new game start list (as in a new game). */
+    public static void devNewGame() {
+        if (self == null) return;
+        self.startWorld = null;
+        self.startDone = false;
+        self.startAt = 0;
+        self.starters = null;
+        self.lobbyCount = 0;
+        self.moved = false;
+    }
+
+    /** DevTest: true while a game start list is coming (seen the countdown, not printed yet). */
+    public static boolean devStartPending() {
+        return self != null && self.startAt != 0;
+    }
 
     private static final org.apache.logging.log4j.Logger LOG = org.apache.logging.log4j.LogManager.getLogger("FzClient-Stats");
 
@@ -132,6 +156,7 @@ public class ChatStats {
             startWorld = mc.theWorld;
             startDone = false;
             startAt = 0;
+            lobbyCount = 0;
         }
         if (startDone) return;
         long now = System.currentTimeMillis();
@@ -140,11 +165,15 @@ public class ChatStats {
         // teams are filled in the tab list right when the game starts: look a moment later
         if (COUNTDOWN.matcher(t).find()) at = now + 1500;
         else if (t.equals("Protect your bed and destroy the enemy beds.")) at = now + 500;
+        if (at > 0 && mc.thePlayer != null && mc.thePlayer.sendQueue != null) {
+            lobbyCount = Math.max(lobbyCount, tabPlayers(mc, null).size() + 1);
+        }
         if (at > 0 && (startAt == 0 || at < startAt)) {
             startAt = at;
             startUntil = at + 8000;
             starters = null;
-            LOG.info("game start seen: \"" + t + "\"");
+            moved = false;
+            LOG.info("game start seen: \"" + t + "\", " + lobbyCount + " players in the tab list");
         }
     }
 
@@ -160,41 +189,103 @@ public class ChatStats {
     }
 
     private List<Starter> starters;
+    /** Lower-case names in the start list. */
+    private final Set<String> starterNames = new HashSet<>();
+    /** When the start list last got players from the tab list after its first look (0 = not yet). */
+    private long grewAt;
+    /** The tab list held only your own team (of a fuller waiting lobby) while the list waited: wait for the rest. */
+    private boolean partial;
+    /** The world changed after the list's first look: print only once the server said where this is (not a lobby). */
+    private boolean moved;
+    private static final Pattern PLAYER_NAME = Pattern.compile("[A-Za-z0-9_]{1,16}");
+
+    /** Real players in the tab list (not you, not NPCs and server-made entries), leaving out the names in skip. */
+    private static List<Starter> tabPlayers(Minecraft mc, Set<String> skip) {
+        List<Starter> out = new ArrayList<>();
+        String me = mc.thePlayer.getName();
+        for (net.minecraft.client.network.NetworkPlayerInfo info : mc.thePlayer.sendQueue.getPlayerInfoMap()) {
+            UUID pid = info.getGameProfile().getId();
+            String nm = info.getGameProfile().getName();
+            if (pid == null || nm == null || skip != null && skip.contains(nm.toLowerCase(Locale.ROOT))) continue;
+            if (!PLAYER_NAME.matcher(nm).matches() || nm.equalsIgnoreCase(me)) continue;
+            if (pid.version() != 4 && !Denick.isNick(info)) continue;   // NPCs and server-made entries
+            out.add(new Starter(nm, pid));
+        }
+        return out;
+    }
+
+    /** Puts the tab list's players that are not in the start list yet into it (and asks for their stats and tags). */
+    private int addStarters(Minecraft mc) {
+        List<Starter> found = tabPlayers(mc, starterNames);
+        if (found.isEmpty()) return 0;
+        List<UUID> ids = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        for (Starter st : found) {
+            starters.add(st);
+            starterNames.add(st.name.toLowerCase(Locale.ROOT));
+            if (st.id.version() == 4) {
+                ids.add(st.id);
+                names.add(st.name);
+            }
+        }
+        if (!ids.isEmpty()) {
+            StatsApi.prefetch(ids, names);
+            if (Tags.watcherOn() || Tags.xadiaOn() || Tags.coralOn()) Tags.prefetch(ids);
+        }
+        return found.size();
+    }
 
     private void startTick(long now) {
         Minecraft mc = Minecraft.getMinecraft();
         if (startAt == 0 || now < startAt || mc.thePlayer == null || mc.thePlayer.sendQueue == null) return;
         if (mc.theWorld != startWorld) {
-            // the game moved you to another world as it started: the list is for the new one
+            // the game moved you to another world as it started: the list is for the new one (but after a first look
+            // it may as well be a lobby: print only once the server said where this is)
             startWorld = mc.theWorld;
+            if (starters != null) moved = true;
             starters = null;
+        }
+        if (Stats.inLobby) {
+            // left the game (/lobby) before the list printed: its tab list is not the game's
+            LOG.info("game start list dropped: in a lobby now");
+            startAt = 0;
+            starters = null;
+            moved = false;
+            return;
+        }
+        if (moved && !Stats.located) {
+            if (now < startUntil) return;
+            LOG.info("game start list dropped: another world, not known where");
+            startAt = 0;
+            starters = null;
+            moved = false;
+            return;
         }
         net.minecraft.client.network.NetworkPlayerInfo meInfo = mc.thePlayer.sendQueue.getPlayerInfo(mc.thePlayer.getUniqueID());
         String myTeam = Denick.teamKey(meInfo);
-        if (starters == null) {
+        boolean first = starters == null;
+        if (first) {
             starters = new ArrayList<>();
-            List<UUID> ids = new ArrayList<>();
-            List<String> names = new ArrayList<>();
-            for (net.minecraft.client.network.NetworkPlayerInfo info : mc.thePlayer.sendQueue.getPlayerInfoMap()) {
-                UUID pid = info.getGameProfile().getId();
-                String nm = info.getGameProfile().getName();
-                if (pid == null || nm == null || !nm.matches("[A-Za-z0-9_]{1,16}") || nm.equalsIgnoreCase(mc.thePlayer.getName())) continue;
-                if (pid.version() != 4 && !Denick.isNick(info)) continue;   // NPCs and server-made entries
-                starters.add(new Starter(nm, pid));
-                if (pid.version() == 4) {
-                    ids.add(pid);
-                    names.add(nm);
-                }
-            }
-            StatsApi.prefetch(ids, names);
-            if (Tags.watcherOn() || Tags.xadiaOn() || Tags.coralOn()) Tags.prefetch(ids);
-            if (starters.isEmpty()) {
-                if (now < startUntil) return;   // the tab list can fill a moment later
-                LOG.info("game start: nobody in the tab list");
-                startAt = 0;
-                starters = null;
-                return;
-            }
+            starterNames.clear();
+            grewAt = 0;
+            partial = false;
+        }
+        // as the game starts Hypixel's tab list can hold only your own team for a few seconds: everyone who shows up
+        // while the list still waits is added
+        int added = addStarters(mc);
+        if (!first && added > 0) {
+            grewAt = now;
+            LOG.info("game start list: +" + added + " from the tab list " + (now - startAt) + " ms after the first look, " + starters.size() + " now");
+        }
+        // nobody but you in the tab list though the waiting lobby had more (solo modes: your team is just you): the
+        // others are still coming, wait for them as for a list of only your own team
+        if (starters.isEmpty() && lobbyCount - 1 >= 2) partial = true;
+        if (starters.isEmpty()) {
+            if (now < startUntil) return;   // the tab list can fill a moment later
+            LOG.info("game start: nobody in the tab list");
+            startAt = 0;
+            starters = null;
+            return;
         }
         // the teams as the tab list shows them now (colour and letter; Hypixel gives everyone a scoreboard team of
         // their own, so the team's name says nothing): wait a little while everyone still has the waiting lobby's grey
@@ -206,8 +297,16 @@ public class ChatStats {
             teams.add(k == null ? "~" : k);
         }
         boolean noTeams = teams.size() <= 1 && (myTeam == null || teams.contains(myTeam) || teams.contains("~"));
+        // only your own team in the tab list, though the waiting lobby had more players: the other teams are still
+        // coming, often a team at a time: wait until (nearly) everyone from the waiting lobby is back, at most until
+        // startUntil (one may have left; a 1v1 has everyone already)
+        boolean fewer = lobbyCount - (starters.size() + 1) >= 2;
+        // (also when your own teammates are not back yet and another team came first)
+        if (fewer && myTeam != null && (teams.size() == 1 && teams.contains(myTeam) || !teams.contains(myTeam))) partial = true;
+        boolean missing = partial && fewer;
         // wait until everyone (and their tags) is loaded, or a few seconds, then print the whole list at once
-        boolean waiting = noTeams && now < startAt + 3000;
+        // (a moment more after players were added: the rest of their team comes with them)
+        boolean waiting = noTeams && now < startAt + 3000 || missing || grewAt > 0 && now < grewAt + 600;
         List<String> lines = new ArrayList<>();
         List<UUID> lineIds = new ArrayList<>();
         for (Starter st : starters) {
@@ -247,21 +346,25 @@ public class ChatStats {
             lastTeam = team;
             String l = lines.get(i);
             if (l == null || l.isEmpty()) {
-                l = "§8▪ §7" + starters.get(i).name + " §7|§r §8?";
-                unknown++;
+                // stats still loading (or none): the name, and its tag if there is one
+                l = "§8▪ §7" + starters.get(i).name + UNKNOWN + (wid != null ? extras(wid, starters.get(i).name) : "");
             }
+            if (l.contains(UNKNOWN)) unknown++;
             mc.thePlayer.addChatMessage(new ChatComponentText(l));
-            if (lineIds.get(i) != null && l.contains(" §c⚠ ")) tagged.put(lineIds.get(i), starters.get(i).name);
+            if (wid != null && l.contains(" §c⚠ ")) tagged.put(wid, starters.get(i).name);
             shown++;
         }
         if (weakHidden > 0) {
             mc.thePlayer.addChatMessage(new ChatComponentText("§8▪ §7" + Lang.f("ほか {0} 人 (FKDR {1} 未満)", weakHidden, floorText())));
         }
         TagAlert.startList(tagged);   // a tag in the list: the tag sound rings
-        LOG.info("game start list: " + shown + " players, " + unknown + " without stats, " + teams.size() + " teams, my team " + myTeam);
+        LOG.info("game start list: " + shown + " players, " + unknown + " without stats, " + tagged.size() + " tagged, " + teams.size()
+                + " teams, my team " + myTeam + ", lobby " + lobbyCount + (missing ? " (others did not come)" : "") + ", "
+                + (now - startAt) + " ms after the first look");
         startDone = true;
         startAt = 0;
         starters = null;
+        moved = false;
     }
 
     @SubscribeEvent(priority = EventPriority.HIGH)
@@ -464,11 +567,12 @@ public class ChatStats {
         if (Denick.isNick(info) && Denick.real(name) == null) return head + "§7" + name + " §7|§r §c§lNICK";
         if (id == null) return StatsApi.nameUnknown(name) ? head + "§7" + name + " §7|§r §c§lNICK" : null;
         PlayerData d = StatsApi.get(id, name);
-        if (d == null) return StatsApi.pending(id) ? null : "";
-        if (d.nicked) return head + "§7" + name + " §7|§r §c§lNICK";
+        // no stats: nothing (the start list shows "Name | ?" with the tag, if there is one)
+        if (d == null) return StatsApi.pending(id) ? null : cols > 1 ? unknownLine(head, name, id, info) : "";
+        if (d.nicked) return head + "§7" + name + " §7|§r §c§lNICK" + (cols > 1 ? extras(id, name) : "");
         Game g = Stats.current != null ? Stats.current : Game.BEDWARS;
         java.util.Map<String, Long> c = Stats.shown(d, g);
-        if (c.isEmpty()) return "";
+        if (c.isEmpty()) return cols > 1 ? unknownLine(head, name, id, info) : "";
         // under the FKDR floor: no line (the start list leaves them out itself, with a count)
         if (cols == 1 && weak(d, id, g)) return Tags.loading(id) ? null : "";
         StringBuilder sb = new StringBuilder(head);
@@ -483,11 +587,25 @@ public class ChatStats {
         for (int i = 0; i < Math.min(cols, Math.min(heads.length, vals.length)); i++) {
             sb.append(" §7|§r ").append(heads[i]).append(": ").append(vals[i]);
         }
-        if (cols > 1) {
-            List<Tags.Tag> tags = Tags.get(id);
-            if (!tags.isEmpty() && !TagIgnore.ignored(id)) sb.append(" §c⚠ ").append(tags.get(0).text);
-            if (Modules.watchTab.get() && dev.fzkc.fzhud.feature.Watchlist.listed(id, d.name)) sb.append(" §8[§cWL§8]");   // your own Watchlist
-        }
+        if (cols > 1) sb.append(extras(id, d.name));
+        return sb.toString();
+    }
+
+    /** The start list's line for a player without stats: the name in its team colour, "?", the tag if there is one. */
+    private static String unknownLine(String head, String name, UUID id, net.minecraft.client.network.NetworkPlayerInfo info) {
+        String team = teamColor(info);
+        return head + (team != null ? team : "§7") + name + UNKNOWN + extras(id, name);
+    }
+
+    /** In the start list: " | ?" after the name of a player without stats. */
+    private static final String UNKNOWN = " §7|§r §8?";
+
+    /** The start list's end of a line: the first tag (unless /tagignore) and [WL] for your own Watchlist. */
+    private static String extras(UUID id, String name) {
+        StringBuilder sb = new StringBuilder();
+        List<Tags.Tag> tags = Tags.get(id);
+        if (!tags.isEmpty() && !TagIgnore.ignored(id)) sb.append(" §c⚠ ").append(tags.get(0).text);
+        if (Modules.watchTab.get() && dev.fzkc.fzhud.feature.Watchlist.listed(id, name)) sb.append(" §8[§cWL§8]");   // your own Watchlist
         return sb.toString();
     }
 
