@@ -5,8 +5,11 @@ import dev.fzkc.fzhud.cosmetic.SkinCache;
 import dev.fzkc.fzhud.render.Anim;
 import dev.fzkc.fzhud.render.R;
 import dev.fzkc.fzhud.stats.Game;
+import dev.fzkc.fzhud.stats.Guilds;
 import dev.fzkc.fzhud.stats.History;
 import dev.fzkc.fzhud.stats.PlayerData;
+import dev.fzkc.fzhud.stats.PvCards;
+import dev.fzkc.fzhud.stats.Sessions;
 import dev.fzkc.fzhud.stats.StatsApi;
 import dev.fzkc.fzhud.stats.StatsCommand;
 import dev.fzkc.fzhud.stats.Tags;
@@ -20,55 +23,48 @@ import net.minecraft.util.ChatAllowedCharacters;
 import org.lwjgl.input.Keyboard;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
 /**
- * /pv: a player's stats in a window.
+ * /pv: a player's stats as a set of separate cards.
  * <ul>
- *   <li>Left: the player's skin (drag to turn it), name, where the numbers come from, tags, and a search box.</li>
- *   <li>Top: the games as tabs with their item; under them the mode (a list that opens) and the period.</li>
- *   <li>Body: single numbers (the star, a streak) as tiles; every "A, B, A÷B" row (wins, losses, WLR) as one card
- *       with the ratio big and a bar of A against B; anything else as tiles again.</li>
+ *   <li>Top bar: the games, the mode (a list that opens) and the period. Bottom bar: the name search, refresh, where
+ *       the numbers come from and notes; it stops before the FzClient logo.</li>
+ *   <li>Header: rank, name and guild tag, the tags; under them the star (or Duels title) with its progress.</li>
+ *   <li>Left column: level and skin (drag to turn it), under it the period's times or the streaks.</li>
+ *   <li>Right column: the period's numbers; games per mode (or the mode's part of everything) next to the ratios;
+ *       guild and averages. What each card says comes from {@link PvCards}; a card with nothing to say is left out
+ *       and the others take its room.</li>
  * </ul>
  */
 public class StatsScreen extends FzScreen {
-    /** Width of the profile column. */
-    private static final float SB = 150;
-    private static final float TAB_H = 36, BAR_H = 16, GAP = 6, CHIP_H = 16;
-    /** Third values that are the first divided by the second (such a row becomes one card with a bar), in card order. */
-    private static final String[] RATIOS = {"FKDR", "WLR", "BBLR", "KDR", "勝率"};
+    /** Space between the cards, height of the two bars and of the controls in them. */
+    private static final float GAP = 7, BAR_H = 22, CTRL_H = 16, CHIP_H = 16;
+    /** Inner edge of a card, and width of the open mode list. */
+    private static final float PAD = 10, LIST_W = 300;
     private static final int[] CODE_RGB = {0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xFFAA00, 0xAAAAAA,
             0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF};
-    /** Short names for the two numbers under a ratio card's bar, for a card too narrow for the full ones. */
-    private static final Map<String, String> SHORT = new HashMap<>();
     /**
-     * Minecraft's dark colours (black, dark blue, dark red, dark purple, dark grey) hardly show on the dark panels: a
-     * value in one of them is drawn in this lighter version there (0 = as it is). Still darker than the light colour
-     * next to it on a scale (dark red stays below red), so the steps of a scale stay apart.
+     * The sixteen text colours as the cards show them (0 = as Minecraft has them). On the dark cards its dark colours
+     * (black, dark blue, dark red...) hardly show and are lighter; on the light ones (neo-brutal) the light colours are
+     * darker. The steps of a scale stay apart: a dark colour stays below the light one next to it.
      */
-    private static final int[] LIGHTER = new int[16];
-    static {
-        String[] s = {"勝ち", "W", "負け", "L", "ベッド破壊", "BB", "ベッドロスト", "BL", "キル", "K", "デス", "D",
-                "タッチ", "T", "爆発", "D", "試合", "G"};
-        for (int i = 0; i < s.length; i += 2) SHORT.put(s[i], s[i + 1]);
-        LIGHTER[0x0] = 0x808080;
-        LIGHTER[0x1] = 0x6A6AD8;
-        LIGHTER[0x4] = 0xD06060;
-        LIGHTER[0x5] = 0xC860C8;
-        LIGHTER[0x8] = 0x808080;
-    }
+    private static final int[] ON_DARK = {0x808080, 0x6A6AD8, 0x2FB84A, 0, 0xD06060, 0xC860C8, 0, 0, 0x808080, 0x7B7BFF, 0, 0, 0, 0, 0, 0},
+            ON_LIGHT = {0x16161B, 0x0000AA, 0x0B6E0B, 0x00757C, 0x990000, 0x85008A, 0xB85F00, 0x666A72, 0x55585E, 0x4444D8,
+                    0x24902C, 0x008C9E, 0xD03636, 0xC02FC0, 0x96700A, 0x16161B};
 
     private final Anim open = new Anim(0f, 12f);
-    /** 0 -> 1 whenever the body shows something new (the cards come in one after another). */
+    /** 0 -> 1 whenever the cards show something new (they come in one after another). */
     private final Anim enter = new Anim(1f, 9f);
-    private final Anim lineX = new Anim(0f, 16f), lineW = new Anim(0f, 16f);   // underline of the chosen game
+    private final Anim tabX = new Anim(0f, 16f), tabW = new Anim(0f, 16f);     // the chosen game
     private final Anim segX = new Anim(0f, 16f), segW = new Anim(0f, 16f);     // the chosen period
     private final Anim listAnim = new Anim(0f, 16f);                            // the mode list
-    private final Anim stage = new Anim(0f, 10f);                               // height of the skin's stage
-    private boolean lineSet, segSet, listOpen, stageSet;
+    private boolean tabSet, segSet, listOpen;
     private final Map<Object, Anim> anims = new HashMap<>();
 
     private Game game;
@@ -79,24 +75,32 @@ public class StatsScreen extends FzScreen {
     private UUID id;
     private PlayerData data;
     private String error;
+    /** What to do about the error. */
+    private String errorHint;
     private boolean loading;
     /** Why the stats shown could not be fetched again (an older copy is shown), or null. */
     private String stale;
+    /** The refresh button: when it was last pressed, and what came of it (shown in the bottom bar for a few seconds). */
+    private long refreshAt, refreshDoneAt;
+    private String refreshDone;
     /** Counts lookups, so an older answer that arrives late is ignored. */
     private int request;
 
     private StatsCommand.View view;
+    /** What the cards say for that view. */
+    private PvCards cards;
     private Game viewGame;
     private Game.Mode viewMode;
     private History.Period viewPeriod;
     private PlayerData viewData;
     private int viewVersion;
 
-    /** The view the body was laid out for, and its pieces: single numbers, ratio cards, other rows. */
-    private StatsCommand.View split;
-    private String[] tops = new String[0];
-    private final List<Ratio> ratios = new ArrayList<>();
-    private final List<String[]> rest = new ArrayList<>();
+    /** The guild and the player the name line and the guild's card were made for. */
+    private Guilds.Guild guild;
+    private PlayerData titleData;
+    private PvCards titleCards;
+    private String title, titleName;
+    private List<PvCards.Item> guildItems = Collections.emptyList();
 
     private String search = "";
 
@@ -109,15 +113,10 @@ public class StatsScreen extends FzScreen {
     private String tip;
     private int tipX, tipY;
 
-    /** One "A, B, A÷B" row: the ratio big, A and B under a bar that shows A against B. */
-    private static final class Ratio {
-        String label, value, aLabel, aValue, bLabel, bValue;
-        /** A's share of the bar, 0..1, or -1 when a number is missing. */
-        float share = -1f;
-        /** A is a part of B (wins of games, the win rate): B is the whole bar instead of its other end. */
-        boolean partOf;
-        int rank;
-    }
+    /** DevTest: shown instead of the player's tags. */
+    private List<Tags.Tag> devTags;
+    /** DevTest: where the mouse seems to be, or null. */
+    private float[] devMouse;
 
     public StatsScreen(String name, Game game, Game.Mode mode, History.Period period) {
         this.game = game;
@@ -144,6 +143,7 @@ public class StatsScreen extends FzScreen {
         data = null;
         error = null;
         stale = null;
+        refreshDone = null;
         loading = true;
         final int req = ++request;
         UUID known = StatsCommand.uuidInTab(who);
@@ -156,6 +156,7 @@ public class StatsScreen extends FzScreen {
                     if (found == null) {
                         loading = false;
                         error = Lang.f("{0} というプレイヤーが見つかりません", who);
+                        errorHint = "名前を確認して、もう一度検索してください";
                     } else fetch(req, found, who);
                 });
             }, "FzClient-NameLookup").start();
@@ -163,15 +164,42 @@ public class StatsScreen extends FzScreen {
     }
 
     private void fetch(int req, UUID uuid, String who) {
+        fetch(req, uuid, who, false);
+    }
+
+    /** The refresh button (and F5): this player again now, past the copy of the last 30 seconds. */
+    private void refresh() {
+        long now = System.currentTimeMillis();
+        if (loading || now - refreshAt < 3_000L) return;
+        refreshAt = now;
+        if (id == null) {
+            load(name);   // the name was not found (or Mojang did not answer)
+            return;
+        }
+        error = null;
+        stale = null;
+        refreshDone = null;
+        loading = true;
+        Sessions.again(id);
+        fetch(++request, id, name, true);
+    }
+
+    private void fetch(int req, UUID uuid, String who, boolean force) {
         id = uuid;
         Tags.get(uuid, who);       // tags and the skin load at the same time as the stats
         SkinCache.get(uuid, who);
+        Guilds.ask(uuid, force);   // (does nothing without a Hypixel key)
         // the numbers already known are shown while this player is fetched again ("更新中…" under the name)
         PlayerData cached = StatsApi.peek(uuid);
         if (cached != null) data = cached;
-        StatsApi.fetchFresh(uuid, who, (d, why) -> {
+        final long had = data == null ? 0 : data.dataAt;
+        StatsApi.fetchFresh(uuid, who, force, (d, why) -> {
             if (req != request) return;
             loading = false;
+            if (force && why == null) {
+                refreshDone = d.dataAt > had ? "§a" + Lang.t("更新しました") : "§e" + Lang.t("これより新しいデータなし");
+                refreshDoneAt = System.currentTimeMillis();
+            }
             data = d;
             name = d.name;
             stale = why;
@@ -179,15 +207,21 @@ public class StatsScreen extends FzScreen {
             if (req != request) return;
             loading = false;
             error = Lang.t("統計を取得できませんでした: ") + err;
+            errorHint = "少し待ってから「更新」か F5 でもう一度";
         });
     }
 
     private StatsCommand.View view() {
         if (data == null) return null;
+        int version = Sessions.version;
         if (view == null || viewData != data || viewGame != game || viewMode != mode || viewPeriod != period
-                || viewVersion != dev.fzkc.fzhud.stats.Sessions.version) {
-            viewVersion = dev.fzkc.fzhud.stats.Sessions.version;
+                || viewVersion != version) {
+            // the cards come in again for another player, game, mode or period, not for newer numbers of the same
+            if (view == null || viewGame != game || viewMode != mode || viewPeriod != period
+                    || !viewData.id.equals(data.id)) enter.snap(0f);
+            viewVersion = version;
             view = StatsCommand.view(data, game, mode, period);
+            cards = PvCards.of(data, game, mode, period, view);
             viewData = data;
             viewGame = game;
             viewMode = mode;
@@ -196,79 +230,81 @@ public class StatsScreen extends FzScreen {
         return view;
     }
 
-    /** Sorts a view's rows into single numbers (tiles on top), ratio cards and the other rows (tiles below). */
-    private void split(StatsCommand.View v) {
-        split = v;
-        ratios.clear();
-        rest.clear();
-        List<String> top = new ArrayList<>();
-        for (String[] row : v.rows) {
-            if (row.length == 2) {
-                top.add(row[0]);
-                top.add(row[1]);
-                continue;
-            }
-            int rank = row.length == 6 ? rank(row[4]) : -1;
-            if (rank < 0) {
-                rest.add(row);
-                continue;
-            }
-            Ratio r = new Ratio();
-            r.aLabel = row[0];
-            r.aValue = row[1];
-            r.bLabel = row[2];
-            r.bValue = row[3];
-            r.label = row[4];
-            r.value = row[5];
-            r.rank = rank;
-            r.partOf = "勝率".equals(row[4]);
-            float a = number(row[1]), b = number(row[3]);
-            float whole = r.partOf ? b : a + b;
-            if (!Float.isNaN(a) && !Float.isNaN(b) && whole > 0) r.share = Math.max(0f, Math.min(1f, a / whole));
-            ratios.add(r);
-        }
-        ratios.sort((p, q) -> p.rank - q.rank);
-        tops = top.toArray(new String[0]);
-    }
-
-    private static int rank(String label) {
-        for (int i = 0; i < RATIOS.length; i++) if (RATIOS[i].equals(label)) return i;
-        return -1;
-    }
-
-    /** "§a1,234" -> 1234, "§f56.7%" -> 56.7; NaN for "?" and anything else that is not a number. */
-    private static float number(String v) {
-        if (v == null) return Float.NaN;
-        String s = v.replaceAll("§.", "").replace(",", "").replace("%", "").trim();
-        try {
-            return Float.parseFloat(s);
-        } catch (NumberFormatException e) {
-            return Float.NaN;
+    /** The texts that hold the guild, made again when it arrives or the player or the cards change. */
+    private void titles() {
+        Guilds.Guild g = data == null || data.nicked ? null : Guilds.get(id);
+        if (title != null && g == guild && titleData == data && titleCards == cards && name.equals(titleName)) return;
+        guild = g;
+        titleData = data;
+        titleCards = cards;
+        titleName = name;
+        guildItems = PvCards.guild(g);
+        title = data == null ? "§f" + name : data.display() + (g == null || g.tag == null ? "" : " " + g.color + "[" + g.tag + "]");
+        if (data != null && cards != null && !cards.line.isEmpty() && !cardLine()) {
+            // a star without its progress does not fill a line of its own: in front of the name, as in the game's chat
+            title = cards.line + "§r " + title + (cards.gained == null ? "" : " " + cards.gained);
         }
     }
 
     // ---------------------------------------------------------------- layout
 
-    private float W() { return Ui.menuW(vw, 620); }
-    private float H() { return Ui.menuH(vh, 350); }
+    private float W() { return Ui.menuW(vw, 640); }
+    private float H() { return Ui.menuH(vh, 370); }
     private float px() { return Ui.menuX(vw, W()); }
     private float py() { return (vh - H()) / 2f; }
-    private float x0() { return px() + SB + 14; }
-    private float cw() { return W() - SB - 28; }
-    private float tabY() { return py() + 10; }
-    private float barY() { return tabY() + TAB_H + 9; }
-    private float bodyY() { return barY() + BAR_H + 10; }
-    private float bodyBottom() { return py() + H() - 20; }
+    private float ctrlY() { return py() + (BAR_H - CTRL_H) / 2f; }
 
-    private float searchY() { return py() + H() - 28; }
+    /** How much bigger than in the smallest window the cards' texts may be. */
+    private float zoom() { return Math.max(1f, Math.min(1.3f, H() / 330f)); }
 
-    /** Height of the skin's stage: what the name, the tags and the search box leave free (at most 210). */
-    private float stageTarget() {
-        float free = searchY() - 8 - (py() + 10) - 9 - infoH();
-        return Math.max(100f, Math.min(210f, free));
+    /** The bottom bar (x, y, w, h): under the cards, next to the logo when that is in the way. */
+    private float[] strip() {
+        float x = px(), w = W(), y = cardsBottom() + GAP;
+        float[] l = Decoration.cornerRect(vw, vh);
+        if (l != null && l[1] < y + BAR_H + 3) {
+            if (Ui.menuOnRight()) {
+                float nx = Math.max(x, l[0] + l[2] + 8);
+                w -= nx - x;
+                x = nx;
+            } else {
+                w = Math.min(w, l[0] - 6 - x);
+            }
+        }
+        return new float[]{x, y, Math.max(120f, w), BAR_H};
     }
 
-    private boolean overSkin(int mx, int my) { return Ui.within(mx, my, px() + 10, py() + 10, SB - 20, stage.value); }
+    /** Where the cards end: above the bottom bar, and above a logo made bigger than that. */
+    private float cardsBottom() {
+        float b = py() + H() - BAR_H - GAP;
+        float[] l = Decoration.cornerRect(vw, vh);
+        if (l != null && l[0] < px() + W() && l[0] + l[2] > px()) b = Math.min(b, l[1] - 4);
+        return b;
+    }
+
+    /** Width of the left column: a third, so the three small cards at the bottom are equally wide. */
+    private float leftW() { return (W() - 2 * GAP) / 3f; }
+
+    /** The header has its second line (the star or the title, with its bar). */
+    private boolean cardLine() { return data == null ? loading : cards != null && cards.progress >= 0f; }
+
+    private float headH() { return (cardLine() ? 46 : 29) * (0.5f + 0.5f * zoom()); }
+
+    private float cardsY() { return py() + BAR_H + GAP + headH() + GAP; }
+
+    /** Height of the small cards at the bottom (three lines). */
+    private float smallH() { return 12 + 3 * 11 * zoom(); }
+
+    /** The card with the skin (x, y, w, h). */
+    private float[] skinRect() {
+        float y = cardsY(), h = cardsBottom() - y;
+        if (error == null && (data == null || cards != null && !cards.left.isEmpty())) h -= smallH() + GAP;
+        return new float[]{px(), y, leftW(), h};
+    }
+
+    private boolean overSkin(int mx, int my) {
+        float[] s = skinRect();
+        return Ui.within(mx, my, s[0], s[1], s[2], s[3]);
+    }
 
     private Anim anim(Object key) {
         Anim a = anims.get(key);
@@ -279,15 +315,30 @@ public class StatsScreen extends FzScreen {
         return a;
     }
 
-    private float tabW() { return cw() / Game.values().length; }
+    /** A game's name on its tab (Murder Mystery in short). */
+    private static String tabLabel(Game g) { return g == Game.MURDER ? "Murder" : g.label; }
 
-    /** A game's name on its tab: Murder Mystery is shortened when the full names do not fit. */
-    private String tabLabel(Game g) {
-        if (g == Game.MURDER) {
-            float room = tabW() - 8;
-            for (Game o : Game.values()) if (R.width(o.label) > room) return "Murder";
+    /**
+     * The games in the top bar (x, w, 1 with its name / 0 only the item): all names when they fit left of the mode and
+     * the period, else only the chosen one's, else none.
+     */
+    private float[][] tabRects() {
+        Game[] gs = Game.values();
+        float[] m = modeRect();
+        float x = px() + 4, room = (m != null ? m[0] : periodSegs()[0][0]) - 7 - x;
+        float all = 0;
+        for (Game g : gs) all += 24 + R.width(tabLabel(g));
+        int names = all <= room ? 2 : (gs.length - 1) * 20 + 26 + R.width(tabLabel(game)) <= room ? 1 : 0;
+        // some of the room left over goes to the tabs
+        float extra = names == 2 ? Math.min(10f, (room - all) / gs.length) : 0;
+        float[][] r = new float[gs.length][];
+        for (int i = 0; i < gs.length; i++) {
+            boolean named = names == 2 || names == 1 && gs[i] == game;
+            float w = named ? 24 + R.width(tabLabel(gs[i])) + extra : 20;
+            r[i] = new float[]{x, w, named ? 1 : 0};
+            x += w;
         }
-        return g.label;
+        return r;
     }
 
     private static String periodLabel(History.Period p) {
@@ -300,36 +351,34 @@ public class StatsScreen extends FzScreen {
         }
     }
 
-    /** The period switch on the right of the second row: x, y, w, h of each part. */
+    /** The period switch at the right end of the top bar: x, y, w, h of each part. */
     private float[][] periodSegs() {
         History.Period[] ps = History.Period.values();
+        float pad = W() < 520 ? 9 : 13;
         float[][] r = new float[ps.length][];
         float total = 0;
-        for (History.Period p : ps) total += R.width(periodLabel(p)) + 16;
-        float x = x0() + cw() - total;
+        for (History.Period p : ps) total += R.width(periodLabel(p)) + pad;
+        float x = px() + W() - 3 - total;
         for (int i = 0; i < ps.length; i++) {
-            float w = R.width(periodLabel(ps[i])) + 16;
-            r[i] = new float[]{x, barY(), w, BAR_H};
+            float w = R.width(periodLabel(ps[i])) + pad;
+            r[i] = new float[]{x, ctrlY(), w, CTRL_H};
             x += w;
         }
         return r;
     }
 
-    /** "モード" in front of the mode's name, unless that would run into the period switch. */
-    private boolean modeWord() {
-        float full = R.width(Lang.t("モード")) + 6 + R.width(mode.label) + 26;
-        return x0() + full + 8 <= periodSegs()[0][0];
-    }
+    /** The mode's name, cut in a small menu. */
+    private String modeText() { return Ui.trim(mode.label, W() < 520 ? 54 : 80); }
 
-    /** The button that opens the mode list (x, y, w, h), or null for a game without modes. */
+    /** The button that opens the mode list, left of the periods (x, y, w, h), or null for a game without modes. */
     private float[] modeRect() {
         if (game.modes().length <= 1) return null;
-        float w = R.width(mode.label) + 26 + (modeWord() ? R.width(Lang.t("モード")) + 6 : 0);
-        return new float[]{x0(), barY(), w, BAR_H};
+        float w = R.width(modeText()) + 25;
+        return new float[]{periodSegs()[0][0] - 6 - w, ctrlY(), w, CTRL_H};
     }
 
     private int listCols() {
-        float w = Math.min(cw(), 300f) - 16;
+        float w = Math.min(W(), LIST_W) - 16;
         return Math.max(2, Math.min(4, (int) ((w + 4) / 84f)));
     }
 
@@ -338,13 +387,28 @@ public class StatsScreen extends FzScreen {
         float[] m = modeRect();
         if (m == null) return null;
         int cols = listCols(), rows = (game.modes().length + cols - 1) / cols;
-        return new float[]{m[0], m[1] + m[3] + 4, Math.min(cw(), 300f), 16 + rows * CHIP_H + (rows - 1) * 4};
+        float w = Math.min(W(), LIST_W);
+        return new float[]{Math.min(m[0], px() + W() - w), py() + BAR_H + 3, w, 16 + rows * CHIP_H + (rows - 1) * 4};
     }
 
     private float[] chipRect(float[] list, int i) {
         int cols = listCols();
         float w = (list[2] - 16 - (cols - 1) * 4) / cols;
         return new float[]{list[0] + 8 + (i % cols) * (w + 4), list[1] + 8 + (i / cols) * (CHIP_H + 4), w, CHIP_H};
+    }
+
+    /** The search box in the bottom bar. */
+    private float[] searchRect() {
+        float[] s = strip();
+        return new float[]{s[0] + 3, s[1] + 3, Math.max(90f, Math.min(150f, s[2] * 0.29f)), CTRL_H};
+    }
+
+    /** The refresh button next to it; as wide as its longer text, so it does not jump, or only the sign. */
+    private float[] refreshRect() {
+        float[] s = searchRect();
+        float w = Math.max(R.width(Lang.t("更新")), R.width(Lang.t("更新中…"))) + 14;
+        if (strip()[2] < 330) w = CTRL_H + 2;
+        return new float[]{s[0] + s[2] + 5, s[1], w, CTRL_H};
     }
 
     // ---------------------------------------------------------------- colours
@@ -399,19 +463,60 @@ public class StatsScreen extends FzScreen {
         return v == null ? "§8?" : v.startsWith("§") ? v : "§f" + v;
     }
 
-    /** Draws a value in its colour; one of the dark colours is drawn lighter on the dark panels (see LIGHTER). */
-    private static void valueText(String raw, float x, float y, float scale, float a) {
-        String v = fit(value(raw));
-        int argb = Ui.text;
-        if (!Ui.light() && v.length() > 2 && v.charAt(0) == '§' && v.indexOf('§', 2) < 0) {
-            int k = "0123456789abcdef".indexOf(Character.toLowerCase(v.charAt(1)));
-            if (k >= 0 && LIGHTER[k] != 0) {
-                v = v.substring(2);
-                argb = 0xFF000000 | LIGHTER[k];
-            }
+    /** A text taken apart at its colour codes: the pieces (with bold and the like kept), their colours and places. */
+    private static final class Pieces {
+        final List<String> text = new ArrayList<>();
+        final List<Integer> rgb = new ArrayList<>();
+    }
+
+    private static final Map<String, Pieces> PIECES = new HashMap<>();
+    private static boolean piecesLight;
+
+    private static Pieces pieces(String s) {
+        boolean light = Ui.light();
+        if (light != piecesLight || PIECES.size() > 512) {
+            PIECES.clear();
+            piecesLight = light;
         }
-        if (scale == 1f) R.text(v, x, y, R.alpha(argb, a));
-        else R.textScaled(v, x, y, scale, R.alpha(argb, a));
+        Pieces p = PIECES.get(s);
+        if (p != null) return p;
+        p = new Pieces();
+        int from = 0, color = -1;   // -1: the text colour
+        for (int i = 0; i <= s.length(); i++) {
+            int k = -2;
+            if (i + 1 < s.length() && s.charAt(i) == '§') {
+                char c = Character.toLowerCase(s.charAt(i + 1));
+                k = c == 'r' ? -1 : "0123456789abcdef".indexOf(c);
+                if (k < 0 && c != 'r') k = -2;
+            }
+            if (i < s.length() && k == -2) continue;
+            if (i > from) {
+                p.text.add(s.substring(from, i));
+                int[] table = light ? ON_LIGHT : ON_DARK;
+                p.rgb.add(color < 0 ? -1 : table[color] != 0 ? table[color] : CODE_RGB[color]);
+            }
+            color = k;
+            from = i + 2;
+            i++;
+        }
+        PIECES.put(s, p);
+        return p;
+    }
+
+    /** Draws a text with colour codes in the cards' colours (see ON_DARK); {@code base} is for what has none. */
+    private static void colored(String s, float x, float y, float scale, int base, float a) {
+        Pieces p = pieces(s);
+        for (int i = 0; i < p.text.size(); i++) {
+            String t = p.text.get(i);
+            int rgb = p.rgb.get(i);
+            R.textScaled(t, x, y, scale, R.alpha(rgb < 0 ? base : 0xFF000000 | rgb, a));
+            x += R.width(t) * scale;
+        }
+    }
+
+    /** Draws a value in its colour (white, or the light cards' ink, without one). */
+    private static void valueText(String raw, float x, float y, float scale, float a) {
+        colored(value(raw), x, y, scale, Ui.text, a);
     }
 
     private static List<String> wrap(String s, float w) {
@@ -433,180 +538,91 @@ public class StatsScreen extends FzScreen {
 
     // ---------------------------------------------------------------- drawing
 
+    /** The cards' corners: one modest radius, or the low cards would look like pills next to the tall ones. */
+    private static float corner() { return Math.min(8.5f, Ui.rad(8f)); }
+
+    /** A card's body in the chosen style, dense enough to read numbers on (there is no panel behind the cards). */
+    private static void plate(float x, float y, float w, float h, float a) {
+        // the world shows through the cards: a denser layer under them (more with the glass's blur on, when the
+        // glass itself is thinner). The light style's cards are dense enough.
+        int style = Ui.style(), under = (int) ((style == Ui.GLASS && Glass.blurActive() ? 0xF4 : 0xD8) * Ui.opacity()) << 24;
+        if (style == Ui.GLASS) {
+            float r = corner();
+            R.rounded(x, y, w, h, r, R.alpha(under | Ui.panelRgb(), a));
+            Glass.surface(x, y, w, h, r, a, 0f, 0f, 0.35f);   // a faint edge: the numbers come first
+            return;
+        }
+        if (style == Ui.AURORA) {
+            float r = corner();
+            R.rounded(x, y, w, h, r, R.alpha(under | Ui.panelRgb(), a));
+            R.rounded(x, y, w, h, r, R.alpha(Ui.panelShade(0.05f, 0xD0), a));
+            R.roundedOutline(x, y, w, h, r, 1f, R.alpha(0x1EFFFFFF, a));
+            return;
+        }
+        if (style == Ui.TERMINAL) R.rect(x, y, w, h, R.alpha(Math.max(0xD0, (int) (0xF0 * Ui.opacity())) << 24 | 0x030504, a));
+        else if (style != Ui.BRUTAL) R.rounded(x, y, w, h, Math.min(h / 2f, Ui.rad(5f)), R.alpha(under | Ui.panelRgb(), a));
+        Ui.card(x, y, w, h, 0f, 0f, a);
+    }
+
     @Override
     protected void render(int mx, int my, float pt) {
         float o = open.update(1f);
+        if (devMouse != null) {
+            mx = (int) devMouse[0];
+            my = (int) devMouse[1];
+        }
         tip = null;
         Ui.backdrop(vw, vh, o);
-        if (!Ui.light() && Glass.on()) {
-            // the glass lets the HUD and the world through, and over them the numbers were hard to read: a darker
-            // layer under this window (stronger with the blur on, when the glass itself is thinner)
-            int a = (int) ((Glass.blurActive() ? 0xBC : 0x80) * Ui.opacity());
-            R.rounded(px(), py(), W(), H(), Ui.rad(12f), R.alpha((Math.min(255, a) << 24) | Ui.panelRgb(), o));
-        }
-        Ui.panel(px(), py(), W(), H(), o);
-        Ui.sidebar(px(), py(), SB, H(), o);
+        StatsCommand.View v = error == null ? view() : null;
+        titles();
 
-        drawProfile(mx, my, o);
-        drawTabs(mx, my, o);
-        drawFilters(mx, my, o);
-        drawBody(o);
+        drawBar(mx, my, o);
+        drawHeader(mx, my, o);
+        drawSkin(mx, my, o);
+        drawCards(v, o);
+        drawStrip(v, mx, my, o);
         drawList(mx, my, o);
         drawTip(o);
 
         Decoration.corner(vw, vh, o);
     }
 
-    private void drawProfile(int mx, int my, float o) {
-        float x = px() + 10, w = SB - 20, top = py() + 10, cx = px() + SB / 2f;
-        float target = stageTarget();
-        if (!stageSet) {
-            stage.snap(target);
-            stageSet = true;
-        }
-        float sh = stage.update(target);
-        boolean light = Ui.light();
-        // the stage: a soft glow rising from the floor, and the floor's shadow under the feet
-        Glass.fill(x, top, w, sh, Ui.rad(8f), 0, R.alpha(Ui.accentA(light ? 0x0A : 0x0E), o),
-                R.alpha(Ui.accentA(light ? 0x2A : 0x36), o));
-        float foot = top + sh - 13;
-        yaw += (yawTarget - yaw) * 0.25f;
-        SkinCache.Skin sk = id == null ? null : SkinCache.get(id, name);
-        if (sk != null && !sk.loading()) {
-            R.rounded(cx - 26, foot - 3, 52, 7, 3.5f, R.alpha(light ? 0x2A000000 : 0x66000000, o));
-            float age = (System.currentTimeMillis() - openedAt) / 50f;
-            if (o > 0.5f) PlayerPreview.drawSkin(sk.skin, sk.slim, cx, foot, Math.max(30f, (sh - 42f) / 2f), yaw, sk.cape, age);
-            if (overSkin(mx, my) && !turning && !listOpen) R.textCentered(Lang.t("ドラッグで回転"), cx, top + 6, R.alpha(Ui.MUTED, o));
-        } else if (error != null && id == null) {
-            R.textScaledCentered("?", cx, top + sh / 2f - 16f, 4f, R.alpha(Ui.textA(0x38), o));
-        } else {
-            // the name or the skin is on its way: three dots that light up in turn
-            double t = System.currentTimeMillis() / 160.0;
-            for (int i = 0; i < 3; i++) {
-                float p = 0.5f + 0.5f * (float) Math.sin(t - i * 0.9);
-                R.rounded(cx - 11 + i * 8, top + sh / 2f - 3, 6, 6, 3f, R.alpha(Ui.textA((int) (0x28 + 0x78 * p)), o));
-            }
-        }
-
-        // name (with the rank), fitted to the column
-        float y = top + sh + 9;
-        String shown = fit(data != null ? data.display() : "§f" + name);
-        float sc = Math.max(0.6f, Math.min(1.25f, w / Math.max(1f, R.width(shown))));
-        R.textScaledCentered(shown, cx, y, sc, R.alpha(Ui.text, o));
-        y += 8 * sc + 6;
-        if (data != null) {
-            long mins = (System.currentTimeMillis() - data.dataAt) / 60_000L;
-            String age = mins < 1 ? Lang.t("たった今") : mins < 120 ? Lang.f("{0} 分前", mins)
-                    : mins < 48 * 60 ? Lang.f("{0} 時間前", mins / 60) : Lang.f("{0} 日前", mins / 1440);
-            // while refreshing: how old the numbers shown are (the source asked now may differ from theirs)
-            String line = loading ? age + " · " + Lang.t("更新中…") : data.source + " · " + age;
-            // the refresh failed: how old the numbers shown are, and that note (the source would not fit as well)
-            if (!loading && stale != null) line = age + " · §e" + Lang.t("更新失敗");
-            R.textCentered(Ui.trim(line, w), cx, y, R.alpha(Ui.MUTED, o));
-            y += 14;
-        }
-        if (id != null) drawTags(mx, my, x, y, w, searchY() - 6, o, true);
-
-        Ui.textBox(x, searchY(), w, 18, search, Ui.trim("⌕ " + Lang.t("名前を入力して Enter"), w - 14), true, search.length(), o);
+    private void tip(String s, int mx, int my) {
+        tip = s;
+        tipX = mx;
+        tipY = my;
     }
 
-    /** Height of what goes under the stage: the name, where the numbers come from, the tags and lookup problems. */
-    private float infoH() {
-        float w = SB - 20;
-        String shown = fit(data != null ? data.display() : "§f" + name);
-        float sc = Math.max(0.6f, Math.min(1.25f, w / Math.max(1f, R.width(shown))));
-        // room for the source line and one line of tags is kept while loading, so the stage does not jump then
-        return 8 * sc + 6 + 14 + (id != null ? drawTags(0, 0, 0, 0, w, Float.MAX_VALUE, 0f, false) : 14);
-    }
+    // ---------------------------------------------------------------- the top bar
 
-    /**
-     * Tags as coloured chips in centred rows (the reason shows when the mouse is on one), then lookup problems.
-     * Returns the y under them; with {@code draw} false it only measures.
-     */
-    private float drawTags(int mx, int my, float x, float y, float w, float limit, float o, boolean draw) {
-        float cx = x + w / 2f;
-        List<Tags.Tag> tags = Tags.get(id);
-        if (tags.isEmpty()) {
-            if (draw) {
-                boolean any = Tags.watcherOn() || Tags.xadiaOn() || Tags.coralOn();
-                String none = Tags.loading(id) ? Lang.t("タグを確認中…") : any ? Lang.t("タグなし") : Lang.t("タグの確認はオフ");
-                R.textCentered(none, cx, y, R.alpha(Ui.MUTED, o));
-            }
-            y += 14;
-        } else {
-            int n = tags.size();
-            String[] text = new String[n];
-            float[] tw = new float[n];
-            for (int i = 0; i < n; i++) {
-                String t = tags.get(i).text;
-                int end = t.indexOf("§r");   // the name only; the reason goes into the tooltip
-                text[i] = fit(end > 0 ? t.substring(0, end) : t);
-                tw[i] = Math.min(w, R.width(text[i]) + 10);
-            }
-            int i = 0;
-            while (i < n && y + 13 <= limit) {
-                int j = i;
-                float rowW = 0;
-                while (j < n && (j == i || rowW + 4 + tw[j] <= w)) {
-                    rowW += (j == i ? 0 : 4) + tw[j];
-                    j++;
-                }
-                float rx = cx - rowW / 2f;
-                for (int k = i; k < j && draw; k++) {
-                    int rgb = rgbOf(tags.get(k).text);
-                    R.rounded(rx, y, tw[k], 13, Ui.rad(4f), R.alpha(((Ui.light() ? 0x24 : 0x30) << 24) | rgb, o));
-                    R.roundedOutline(rx, y, tw[k], 13, Ui.rad(4f), 1f, R.alpha(0x70000000 | rgb, o));
-                    R.text(Ui.trim(text[k], tw[k] - 8), rx + 5, y + 3, R.alpha(Ui.text, o));
-                    if (Ui.within(mx, my, rx, y, tw[k], 13)) {
-                        tip = tags.get(k).source + ": " + tags.get(k).text;
-                        tipX = mx;
-                        tipY = my;
-                    }
-                    rx += tw[k] + 4;
-                }
-                y += 17;
-                i = j;
-            }
-        }
-        // why a lookup failed (a wrong key, a limit), so a missing tag is not a mystery
-        for (String p : Tags.problems(id)) {
-            for (String line : wrap("§c" + Lang.t(p), w)) {
-                if (y + 9 > limit) return y;
-                if (draw) R.textCentered(fit(line), cx, y, R.alpha(Ui.text, o));
-                y += 10;
-            }
-        }
-        return y;
-    }
-
-    private void drawTabs(int mx, int my, float o) {
+    private void drawBar(int mx, int my, float o) {
+        plate(px(), py(), W(), BAR_H, o);
         Game[] gs = Game.values();
-        float tw = tabW(), y = tabY();
+        float[][] t = tabRects();
+        float y = ctrlY();
+        boolean light = Ui.light();
+        // the mark slides to the chosen game
+        float[] on = t[game.ordinal()];
+        if (!tabSet) {
+            tabX.snap(on[0]);
+            tabW.snap(on[1]);
+            tabSet = true;
+        }
+        float sx = tabX.update(on[0]), sw = tabW.update(on[1]);
+        R.rounded(sx, y, sw, CTRL_H, Ui.rad(5f), R.alpha(Ui.accentA(light ? 0x30 : 0x34), o));
+        R.roundedOutline(sx, y, sw, CTRL_H, Ui.rad(5f), 1f, R.alpha(Ui.accentA(0x90), o));
         for (int i = 0; i < gs.length; i++) {
-            float x = x0() + i * tw;
-            boolean on = gs[i] == game;
-            float hv = anim("tab" + i).update(!listOpen && Ui.within(mx, my, x, y, tw, TAB_H) ? 1 : 0);
-            float sel = anim("tabsel" + i).update(on ? 1 : 0);
-            int bg = R.lerpColor(R.alpha(Ui.light() ? 0x12000000 : 0x16FFFFFF, hv), Ui.accentA(Ui.light() ? 0x1E : 0x26), sel);
-            R.rounded(x + 2, y, tw - 4, TAB_H - 4, Ui.rad(7f), R.alpha(bg, o));
-            if (o > 0.6f) item(icon(gs[i]), x + tw / 2f - 8, y + 4, 16);
-            String l = tabLabel(gs[i]);
-            float room = tw - 8, lw = R.width(l);
-            float s = Math.max(0.75f, Math.min(1f, room / Math.max(1f, lw)));
-            if (lw * s > room) l = Ui.trim(l, room / s);
-            R.textScaledCentered(l, x + tw / 2f, y + 23, s, R.alpha(on ? Ui.text : Ui.textA(0x9C), o));
+            float x = t[i][0], w = t[i][1];
+            boolean over = !listOpen && Ui.within(mx, my, x, py(), w, BAR_H);
+            float hv = anim("tab" + i).update(over && gs[i] != game ? 1 : 0);
+            if (hv > 0.01f) R.rounded(x, y, w, CTRL_H, Ui.rad(5f), R.alpha(light ? 0x14000000 : 0x1CFFFFFF, o * hv));
+            boolean named = t[i][2] > 0;
+            float lw = named ? R.width(tabLabel(gs[i])) + 4 : 0, ix = x + (w - 12 - lw) / 2f;
+            if (o > 0.6f) item(icon(gs[i]), ix, y + 2, 12);
+            if (named) R.text(tabLabel(gs[i]), ix + 16, y + 4, R.alpha(gs[i] == game ? Ui.text : Ui.textA(0xA8), o));
+            else if (over) tip(gs[i].label, mx, my);
         }
-        // the underline slides to the chosen game
-        String l = tabLabel(game);
-        float uw = Math.min(tw - 10, R.width(l) + 8);
-        float ux = x0() + game.ordinal() * tw + (tw - uw) / 2f;
-        if (!lineSet) {
-            lineX.snap(ux);
-            lineW.snap(uw);
-            lineSet = true;
-        }
-        R.rounded(lineX.update(ux), y + TAB_H - 3, lineW.update(uw), 2f, 1f, R.alpha(Ui.accent, o));
-        R.rect(x0(), y + TAB_H, cw(), 1, R.alpha(Ui.LINE, o));
+        drawFilters(mx, my, o);
     }
 
     private void drawFilters(int mx, int my, float o) {
@@ -614,26 +630,21 @@ public class StatsScreen extends FzScreen {
         if (m != null) {
             float hv = anim("mode").update(listOpen || Ui.within(mx, my, m[0], m[1], m[2], m[3]) ? 1 : 0);
             Ui.button(m[0], m[1], m[2], m[3], "", hv, o);
-            float tx = m[0] + 8, ty = m[1] + (m[3] - 8) / 2f;
-            if (modeWord()) {
-                R.text(Lang.t("モード"), tx, ty, R.alpha(Ui.MUTED, o));
-                tx += R.width(Lang.t("モード")) + 6;
-            }
-            R.text(mode.label, tx, ty, R.alpha(Ui.buttonText(), o));
+            R.text(modeText(), m[0] + 8, m[1] + 4, R.alpha(Ui.buttonText(), o));
             // the arrow turns over while the list is open
             GlStateManager.pushMatrix();
-            GlStateManager.translate(m[0] + m[2] - 10f, m[1] + m[3] / 2f, 0f);
+            GlStateManager.translate(m[0] + m[2] - 9.5f, m[1] + m[3] / 2f, 0f);
             GlStateManager.rotate(180f * listAnim.value, 0f, 0f, 1f);
             R.triangleDown(0f, -1.5f, 3f, R.alpha(Ui.MUTED, o));
             GlStateManager.popMatrix();
         }
 
-        // periods: one bar, the chosen part filled (the fill slides); dimmed for a mode, which rarely has them
+        // periods: one bar, the chosen part filled (the fill slides); dimmed for a mode that cannot have them
         float[][] p = periodSegs();
         History.Period[] ps = History.Period.values();
         float x = p[0][0], total = p[p.length - 1][0] + p[p.length - 1][2] - x;
-        boolean dim = !mode.overall();
-        R.rounded(x, p[0][1], total, BAR_H, Ui.rad(5f), R.alpha(Ui.light() ? 0xFFE2E7ED : 0x3A000000, o));
+        boolean dim = !mode.overall() && (game != Game.BEDWARS || !Sessions.available());
+        R.rounded(x, p[0][1], total, CTRL_H, Ui.rad(5f), R.alpha(Ui.light() ? 0xFFE2E7ED : 0x3A000000, o));
         int sel = period.ordinal();
         if (!segSet) {
             segX.snap(p[sel][0]);
@@ -641,11 +652,11 @@ public class StatsScreen extends FzScreen {
             segSet = true;
         }
         float sx = segX.update(p[sel][0]), sw = segW.update(p[sel][2]);
-        R.rounded(sx + 1, p[0][1] + 1, sw - 2, BAR_H - 2, Ui.rad(4f), R.alpha(dim ? Ui.accentA(0x66) : Ui.accent, o));
+        R.rounded(sx + 1, p[0][1] + 1, sw - 2, CTRL_H - 2, Ui.rad(4f), R.alpha(dim ? Ui.accentA(0x66) : Ui.accent, o));
         for (int i = 0; i < ps.length; i++) {
             boolean on = i == sel;
-            float hv = anim("p" + i).update(!on && !listOpen && Ui.within(mx, my, p[i][0], p[i][1], p[i][2], BAR_H) ? 1 : 0);
-            if (hv > 0.01f) R.rounded(p[i][0] + 1, p[i][1] + 1, p[i][2] - 2, BAR_H - 2, Ui.rad(4f), R.alpha(Ui.light() ? 0x14000000 : 0x1CFFFFFF, o * hv));
+            float hv = anim("p" + i).update(!on && !listOpen && Ui.within(mx, my, p[i][0], p[i][1], p[i][2], CTRL_H) ? 1 : 0);
+            if (hv > 0.01f) R.rounded(p[i][0] + 1, p[i][1] + 1, p[i][2] - 2, CTRL_H - 2, Ui.rad(4f), R.alpha(Ui.light() ? 0x14000000 : 0x1CFFFFFF, o * hv));
             int col = on ? (dim ? Ui.text : onAccent()) : Ui.textA(dim ? 0x66 : 0xB4);
             boolean ns = R.noShadow;
             R.noShadow = ns || on && !dim && darkOnAccent();
@@ -654,66 +665,275 @@ public class StatsScreen extends FzScreen {
         }
     }
 
-    private void drawBody(float o) {
-        float x = x0(), y = bodyY(), w = cw(), h = bodyBottom() - y;
-        if (loading && data == null) {
-            skeleton(x, y, w, o);
-            footer(Lang.f("{0} の統計を取得中…", name), o);
-            return;
-        }
-        if (error != null) {
-            empty(x, y, w, h, "§c" + error, Lang.t("名前を確認して、左下の欄からもう一度検索してください"), o);
-            return;
-        }
-        StatsCommand.View v = view();
-        if (v == null) return;
-        if (v != split) {
-            split(v);
-            enter.snap(0f);
-        }
-        float t = enter.update(1f);
-        if (v.message != null) {
-            empty(x, y, w, h, v.message, null, o * Math.min(1f, t * 1.6f));
-            footer(foot(v), o);
-            return;
-        }
+    // ---------------------------------------------------------------- the header
 
-        // card heights: a little taller when there is room, smaller when it is tight
-        int tileRows = (tops.length > 0 ? 1 : 0) + rest.size();
-        int ratioRows = (ratios.size() + 1) / 2;
-        int rows = tileRows + ratioRows;
-        float tileH = 40f, ratioH = 58f;
-        float need = tileRows * tileH + ratioRows * ratioH + Math.max(0, rows - 1) * GAP;
-        if (need > h) {
-            float k = h / need;
-            tileH = Math.max(30f, tileH * k);
-            ratioH = Math.max(44f, ratioH * k);
+    private void drawHeader(int mx, int my, float o) {
+        float x = px(), y = py() + BAR_H + GAP, w = W(), h = headH(), z = h / (cardLine() ? 46f : 29f);
+        plate(x, y, w, h, o);
+        float ix = x + PAD, iw = w - 2 * PAD, mid = y + 14.5f * z;
+
+        // the name takes what the tags leave, the tags at most a good third
+        float tagsW = id == null ? 0 : drawTags(mx, my, x + w - PAD, mid, iw * 0.38f, o);
+        String shown = title;
+        float room = iw - (tagsW > 0 ? tagsW + 10 : 0);
+        float s = Math.max(0.9f, Math.min(1.65f * z, room / Math.max(1f, R.width(shown))));
+        if (R.width(shown) * s > room) shown = Ui.trim(shown, room / s);
+        colored(shown, ix, mid - 4 * s, s, Ui.text, o);
+        if (!cardLine()) return;
+
+        float ly = y + 27.5f * z, lm = ly + 5 * z, s2 = 1.4f * z;
+        if (data == null) {
+            R.rounded(ix, ly + 1, iw, 9 * z, 3f, R.alpha(pulse(), o));
+            return;
+        }
+        // the star or title, the bar in brackets, and what the period brought
+        String line = cards.line, gain = cards.gained;
+        float lw = R.width(line), gs = 1.15f * z, gw = gain == null ? 0 : R.width(gain) * gs;
+        if (lw * s2 > iw * 0.5f) s2 = Math.max(0.8f, iw * 0.5f / lw);
+        colored(line, ix, lm - 4 * s2, s2, Ui.text, o);
+        float bx = ix + lw * s2 + 8, bw = ix + iw - bx - (gain == null ? 0 : gw + 8);
+        boolean bar = cards.progress >= 0f && bw >= 40;
+        if (bar) levelBar(bx, ly, bw, 10 * z, cards.progress * enter.value, o);
+        if (gain != null) colored(gain, bar ? ix + iw - gw : bx, lm - 4 * gs, gs, Ui.MUTED, o);
+    }
+
+    /** "[■■■□□□]": the filled part aqua, also inside the piece it ends in. */
+    private static void levelBar(float x, float y, float w, float h, float part, float o) {
+        boolean light = Ui.light();
+        int frame = R.alpha(light ? 0xFF7A7F88 : 0xFF8A9096, o), full = R.alpha(light ? 0xFF16A7B8 : 0xFF55FFFF, o),
+                empty = R.alpha(light ? 0xFFA9B2BD : 0x78C4CCD2, o);
+        float t = 1.5f, in = 4.5f;
+        int n = Math.max(10, Math.min(40, Math.round((w - 2 * in) / 11f)));
+        float step = (w - 2 * in + 1.5f) / n, seg = step - 1.5f, fill = part * n;
+        R.batchBegin();
+        for (int side = 0; side < 2; side++) {
+            float ex = side == 0 ? x : x + w - t, tx = side == 0 ? x + t : x + w - t - 1.5f;
+            R.batchRect(ex, y, t, h, frame);
+            R.batchRect(tx, y, 1.5f, t, frame);
+            R.batchRect(tx, y + h - t, 1.5f, t, frame);
+        }
+        for (int i = 0; i < n; i++) {
+            float sx = x + in + i * step, f = Math.max(0f, Math.min(1f, fill - i)) * seg;
+            if (f < seg) R.batchRect(sx + f, y + 1.5f, seg - f, h - 3f, empty);
+            if (f > 0f) R.batchRect(sx, y + 1.5f, f, h - 3f, full);
+        }
+        R.batchEnd();
+    }
+
+    /**
+     * The tags as coloured chips that end at {@code right} (the reason shows when the mouse is on one). What does not
+     * fit goes into a "+2" chip, and failed lookups into a red one, both with their texts in the tooltip.
+     * Returns the width used.
+     */
+    private float drawTags(int mx, int my, float right, float cy, float max, float o) {
+        List<Tags.Tag> tags = Tags.withWatchlist(id, name, devTags != null ? devTags : Tags.get(id));
+        List<String> problems = Tags.problems(id);
+        float y = cy - 6.5f, used = 0;
+        if (!problems.isEmpty()) {
+            // why a lookup failed (a wrong key, a limit), so a missing tag is not a mystery
+            StringBuilder why = new StringBuilder();
+            for (String p : problems) why.append(why.length() == 0 ? "§c" : "\n§c").append(Lang.t(p));
+            used += chip("§c! " + Lang.t("タグの取得エラー"), 0xFF5555, right, y, max, mx, my, why.toString(), o) + 4;
+        }
+        if (tags.isEmpty()) {
+            if (!problems.isEmpty()) return used - 4;
+            boolean any = Tags.watcherOn() || Tags.xadiaOn() || Tags.coralOn();
+            String none = Ui.trim(Tags.loading(id) ? "タグを確認中…" : any ? "タグなし" : "タグの確認はオフ", max);
+            R.text(none, right - R.width(none), cy - 4, R.alpha(Ui.MUTED, o));
+            return R.width(none);
+        }
+        // which ones fit, keeping room for the "+n" chip
+        int n = tags.size(), show = 0;
+        String[] text = new String[n];
+        float sum = used;
+        for (int i = 0; i < n; i++) {
+            String t = tags.get(i).text;
+            int end = t.indexOf("§r");   // the name only; the reason goes into the tooltip
+            text[i] = end > 0 ? t.substring(0, end) : t;
+            sum += R.width(text[i]) + 14;
+            if (i > 0 && sum > max + 4 - (i < n - 1 ? 26 : 0)) break;
+            show = i + 1;
+        }
+        if (show < n) {
+            StringBuilder more = new StringBuilder();
+            for (int i = show; i < n; i++) more.append(i == show ? "" : "\n").append(tags.get(i).source).append(": ").append(tags.get(i).text);
+            used += chip("§7+" + (n - show), 0xAAAAAA, right - used, y, 30, mx, my, more.toString(), o) + 4;
+        }
+        for (int i = show - 1; i >= 0; i--) {
+            used += chip(text[i], rgbOf(text[i]), right - used, y, Math.max(44, max - used), mx, my,
+                    tags.get(i).source + ": " + tags.get(i).text, o) + 4;
+        }
+        return used - 4;
+    }
+
+    /** One chip ending at {@code right}; returns its width. */
+    private float chip(String text, int rgb, float right, float y, float max, int mx, int my, String why, float o) {
+        String t = Ui.trim(text, max - 10);
+        float w = R.width(t) + 10, x = right - w;
+        R.rounded(x, y, w, 13, Ui.rad(4f), R.alpha(((Ui.light() ? 0x24 : 0x30) << 24) | rgb, o));
+        R.roundedOutline(x, y, w, 13, Ui.rad(4f), 1f, R.alpha(0x70000000 | rgb, o));
+        colored(t, x + 5, y + 3, 1f, Ui.text, o);
+        if (!listOpen && Ui.within(mx, my, x, y, w, 13)) tip(why, mx, my);
+        return w;
+    }
+
+    // ---------------------------------------------------------------- the left column
+
+    private void drawSkin(int mx, int my, float o) {
+        float[] r = skinRect();
+        float x = r[0], y = r[1], w = r[2], h = r[3], cx = x + w / 2f, z = zoom();
+        boolean light = Ui.light();
+        plate(x, y, w, h, o);
+        // a soft glow rising from the floor
+        Glass.fill(x + 1, y + h * 0.35f, w - 2, h * 0.65f - 1, corner(), 0, R.alpha(Ui.accentA(light ? 0x08 : 0x0A), o),
+                R.alpha(Ui.accentA(light ? 0x26 : 0x2C), o));
+        float top = y + 8;
+        if (error == null && cards != null && data != null && cards.level != null) {
+            String l = Lang.t("レベル") + " §e" + cards.level;
+            float s = Math.min(1.3f * z, (w - 14) / R.width(l));
+            colored(l, cx - R.width(l) * s / 2f, top, s, Ui.MUTED, o);
+            top += 8 * s + 4;
+        }
+        float foot = y + h - 27;
+        yaw += (yawTarget - yaw) * 0.25f;
+        SkinCache.Skin sk = id == null ? null : SkinCache.get(id, name);
+        if (sk != null && !sk.loading()) {
+            float age = (System.currentTimeMillis() - openedAt) / 50f;
+            float size = Math.max(22f, Math.min((foot - top - 2) / 2.05f, w / 1.5f));
+            // the shadow: a little wider than the arms, whatever the size
+            float fw = size * 1.15f, fh = size * 0.11f;
+            R.rounded(cx - fw / 2f, foot - fh / 2f, fw, fh, fh / 2f, R.alpha(light ? 0x2A000000 : 0x66000000, o));
+            if (o > 0.5f) PlayerPreview.drawSkin(sk.skin, sk.slim, cx, foot, size, yaw, sk.cape, age);
+        } else if (error != null && id == null) {
+            R.textScaledCentered("?", cx, y + h / 2f - 16f, 4f, R.alpha(Ui.textA(0x38), o));
         } else {
-            // the room left over makes the cards taller: a ratio row twice as much as a tile row, at most +10 / +20
-            float g = Math.min(10f, (h - need) / Math.max(1, tileRows + 2 * ratioRows));
-            tileH += g;
-            ratioH += 2f * g;
+            // the name or the skin is on its way: three dots that light up in turn
+            double t = System.currentTimeMillis() / 160.0;
+            for (int i = 0; i < 3; i++) {
+                float p = 0.5f + 0.5f * (float) Math.sin(t - i * 0.9);
+                R.rounded(cx - 11 + i * 8, y + h / 2f - 3, 6, 6, 3f, R.alpha(Ui.textA((int) (0x28 + 0x78 * p)), o));
+            }
+        }
+        if (error != null || data != null && data.nicked) return;   // no numbers, so no mode either
+        boolean turn = sk != null && overSkin(mx, my) && !turning && !listOpen;
+        String under = turn ? "ドラッグで回転" : "(" + (game.modes().length > 1 ? mode.label : game.label) + ")";
+        R.textCentered(Ui.trim(under, w - 8), cx, y + h - 14, R.alpha(Ui.MUTED, o));
+    }
+
+    // ---------------------------------------------------------------- the cards
+
+    private void drawCards(StatsCommand.View v, float o) {
+        float x = px() + leftW() + GAP, w = W() - leftW() - GAP, y = cardsY(), b = cardsBottom(), z = zoom();
+        if (error != null) {
+            plate(x, y, w, b - y, o);
+            empty(x, y, w, b - y, "§c" + error, Lang.t(errorHint), o);
+            return;
+        }
+        if (v == null) {
+            skeleton(x, y, w, b, o);
+            return;
+        }
+        PvCards c = cards;
+        float t = enter.update(1f), sh = smallH();
+        if (!c.left.isEmpty()) small(c.left, px(), b - sh, leftW(), sh, t, 4, o);
+        boolean guild = !guildItems.isEmpty(), right = !c.right.isEmpty();
+        if (guild || right) {
+            float cw = guild && right ? (w - GAP) / 2f : w;
+            if (guild) small(guildItems, x, b - sh, cw, sh, t, 5, o);
+            if (right) small(c.right, guild ? x + cw + GAP : x, b - sh, cw, sh, t, 6, o);
+            b -= sh + GAP;
         }
 
-        int i = 0;
-        if (tops.length > 0) {
-            tiles(tops, x, y, w, tileH, t, i, o);
-            i += tops.length / 2;
-            y += tileH + GAP;
+        if (!c.tiles.isEmpty()) {
+            tiles(c.tiles, x, y, w, b - y, t, o);
+            return;
         }
-        for (int r = 0; r < ratios.size(); r += 2) {
-            boolean two = r + 1 < ratios.size();
-            float cw = two ? (w - GAP) / 2f : w;
-            ratioCard(ratios.get(r), x, y, cw, ratioH, stagger(t, i++), o);
-            if (two) ratioCard(ratios.get(r + 1), x + cw + GAP, y, cw, ratioH, stagger(t, i++), o);
-            y += ratioH + GAP;
+
+        // the period's numbers (or why there are none) over the two middle cards; as high as their lines need
+        boolean mid = c.hasMid(), side = !c.side.isEmpty();
+        int rows = Math.max(c.ratios.size(), c.counts.size()), sideRows = mid || c.side.size() < 2 ? c.side.size() : (c.side.size() + 1) / 2;
+        float bigH = b - y;
+        if (mid) bigH = (bigH - GAP) * (rows >= 4 ? 0.5f : 0.4f);
+        else if (side) {
+            float lines = (v.message != null ? 4 : rows) + 1f;
+            bigH = (bigH - GAP) * lines / (lines + sideRows + 1.6f);
         }
-        for (String[] row : rest) {
-            tiles(row, x, y, w, tileH, t, i, o);
-            i += row.length / 2;
-            y += tileH + GAP;
+        float in = stagger(t, 1), a = o * in, dy = (1f - in) * 5f;
+        plate(x, y + dy, w, bigH, a);
+        if (v.message != null) {
+            empty(x, y + dy, w, bigH, v.message, null, a);
+        } else {
+            // both columns in the same size
+            float half = w * 0.47f, lx = x + PAD + 2, lw = half - PAD - 8, rw = w - half - PAD, ch = bigH - 14;
+            float s = Math.min((rows > 2 && mid ? 1.55f : 1.8f) * z, Math.min(fitScale(c.ratios, lw, ch, rows), fitScale(c.counts, rw, ch, rows)));
+            column(c.ratios, lx, y + 7 + dy, lw, ch, rows, s, a);
+            column(c.counts, x + half, y + 7 + dy, rw, ch, rows, s, a);
         }
-        footer(foot(v), o);
+        if (!mid && !side) return;
+        float cy = y + bigH + GAP, ch = b - cy, cw = mid && side ? (w - GAP) / 2f : w;
+        if (mid) {
+            in = stagger(t, 2);
+            plate(x, cy + (1f - in) * 5f, cw, ch, o * in);
+            middle(c, x + PAD, cy + (1f - in) * 5f, cw - 2 * PAD, ch, in, o * in);
+        }
+        if (side) {
+            in = stagger(t, 3);
+            float sx = mid ? x + cw + GAP : x, sy = cy + (1f - in) * 5f, sa = o * in, top = c.sideTitle == null ? 6 : 18;
+            plate(sx, sy, cw, ch, sa);
+            if (c.sideTitle != null) R.textCentered(c.sideTitle, sx + cw / 2f, sy + 7, R.alpha(Ui.MUTED, sa));
+            float ih = ch - top - 6;
+            if (sideRows < c.side.size()) {
+                // alone in the whole width: two columns, on the lines of the card above
+                float half = w * 0.47f, lw = half - PAD - 8, rw = w - half - PAD;
+                List<PvCards.Item> l = c.side.subList(0, sideRows), r = c.side.subList(sideRows, c.side.size());
+                float s = Math.min(1.55f * z, Math.min(fitScale(l, lw, ih, sideRows), fitScale(r, rw, ih, sideRows)));
+                column(l, sx + PAD + 2, sy + top, lw, ih, sideRows, s, sa);
+                column(r, sx + half, sy + top, rw, ih, sideRows, s, sa);
+            } else {
+                float lw = cw - 2 * PAD - 2;
+                column(c.side, sx + PAD + 2, sy + top, lw, ih, sideRows, Math.min(1.4f * z, fitScale(c.side, lw, ih, sideRows)), sa);
+            }
+        }
+    }
+
+    /** A game with few numbers: each on a card of its own, in two rows. */
+    private void tiles(List<PvCards.Item> list, float x, float y, float w, float h, float t, float o) {
+        int n = list.size(), rows = n < 3 ? 1 : n > 6 ? 3 : 2, i = 0;
+        float z = zoom(), ch = (h - (rows - 1) * GAP) / rows;
+        // one size for all the numbers
+        float widest = 1;
+        for (PvCards.Item it : list) widest = Math.max(widest, itemW(new PvCards.Item(null, value(it.value), it.extra)));
+        int most = (n + rows - 1) / rows;
+        float s = Math.min(Math.min(2.6f * z, ((w - (most - 1) * GAP) / most - 2 * PAD) / widest), (ch - 34) / 8f);
+        for (int r = 0; r < rows; r++) {
+            int cols = (n - i + rows - r - 1) / (rows - r);
+            float cw = (w - (cols - 1) * GAP) / cols;
+            for (int k = 0; k < cols; k++, i++) {
+                float in = stagger(t, i + 1), a = o * in, cx = x + k * (cw + GAP), cy = y + r * (ch + GAP) + (1f - in) * 5f;
+                PvCards.Item it = list.get(i);
+                plate(cx, cy, cw, ch, a);
+                float ls = Math.min(1.2f * z, (cw - 2 * PAD) / R.width(it.label)), ty = cy + (ch - 8 * ls - 7 - 7 * s) / 2f;
+                R.textScaledCentered(it.label, cx + cw / 2f, ty, ls, R.alpha(Ui.MUTED, a));
+                ty += 8 * ls + 7;
+                float vs = R.width(value(it.value)) * s, tx = cx + (cw - vs - (it.extra == null ? 0 : (5 + R.width(it.extra) * TILE_EXTRA) * s)) / 2f;
+                valueText(it.value, tx, ty, s, a);
+                if (it.extra != null) valueText(it.extra, tx + vs + 5 * s, ty + 7 * s * (1f - TILE_EXTRA), s * TILE_EXTRA, a);
+            }
+        }
+    }
+
+    /** One of the cards at the bottom: up to three centred lines, on the same pitch and in the same size in all of them. */
+    private void small(List<PvCards.Item> list, float x, float y, float w, float h, float t, int i, float o) {
+        float in = stagger(t, i), a = o * in, pitch = 11 * zoom();
+        y += (1f - in) * 5f;
+        plate(x, y, w, h, a);
+        float ty = y + (h - pitch * list.size()) / 2f;
+        for (PvCards.Item it : list) {
+            // only a line that is too long gets smaller
+            float lw = itemW(it), s = Math.min(1.1f * zoom(), (w - 14) / lw);
+            line(it, x + (w - lw * s) / 2f, ty + (pitch - 7 * s) / 2f, s, a);
+            ty += pitch;
+        }
     }
 
     /** How far card number i has come in (0..1) when the whole entrance is at t. */
@@ -721,91 +941,130 @@ public class StatsScreen extends FzScreen {
         return Math.max(0f, Math.min(1f, (t - Math.min(i, 6) * 0.06f) / 0.6f));
     }
 
-    /** A row of tiles, one per label/value pair: the label small, the value big. */
-    private void tiles(String[] row, float x, float y, float w, float h, float t, int first, float o) {
-        int n = row.length / 2;
-        if (n == 0) return;
-        float tw = (w - GAP * (n - 1)) / n;
-        for (int k = 0; k < n; k++) {
-            float ti = stagger(t, first + k);
-            float a = o * ti, ty = y + (1f - ti) * 5f, tx = x + k * (tw + GAP);
-            Ui.card(tx, ty, tw, h, 0f, -1f, a);
-            R.text(Ui.trim(Lang.t(row[k * 2]), tw - 18), tx + 9, ty + 7, R.alpha(Ui.MUTED, a));
-            String v = fit(value(row[k * 2 + 1]));
-            float s = Math.max(1f, Math.min(2f, (tw - 18) / Math.max(1f, R.width(v))));
-            valueText(row[k * 2 + 1], tx + 9, ty + 16 + Math.max(0f, (h - 22 - 8 * s) / 2f), s, a);
+    // ---------------------------------------------------------------- lines of "label: value extra"
+
+    /** Size of the smaller second number, compared to the first. */
+    private static final float EXTRA = 0.75f, TILE_EXTRA = 0.5f;
+
+    private static float itemW(PvCards.Item i) {
+        float w = R.width(i.value);
+        if (i.label != null) w += R.width(i.label) + 7;   // ": "
+        if (i.extra != null) w += 5 + R.width(i.extra) * EXTRA;
+        return w;
+    }
+
+    /** The biggest size in which these lines fit into w x h (as {@code rows} lines). */
+    private static float fitScale(List<PvCards.Item> list, float w, float h, int rows) {
+        float widest = 1;
+        for (PvCards.Item i : list) widest = Math.max(widest, itemW(i));
+        return Math.min(w / widest, h / Math.max(1, rows) / 10.5f);
+    }
+
+    /** The lines from the top to the bottom of w x h, in the middle of it when there are fewer than {@code rows}. */
+    private static void column(List<PvCards.Item> list, float x, float y, float w, float h, int rows, float s, float a) {
+        if (list.isEmpty()) return;
+        float pitch = Math.min(h / rows, 16f * s), ty = y + (h - pitch * list.size()) / 2f + (pitch - 7 * s) / 2f;
+        for (PvCards.Item i : list) {
+            line(i, x, ty, s, a);
+            ty += pitch;
         }
     }
 
-    /** The ratio big; under it a bar of A (green, from the left) against B (red, from the right) and both numbers. */
-    private void ratioCard(Ratio r, float x, float y, float w, float h, float t, float o) {
-        float a = o * t;
-        y += (1f - t) * 5f;
-        Ui.card(x, y, w, h, 0f, -1f, a);
-        boolean light = Ui.light();
-        int good = light ? 0xFF1F9D57 : 0xFF5BD68A, bad = light ? 0xFFD6455A : 0xFFE8636E;
-        int track = light ? 0xFFE3E8EE : 0x50000000;
-        float bx = x + 9, bw = w - 18, barY = y + h - 21;
-
-        R.text(Lang.t(r.label), bx, y + 7, R.alpha(Ui.MUTED, a));
-        valueText(r.value, bx, y + 16 + Math.max(0f, (barY - y - 16 - 16) / 2f), 2f, a);
-
-        R.rounded(bx, barY, bw, 3f, 1.5f, R.alpha(track, a));
-        if (r.share >= 0f) {
-            // both ends grow toward the point where they meet
-            float room = r.partOf || r.share <= 0f || r.share >= 1f ? bw : bw - 1f;
-            float g = room * r.share * t, b = r.partOf ? 0f : room * (1f - r.share) * t;
-            if (g > 0.5f) R.rounded(bx, barY, g, 3f, 1.5f, R.alpha(good, a));
-            if (b > 0.5f) R.rounded(bx + bw - b, barY, b, 3f, 1.5f, R.alpha(bad, a));
+    private static void line(PvCards.Item i, float x, float y, float s, float a) {
+        if (i.label != null) {
+            float lw = R.width(i.label);
+            R.textScaled(i.label, x, y, s, R.alpha(Ui.MUTED, a));
+            R.textScaled(":", x + lw * s, y, s, R.alpha(Ui.MUTED, a));
+            x += (lw + 7) * s;
         }
-
-        // A under the left end, B under the right end, with their names: in full, short ("W", "L") on a narrow card,
-        // none when even those do not fit; always both sides the same way
-        float cy = y + h - 13;
-        String av = fit(value(r.aValue)), bv = fit(value(r.bValue));
-        String al = Lang.t(r.aLabel), bl = Lang.t(r.bLabel);
-        float nums = 7 + R.width(av) + 8 + R.width(bv) + 7 + 8;
-        if (nums + R.width(al) + R.width(bl) > bw) {
-            if (SHORT.containsKey(r.aLabel)) al = SHORT.get(r.aLabel);
-            if (SHORT.containsKey(r.bLabel)) bl = SHORT.get(r.bLabel);
-            if (nums + R.width(al) + R.width(bl) > bw) al = bl = null;
-        }
-        R.rounded(bx, cy + 2, 4, 4, 2f, R.alpha(good, a));
-        float lx = bx + 7;
-        if (al != null) {
-            R.text(al, lx, cy, R.alpha(Ui.MUTED, a));
-            lx += R.width(al) + 4;
-        }
-        valueText(r.aValue, lx, cy, 1f, a);
-        R.rounded(bx + bw - 4, cy + 2, 4, 4, 2f, R.alpha(r.partOf ? (light ? 0xFFB8C2CC : 0xFF60747B) : bad, a));
-        float rx = bx + bw - 7 - R.width(bv);
-        valueText(r.bValue, rx, cy, 1f, a);
-        if (bl != null) R.text(bl, rx - 4 - R.width(bl), cy, R.alpha(Ui.MUTED, a));
+        valueText(i.value, x, y, s, a);
+        // the small one stands on the same line
+        if (i.extra != null) valueText(i.extra, x + (R.width(i.value) + 5) * s, y + 7 * s * (1f - EXTRA), s * EXTRA, a);
     }
 
-    /** Grey card shapes that pulse while the numbers are on their way. */
-    private void skeleton(float x, float y, float w, float o) {
-        float p = 0.55f + 0.45f * (float) Math.sin(System.currentTimeMillis() / 240.0);
-        int bar = R.alpha(Ui.light() ? 0x16000000 : 0x1EFFFFFF, p);
-        float th = 44, rh = 64, half = (w - GAP) / 2f;
-        for (int i = 0; i < 2; i++) {
-            float cx = x + i * (half + GAP);
-            Ui.card(cx, y, half, th, 0f, -1f, o);
-            R.rounded(cx + 9, y + 8, 36, 6, 3f, R.alpha(bar, o));
-            R.rounded(cx + 9, y + 21, 64, 14, 4f, R.alpha(bar, o));
-        }
-        y += th + GAP;
-        for (int r = 0; r < 2; r++) {
-            for (int c = 0; c < 2; c++) {
-                float cx = x + c * (half + GAP);
-                Ui.card(cx, y, half, rh, 0f, -1f, o);
-                R.rounded(cx + 9, y + 8, 30, 6, 3f, R.alpha(bar, o));
-                R.rounded(cx + 9, y + 22, 52, 14, 4f, R.alpha(bar, o));
-                R.rounded(cx + 9, y + rh - 21, half - 18, 3, 1.5f, R.alpha(bar, o));
-                R.rounded(cx + 9, y + rh - 12, 40, 6, 3f, R.alpha(bar, o));
-                R.rounded(cx + half - 49, y + rh - 12, 40, 6, 3f, R.alpha(bar, o));
+    // ---------------------------------------------------------------- the middle card
+
+    private void middle(PvCards c, float x, float y, float w, float h, float in, float a) {
+        if (!c.parts.isEmpty()) {
+            float widest = 1;
+            for (String p : c.parts) widest = Math.max(widest, R.width(p));
+            int n = c.parts.size();
+            float s = Math.min(1.2f * zoom(), Math.min(w / widest, (h - 12) / n / 10.5f)), pitch = Math.min((h - 12) / n, 17 * s);
+            float ty = y + (h - pitch * n) / 2f + (pitch - 7 * s) / 2f;
+            for (String p : c.parts) {
+                colored(p, x + (w - R.width(p) * s) / 2f, ty, s, Ui.MUTED, a);
+                ty += pitch;
             }
-            y += rh + GAP;
+            return;
+        }
+        float tw = R.width(c.midLabel) + 7 + R.width(c.midTitle), hx = x + (w - tw) / 2f;
+        R.text(c.midLabel, hx, y + 7, R.alpha(Ui.MUTED, a));
+        R.text(":", hx + R.width(c.midLabel), y + 7, R.alpha(Ui.MUTED, a));
+        R.text(c.midTitle, hx + R.width(c.midLabel) + 7, y + 7, R.alpha(Ui.text, a));
+        float top = y + 19, bottom = y + h - 6;
+        int n = c.shares.size();
+        if (c.upright) {
+            int bar = Ui.accentA(Ui.light() ? 0x70 : 0x66);
+            float most = 0.0001f;   // the longest bar fills the card
+            for (PvCards.Share s : c.shares) most = Math.max(most, s.part);
+            float base = bottom - 10, room = base - top - 10, step = w / n, bw = Math.min(step - 5, 44);
+            for (int i = 0; i < n; i++) {
+                PvCards.Share s = c.shares.get(i);
+                float cx = x + step * (i + 0.5f), bh = Math.max(1.5f, s.part / most * room) * in;
+                R.textCentered(s.label, cx, base + 3, R.alpha(Ui.MUTED, a));
+                if (s.part <= 0f) continue;   // not played: no bar at all
+                R.rect(cx - bw / 2f, base - bh, bw, bh, R.alpha(bar, a));
+                R.rect(cx - bw / 2f, base - bh, bw, 1.5f, R.alpha(Ui.accent, a));
+                R.textScaledCentered(s.text, cx, base - bh - 9, Math.min(1f, (step - 1) / R.width(s.text)), R.alpha(Ui.text, a));
+            }
+            return;
+        }
+        // names too long to stand under a bar: the bars lie next to them, on a track that stands for all the games
+        float names = 0, nums = 0;
+        for (PvCards.Share s : c.shares) {
+            names = Math.max(names, R.width(s.label));
+            nums = Math.max(nums, R.width(s.text));
+        }
+        float ns = Math.min(1f, w * 0.48f / Math.max(1f, names)), pitch = Math.min(16f * zoom(), (bottom - top) / n);
+        float ty = top + (bottom - top - pitch * n) / 2f, bx = x + names * ns + 6, bw = x + w - nums - 5 - bx;
+        for (PvCards.Share s : c.shares) {
+            float cy = ty + pitch / 2f;
+            R.textScaled(s.label, x, cy - 4 * ns, ns, R.alpha(Ui.MUTED, a));
+            R.rounded(bx, cy - 2.5f, bw, 5, 2f, R.alpha(Ui.light() ? 0xFFE3E8EE : 0x50000000, a));
+            R.rounded(bx, cy - 2.5f, Math.max(2f, s.part * bw) * in, 5, 2f, R.alpha(Ui.accentA(0xD8), a));
+            R.text(s.text, x + w - R.width(s.text), cy - 4, R.alpha(Ui.text, a));
+            ty += pitch;
+        }
+    }
+
+    // ---------------------------------------------------------------- loading and messages
+
+    private static int pulse() {
+        return R.alpha(Ui.light() ? 0x16000000 : 0x1EFFFFFF, 0.55f + 0.45f * (float) Math.sin(System.currentTimeMillis() / 240.0));
+    }
+
+    /** The cards with grey bars that pulse while the numbers are on their way. */
+    private void skeleton(float x, float y, float w, float b, float o) {
+        int bar = R.alpha(pulse(), o);
+        float sh = smallH(), half = (w - GAP) / 2f, bh = (b - y - sh - 2 * GAP) / 2f;
+        plate(x, y, w, bh, o);
+        for (int i = 0; i < 4; i++) {
+            float ly = y + 10 + i * (bh - 12) / 4f;
+            R.rounded(x + PAD + 2, ly, 70, 8, 3f, bar);
+            R.rounded(x + w * 0.47f, ly, 110, 8, 3f, bar);
+        }
+        for (int c = 0; c < 2; c++) {
+            float cx = x + c * (half + GAP), cy = y + bh + GAP;
+            plate(cx, cy, half, bh, o);
+            for (int i = 0; i < 4; i++) R.rounded(cx + PAD + 2, cy + 10 + i * (bh - 12) / 4f, half * (0.6f - 0.08f * ((i + c) % 3)), 8, 3f, bar);
+        }
+        for (int c = 0; c < 3; c++) {
+            float cx = c == 0 ? px() : x + (c - 1) * (half + GAP), cw = c == 0 ? leftW() : half, cy = b - sh;
+            plate(cx, cy, cw, sh, o);
+            for (int i = 0; i < 3; i++) {
+                float lw = cw * (0.62f - 0.1f * ((i + c) % 2));
+                R.rounded(cx + (cw - lw) / 2f, cy + 8 + i * (sh - 10) / 3f, lw, 6, 3f, bar);
+            }
         }
     }
 
@@ -815,34 +1074,96 @@ public class StatsScreen extends FzScreen {
         boolean light = Ui.light();
         boolean bad = msg.startsWith("§c"), warn = msg.startsWith("§e");
         int rgb = bad ? (light ? 0xD6455A : 0xFF6B6B) : warn ? (light ? 0xC27C0E : 0xFFC34D) : (Ui.MUTED & 0xFFFFFF);
-        float r = 11f, iy = y + Math.min(34f, h * 0.15f);
+        // in the middle of the card
+        float ww = Math.min(w - 40, 300), r = 11f;
+        List<String> lines = balanced(fit(msg), ww), hints = hint == null ? Collections.<String>emptyList() : balanced(hint, ww);
+        float all = r * 2 + 12 + lines.size() * 11 + (hints.isEmpty() ? 0 : 4 + hints.size() * 10), iy = y + Math.max(4f, (h - all) / 2f);
         R.rounded(cx - r, iy, r * 2, r * 2, r, R.alpha(0x26000000 | rgb, o));
         R.roundedOutline(cx - r, iy, r * 2, r * 2, r, 1.5f, R.alpha(0xFF000000 | rgb, o));
         R.textScaledCentered(bad || warn ? "!" : "i", cx + 0.5f, iy + r - 5.5f, 1.5f, R.alpha(0xFF000000 | rgb, o));
-        float ty = iy + r * 2 + 12, ww = Math.min(w - 40, 300);
-        for (String line : balanced(fit(msg), ww)) {
+        float ty = iy + r * 2 + 12;
+        for (String line : lines) {
             R.textCentered(line, cx, ty, R.alpha(Ui.text, o));
             ty += 11;
         }
-        if (hint != null) {
-            ty += 4;
-            for (String line : balanced(hint, ww)) {
-                R.textCentered(line, cx, ty, R.alpha(Ui.MUTED, o));
-                ty += 10;
-            }
+        ty += 4;
+        for (String line : hints) {
+            R.textCentered(line, cx, ty, R.alpha(Ui.MUTED, o));
+            ty += 10;
         }
     }
 
-    private String foot(StatsCommand.View v) {
-        String foot = v.note;
-        String hp = StatsApi.hypixelProblem();
-        if (hp != null) foot = (foot == null ? "" : foot + "  ") + Lang.t(hp);
-        return foot;
+    // ---------------------------------------------------------------- the bottom bar
+
+    private void drawStrip(StatsCommand.View v, int mx, int my, float o) {
+        float[] s = strip(), q = searchRect(), b = refreshRect();
+        plate(s[0], s[1], s[2], s[3], o);
+        Ui.textBox(q[0], q[1], q[2], q[3], search, Ui.trim(Lang.t("名前を入力して Enter"), q[2] - 28), true, search.length(), o);
+        // a magnifier at its right end
+        float gx = q[0] + q[2] - 12, gy = q[1] + q[3] / 2f - 1f;
+        int ink = R.alpha(Ui.MUTED, o);
+        R.roundedOutline(gx - 3.2f, gy - 3.2f, 6.4f, 6.4f, 3.2f, 1.3f, ink);
+        GlStateManager.pushMatrix();
+        GlStateManager.translate(gx + 2.2f, gy + 2.2f, 0f);
+        GlStateManager.rotate(45f, 0f, 0f, 1f);
+        R.rect(0f, -0.8f, 4f, 1.6f, ink);
+        GlStateManager.popMatrix();
+
+        boolean over = !listOpen && Ui.within(mx, my, b[0], b[1], b[2], b[3]);
+        float hv = anim("refresh").update(over && !loading ? 1 : 0);
+        Ui.button(b[0], b[1], b[2], b[3], "", hv, loading ? o * 0.6f : o);
+        String l = b[2] < 20 ? (loading ? "…" : "↻") : Lang.t(loading ? "更新中…" : "更新");
+        R.textCentered(l, b[0] + b[2] / 2f, b[1] + 4, R.alpha(loading ? Ui.MUTED : Ui.buttonText(), o));
+        if (over && !loading) tip(Lang.t("最新の統計を取り直す（F5）"), mx, my);
+
+        // where the numbers come from and how old they are (or what came of the refresh), then the notes
+        float x = b[0] + b[2] + 8, end = s[0] + s[2] - 8, ty = s[1] + 7;
+        String line = status();
+        if (line != null) {
+            float w = parts(line, x, ty, end, o) - x;
+            if (!loading && stale != null && Ui.within(mx, my, x, s[1], w, s[3])) tip(stale, mx, my);   // why it failed
+            x += w + 11;
+        }
+        String full = v == null ? null : foot(v, false), brief = v == null ? null : foot(v, true);
+        if (brief == null || end - x < 24) return;
+        R.rect(x - 6, ty, 1, 8, R.alpha(Ui.textA(0x50), o));
+        parts(brief, x, ty, end, o);
+        if (!listOpen && Ui.within(mx, my, x, s[1], end - x, s[3])) tip(full, mx, my);
     }
 
-    private void footer(String s, float o) {
-        if (s == null || s.isEmpty()) return;
-        R.text(Ui.trim(s, cw()), x0(), py() + H() - 15, R.alpha(Ui.MUTED, o));
+    /** A muted line whose parts ("a | b") have thin lines between them; returns where it ends. */
+    private static float parts(String line, float x, float y, float end, float o) {
+        String[] p = line.split(" \\| ");
+        for (int i = 0; i < p.length && end - x > 12; i++) {
+            if (i > 0) {
+                R.rect(x + 5, y, 1, 8, R.alpha(Ui.textA(0x50), o));
+                x += 11;
+            }
+            String t = Ui.trim(fit(p[i]), end - x);
+            R.text(t, x, y, R.alpha(Ui.MUTED, o));
+            x += R.width(t);
+        }
+        return x;
+    }
+
+    private String status() {
+        if (data == null) return loading ? Lang.f("{0} の統計を取得中…", name) : null;
+        long mins = (System.currentTimeMillis() - data.dataAt) / 60_000L;
+        String age = mins < 1 ? Lang.t("たった今") : mins < 120 ? Lang.f("{0} 分前", mins)
+                : mins < 48 * 60 ? Lang.f("{0} 時間前", mins / 60) : Lang.f("{0} 日前", mins / 1440);
+        // while refreshing: how old the numbers shown are (the source asked now may differ from theirs)
+        if (loading) return age + " | " + Lang.t("更新中…");
+        if (stale != null) return age + " | §e" + Lang.t("更新失敗");
+        if (refreshDone != null && System.currentTimeMillis() - refreshDoneAt < 4_000L) return refreshDone;
+        return data.source + " | " + age;
+    }
+
+    /** The view's note (in short: without the times, which a card shows already) and what is wrong with the key. */
+    private static String foot(StatsCommand.View v, boolean brief) {
+        String foot = brief ? v.shortNote : v.note;
+        String hp = StatsApi.hypixelProblem();
+        if (hp != null) foot = (foot == null ? "" : foot + "  ") + Lang.t(hp);
+        return foot == null || foot.isEmpty() ? null : foot;
     }
 
     /** The mode list: the modes in a grid on a solid card, over the cards below. */
@@ -851,9 +1172,6 @@ public class StatsScreen extends FzScreen {
         float[] r = listRect();
         if (a < 0.02f || r == null) return;
         float al = o * a, yo = (1f - a) * -5f, y = r[1] + yo;
-        // the cards under the list step back, so the parts the list does not cover do not compete with it
-        R.rounded(x0() - 3, bodyY() - 3, cw() + 6, bodyBottom() - bodyY() + 6, Ui.rad(8f),
-                R.alpha(Ui.light() ? 0xA6F4F6F9 : 0x8C000000 | Ui.panelRgb(), al));
         Glass.shadow(r[0], y, r[2], r[3], Ui.rad(8f), al);
         R.rounded(r[0], y, r[2], r[3], Ui.rad(7f), R.alpha(Ui.light() ? Ui.FLAT_CARD : 0xF6000000 | Ui.panelRgb(), al));
         Ui.card(r[0], y, r[2], r[3], 0f, 0.3f, al);
@@ -875,10 +1193,13 @@ public class StatsScreen extends FzScreen {
         if (tip == null) return;
         List<String> lines = wrap(fit(tip), 220);
         float w = 0;
-        for (String l : lines) w = Math.max(w, R.width(l));
+        for (String s : lines) w = Math.max(w, R.width(s));
         w += 12;
         float h = lines.size() * 10 + 8;
         float x = Math.min(tipX + 10, vw - w - 4), y = Math.min(tipY + 12, vh - h - 4);
+        // the logo is drawn over the screen: the text goes above it
+        float[] l = Decoration.cornerRect(vw, vh);
+        if (l != null && x < l[0] + l[2] && x + w > l[0] && y < l[1] + l[3] && y + h > l[1]) y = Math.max(4, l[1] - h - 3);
         R.rounded(x, y, w, h, Ui.rad(4f), R.alpha(Ui.light() ? 0xFAFFFFFF : 0xF2081014, o));
         R.roundedOutline(x, y, w, h, Ui.rad(4f), 1f, R.alpha(Ui.light() ? Ui.FLAT_BORDER : Ui.accentA(0x70), o));
         for (int i = 0; i < lines.size(); i++) R.text(lines.get(i), x + 6, y + 5 + i * 10, R.alpha(Ui.text, o));
@@ -962,15 +1283,20 @@ public class StatsScreen extends FzScreen {
             turnX = mx;
             return;
         }
+        float[] rb = refreshRect();
+        if (!loading && Ui.inside(mx, my, rb[0], rb[1], rb[2], rb[3])) {
+            refresh();
+            return;
+        }
         float[] m = modeRect();
         if (m != null && Ui.inside(mx, my, m[0], m[1], m[2], m[3])) {
             listOpen = true;
             return;
         }
         Game[] gs = Game.values();
-        float tw = tabW();
+        float[][] t = tabRects();
         for (int i = 0; i < gs.length; i++) {
-            if (Ui.inside(mx, my, x0() + i * tw, tabY(), tw, TAB_H)) {
+            if (Ui.inside(mx, my, t[i][0], py(), t[i][1], BAR_H)) {
                 setGame(gs[i]);
                 return;
             }
@@ -1017,6 +1343,10 @@ public class StatsScreen extends FzScreen {
             }
             return;
         }
+        if (keyCode == Keyboard.KEY_F5) {
+            refresh();
+            return;
+        }
         if (keyCode == Keyboard.KEY_BACK) {
             if (!search.isEmpty()) search = search.substring(0, search.length() - 1);
             return;
@@ -1056,6 +1386,8 @@ public class StatsScreen extends FzScreen {
             error = null;
             stale = null;
         }
+        view = null;
+        title = null;
         game = g;
         mode = m == null ? Game.Mode.OVERALL : m;
         period = p;
@@ -1063,4 +1395,66 @@ public class StatsScreen extends FzScreen {
     }
 
     public PlayerData devData() { return data; }
+
+    /** DevTest: these tags (pairs of source and text) instead of the player's, null for the real ones again. */
+    public void devTags(String... pairs) {
+        devTags = pairs == null ? null : Tags.devTags(pairs);
+    }
+
+    /** DevTest: presses every control where it is drawn and looks for ones that overlap; "" when all is well. */
+    public String devControls() {
+        StringBuilder bad = new StringBuilder();
+        for (Game g : Game.values()) {
+            game = g;
+            mode = Game.Mode.OVERALL;
+            listOpen = false;
+            for (Game to : Game.values()) {
+                float[] t = tabRects()[to.ordinal()];
+                press(t[0] + t[1] / 2, py() + BAR_H / 2);
+                if (game != to) bad.append(" tab ").append(g).append(">").append(to);
+                game = g;
+            }
+            float[][] t = tabRects(), p = periodSegs();
+            float[] m = modeRect(), s = strip(), q = searchRect(), r = refreshRect(), l = Decoration.cornerRect(vw, vh);
+            float tabsEnd = t[t.length - 1][0] + t[t.length - 1][1];
+            if (tabsEnd > (m != null ? m[0] : p[0][0])) bad.append(" tabs run into the mode ").append(g);
+            if (t[0][2] + t[g.ordinal()][2] == 0) bad.append(" no name on the tab ").append(g);
+            if (q[0] + q[2] > r[0] || r[0] + r[2] + 60 > s[0] + s[2]) bad.append(" bottom bar");
+            if (l != null && l[1] < s[1] + s[3] && l[0] < s[0] + s[2] && l[0] + l[2] > s[0]) bad.append(" logo over the bottom bar");
+            if (l != null && l[1] < cardsBottom() && l[0] < px() + W() && l[0] + l[2] > px()) bad.append(" logo over the cards");
+            for (History.Period to : History.Period.values()) {
+                float[] c = p[to.ordinal()];
+                press(c[0] + c[2] / 2, c[1] + c[3] / 2);
+                if (period != to) bad.append(" period ").append(to);
+            }
+            if (m == null) continue;
+            for (int i = 0; i < g.modes().length; i++) {
+                m = modeRect();
+                press(m[0] + m[2] / 2, m[1] + m[3] / 2);
+                float[] c = chipRect(listRect(), i);
+                press(c[0] + c[2] / 2, c[1] + c[3] / 2);
+                if (mode != g.modes()[i] || listOpen) bad.append(" mode ").append(g.modes()[i].key);
+                if (listRect()[1] + listRect()[3] > vh) bad.append(" list too long");
+                m = modeRect();
+                t = tabRects();
+                if (t[t.length - 1][0] + t[t.length - 1][1] > m[0]) bad.append(" tabs run into ").append(mode.key);
+            }
+        }
+        return bad.toString();
+    }
+
+    /** DevTest: the mouse on a tag ("tag"), the skin, the note in the bottom bar... (null: where it really is). */
+    public void devHover(String what) {
+        float[] s = strip();
+        devMouse = what == null ? null : "tag".equals(what) ? new float[]{px() + W() - PAD - 6, py() + BAR_H + GAP + 14}
+                : "skin".equals(what) ? new float[]{px() + 40, cardsY() + 40} : new float[]{s[0] + s[2] - 30, s[1] + 10};
+    }
+
+    private void press(float x, float y) { click((int) x, (int) y, 0); }
+
+    /** DevTest: presses the refresh button where it is drawn. */
+    public void devRefresh() {
+        float[] r = refreshRect();
+        click((int) (r[0] + r[2] / 2), (int) (r[1] + r[3] / 2), 0);
+    }
 }

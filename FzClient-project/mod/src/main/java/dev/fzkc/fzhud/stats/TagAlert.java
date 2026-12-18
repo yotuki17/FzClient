@@ -97,7 +97,7 @@ public final class TagAlert {
             List<Tags.Tag> tags = e.getValue();
             if (tags.isEmpty()) continue;
             UUID id = devPlayers != null ? devId(e.getKey()) : idOf(mc, e.getKey());
-            if (id == null || announced.containsKey(id)) continue;
+            if (id == null || announced.containsKey(id) || TagIgnore.ignored(id)) continue;
             announced.put(id, now);
             any = true;
             if (named.contains(id)) continue;
@@ -136,7 +136,7 @@ public final class TagAlert {
         long now = System.currentTimeMillis();
         boolean ring = false;
         for (Map.Entry<UUID, String> e : tagged.entrySet()) {
-            if (party.contains(e.getValue().toLowerCase(java.util.Locale.ROOT))) continue;
+            if (party.contains(e.getValue().toLowerCase(java.util.Locale.ROOT)) || TagIgnore.ignored(e.getKey())) continue;
             Long at = announced.put(e.getKey(), now);
             if (at == null || now - at >= RECENT_MS) ring = true;
         }
@@ -177,7 +177,7 @@ public final class TagAlert {
             if (id == null || name == null || !name.matches("\\w{1,16}") || me.equals(id)) continue;
             if (party.contains(name.toLowerCase(java.util.Locale.ROOT))) continue;
             UUID real = idOf(info, name);
-            if (real == null || announced.containsKey(real)) continue;
+            if (real == null || announced.containsKey(real) || TagIgnore.ignored(real)) continue;
             ids.add(real);
             names.add(name);
             if (ids.size() >= 100) break;
@@ -216,7 +216,7 @@ public final class TagAlert {
 
     // ------------------------------------------------------------------ developer check
 
-    private static UUID devId(String name) {
+    public static UUID devId(String name) {
         return UUID.nameUUIDFromBytes(name.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 

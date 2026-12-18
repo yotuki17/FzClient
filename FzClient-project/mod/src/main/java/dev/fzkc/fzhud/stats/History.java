@@ -85,16 +85,22 @@ public final class History {
         }
     }
 
-    /** Starting values for a period, and the time of the oldest snapshot used (later than the start = partial). */
+    /** One game's starting values for a period. */
     public static final class Base {
+        /** The values, named as in {@link PlayerData} ("bw.w"), with the Bed Wars experience when it was recorded. */
         public final Map<String, Long> counters;
+        /** When the snapshot they come from was taken: the numbers really start there, not at the period's start. */
         public final long since;
+        /** The recording began after the period's start: these are not its full numbers. */
         public final boolean partial;
+        /** Some numbers are missing in that snapshot and start at a later one, from this time; 0 for none. */
+        public final long late;
 
-        Base(Map<String, Long> counters, long since, boolean partial) {
+        Base(Map<String, Long> counters, long since, boolean partial, long late) {
             this.counters = counters;
             this.since = since;
             this.partial = partial;
+            this.late = late;
         }
     }
 
@@ -131,40 +137,58 @@ public final class History {
         dirty = true;
     }
 
-    /** Starting values for {@code period}, or null when there is nothing older than right now. */
-    public static synchronized Base base(UUID id, Period period) {
+    /**
+     * Starting values of one game for {@code period}, or null when the game was never recorded. They come from the
+     * last snapshot before the start that has this game (some sources know only some games), else from the first one
+     * after it. {@code now}: the game's counters of today; one the snapshot does not have starts where it first appears.
+     */
+    static synchronized Base base(UUID id, Period period, Game game, Map<String, Long> now) {
         load();
         Player p = PLAYERS.get(id.toString().replace("-", ""));
-        if (p == null || p.snaps.isEmpty()) return null;
+        if (p == null) return null;
         long start = period.start();
-        Map<String, Long> out = new HashMap<>();
-        long since = Long.MAX_VALUE;
-        // each counter: the last value from before the start, else the first one seen after it
-        Map<String, Long> before = new HashMap<>(), after = new HashMap<>();
-        Map<String, Long> afterT = new HashMap<>();
-        long beforeT = Long.MIN_VALUE;
-        for (Snap s : p.snaps) {
-            if (s.t <= start) {
-                before.putAll(s.c);
-                beforeT = Math.max(beforeT, s.t);
-            } else {
-                for (Map.Entry<String, Long> e : s.c.entrySet()) {
-                    if (!after.containsKey(e.getKey())) {
-                        after.put(e.getKey(), e.getValue());
-                        afterT.put(e.getKey(), s.t);
-                    }
+        int from = -1;
+        for (int i = 0; i < p.snaps.size(); i++) {
+            Snap s = p.snaps.get(i);
+            if (s.t > start && from >= 0) break;
+            for (String k : now.keySet()) {
+                if (!game.states.contains(k) && s.c.containsKey(game.key + "." + k)) {
+                    from = i;
+                    break;
                 }
             }
         }
-        boolean partial = false;
-        for (String k : after.keySet()) if (!before.containsKey(k)) {
-            out.put(k, after.get(k));
-            since = Math.min(since, afterT.get(k));
-            partial = true;
+        if (from < 0) return null;
+        Snap first = p.snaps.get(from);
+        Map<String, Long> out = new HashMap<>();
+        long late = 0;
+        for (String k : now.keySet()) {
+            String key = game.key + "." + k;
+            Long v = first.c.get(key);
+            // (a level or a streak of another time would not fit the rest)
+            for (int i = from + 1; v == null && !game.states.contains(k) && i < p.snaps.size(); i++) {
+                v = p.snaps.get(i).c.get(key);
+                if (v != null) late = Math.max(late, p.snaps.get(i).t);
+            }
+            if (v != null) out.put(key, v);
         }
-        out.putAll(before);
-        if (!partial) since = start;
-        return new Base(out, since, partial);
+        Long exp = first.c.get(PlayerData.BW_EXP);
+        if (exp != null) out.put(PlayerData.BW_EXP, exp);
+        return new Base(out, first.t, first.t > start, late);
+    }
+
+    /** DevTest: a made-up snapshot from {@code ago} ms ago with these counters (null: forgets the player again). */
+    public static synchronized void devPut(UUID id, long ago, Map<String, Long> counters) {
+        load();
+        PLAYERS.remove(id.toString().replace("-", ""));
+        if (counters != null) devAdd(id, ago, counters);
+    }
+
+    /** DevTest: one more snapshot, newer than the others. */
+    public static synchronized void devAdd(UUID id, long ago, Map<String, Long> counters) {
+        Player p = PLAYERS.computeIfAbsent(id.toString().replace("-", ""), k -> new Player());
+        p.name = "dev";
+        p.snaps.add(new Snap(System.currentTimeMillis() - ago, new HashMap<>(counters)));
     }
 
     /** Called every few seconds: writes the file when something changed (at most once a minute). */

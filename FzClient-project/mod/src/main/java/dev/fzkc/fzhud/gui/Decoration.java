@@ -45,6 +45,13 @@ public final class Decoration {
         paint(vw, vh, alpha);
     }
 
+    /** Where {@link #corner} draws (x, y, w, h), so a screen can keep clear of it; null when it does not. */
+    static float[] cornerRect(float vw, float vh) {
+        if (!inFzMenus()) return null;
+        float s = Modules.uiLogoSize.get() / 100f;
+        return new float[]{Ui.menuOnRight() ? 10 : vw - 124 * s, vh - 35 * s, 118 * s, 30 * s};
+    }
+
     /** Minecraft's own screens. */
     public static void draw(GuiScreen gui) {
         if (gui == null || !applies(gui) || !everywhere()) return;

@@ -49,6 +49,10 @@ final class Http {
                 }
             }
             int code = c.getResponseCode();
+            if ("Hypixel".equals(service)) {
+                StatsApi.onHypixelRate(c.getHeaderFieldInt("RateLimit-Limit", -1), c.getHeaderFieldInt("RateLimit-Remaining", -1),
+                        c.getHeaderFieldInt("RateLimit-Reset", -1));
+            }
             if (code != 200) throw new Status(service, code);
             try (InputStream in = c.getInputStream()) {
                 ByteArrayOutputStream buf = new ByteArrayOutputStream(8192);

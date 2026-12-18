@@ -361,16 +361,199 @@ public final class Watchlist {
         return usable() && !PRESENT.isEmpty();
     }
 
-    /** Tester-only for now: on, and the server said this account is a tester or above. */
+    /** On (for everyone; it was tester-only at first). */
     public static boolean usable() {
-        return Modules.watchlist.enabled && dev.fzkc.fzhud.integration.FzUsers.tester();
+        return Modules.watchlist.enabled;
     }
 
-    /** Tells a non-tester why the command does nothing; true when they may go on. */
-    public static boolean testerCheck(Minecraft mc) {
-        if (dev.fzkc.fzhud.integration.FzUsers.tester()) return true;
-        say(mc, "§c" + Lang.t("この機能はテスター以上だけ使えます") + " §8(" + Lang.t("Discord と連携して、テスターのロールが必要です") + ")");
-        return false;
+    // ------------------------------------------------------------------ for the tab list, /pv and the party check
+
+    /** The list entry for this player ({note} with the name it is listed under), or null. */
+    private static Entry find(UUID id, String name) {
+        if (!usable()) return null;
+        load();
+        if (LIST.isEmpty()) return null;
+        synchronized (Watchlist.class) {
+            return match(id, name);
+        }
+    }
+
+    /** True when this player (real account) is on the list. */
+    public static boolean listed(UUID id, String name) {
+        return find(id, name) != null;
+    }
+
+    /** The note for this player ("" when there is none), or null when they are not on the list. */
+    public static String note(UUID id, String name) {
+        Entry e = find(id, name);
+        return e == null ? null : e.note;
+    }
+
+    /**
+     * " [WL] note" after a name in the tab list ("" for everyone else). A nick counts once denicked, like the alert.
+     */
+    public static String tabLabel(NetworkPlayerInfo info) {
+        if (!Modules.watchTab.get() || info == null || info.getGameProfile() == null) return "";
+        String name = info.getGameProfile().getName();
+        UUID id = info.getGameProfile().getId();
+        Entry e;
+        if (Denick.isNick(info)) {
+            Denick.Real real = Modules.watchDenick.get() ? Denick.real(name) : null;
+            e = real == null ? null : find(real.id, real.name);
+        } else {
+            e = find(id, name);
+        }
+        if (e == null) return "";
+        String note = e.note.length() > 24 ? e.note.substring(0, 23) + "…" : e.note;
+        return " §8[§cWL§8]" + (note.isEmpty() ? "" : " §e" + note);
+    }
+
+    /** The /pv line ("Watchlist - note"), or null when the player is not on the list or the setting is off. */
+    public static String pvText(UUID id, String name) {
+        if (!Modules.watchTab.get()) return null;
+        String note = note(id, name);
+        if (note == null) return null;
+        return "§c" + Lang.t("ウォッチリスト") + (note.isEmpty() ? "" : " §8- §e" + note);
+    }
+
+    // ------------------------------------------------------------------ /watch import
+
+    /** The file /watch import reads when no file is named (one name or UUID per line, a note may follow). */
+    static File importFile(String name) {
+        File dir = new File(Minecraft.getMinecraft().mcDataDir, "config");
+        if (name == null || name.isEmpty()) return new File(dir, "fzclient-watchlist-import.txt");
+        // only a file name inside the config folder (no folders, no paths elsewhere)
+        String clean = new File(name).getName();
+        return new File(dir, clean);
+    }
+
+    /** One line of an import file read: {name or null, uuid or null, note}. */
+    static Object[] parseLine(String raw) {
+        String line = raw.trim();
+        if (line.isEmpty() || line.startsWith("#") || line.startsWith("//")) return null;
+        String first, rest;
+        int cut = -1;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c == ' ' || c == '\t' || c == ',' || c == ';') { cut = i; break; }
+        }
+        first = cut < 0 ? line : line.substring(0, cut);
+        rest = cut < 0 ? "" : line.substring(cut + 1).replaceFirst("^[\\s,;]+", "").trim();
+        if (rest.length() > 64) rest = rest.substring(0, 64);
+        String hex = first.replace("-", "");
+        if (hex.matches("[0-9a-fA-F]{32}")) {
+            UUID id = UUID.fromString(hex.replaceFirst("(\\w{8})(\\w{4})(\\w{4})(\\w{4})(\\w{12})", "$1-$2-$3-$4-$5"));
+            return new Object[]{null, id, rest};
+        }
+        if (first.matches("\\w{1,16}")) return new Object[]{first, null, rest};
+        return new Object[]{null, null, null};   // not a player
+    }
+
+    /**
+     * Adds every player of the file (in the background: UUIDs need Mojang for the name). Names already listed keep
+     * their entry (a note in the file is added when they had none). Tells the result in the chat.
+     */
+    static void importFrom(final Minecraft mc, final File f) {
+        if (!f.isFile()) {
+            say(mc, "§c" + Lang.t("ファイルがありません") + ": §7config/" + f.getName()
+                    + " §8(" + Lang.t("1 行に 1 人、名前か UUID。後ろにメモも書けます") + ")");
+            return;
+        }
+        final List<String> lines;
+        try {
+            lines = Files.readAllLines(f.toPath(), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            say(mc, "§c" + Lang.t("ファイルを読めませんでした") + ": " + e.getMessage());
+            return;
+        }
+        say(mc, "§7" + Lang.f("{0} を読み込んでいます…", f.getName()));
+        Thread t = new Thread(() -> {
+            final List<Object[]> found = new ArrayList<Object[]>();
+            int bad = 0;
+            for (String raw : lines) {
+                if (found.size() >= 500) break;
+                Object[] p = parseLine(raw.replace("﻿", ""));
+                if (p == null) continue;
+                if (p[0] == null && p[1] == null) { bad++; continue; }
+                if (p[0] == null) {
+                    String n = nameOfId((UUID) p[1]);
+                    if (n == null) { bad++; continue; }
+                    p[0] = n;
+                }
+                found.add(p);
+            }
+            final int skipped = bad;
+            mc.addScheduledTask(() -> {
+                int added = 0, had = 0;
+                synchronized (Watchlist.class) {
+                    load();
+                    for (Object[] p : found) {
+                        String name = (String) p[0], note = (String) p[2];
+                        String key = name.toLowerCase(Locale.ROOT);
+                        Entry old = LIST.get(key);
+                        if (old == null && p[1] != null) old = match((UUID) p[1], null);
+                        if (old != null) {
+                            if (old.note.isEmpty() && note != null && !note.isEmpty()) old.note = note;
+                            if (old.id == null && p[1] != null) old.id = (UUID) p[1];
+                            had++;
+                            continue;
+                        }
+                        LIST.put(key, new Entry(name, (UUID) p[1], note));
+                        PRESENT.remove(key);
+                        added++;
+                    }
+                }
+                save();
+                hud = null;
+                say(mc, "§a" + Lang.f("{0} 人を追加しました", added) + " §7(" + Lang.f("前からいた人 {0}", had)
+                        + (skipped > 0 ? ", " + Lang.f("読めなかった行 {0}", skipped) : "") + ")");
+            });
+        }, "FzClient-WatchImport");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** DevTest: the name for a UUID used by the import instead of Mojang (null = ask Mojang). */
+    public static volatile Map<UUID, String> devNames;
+
+    /** The current name of an account (Mojang's session server), or null. Off the game thread. */
+    private static String nameOfId(UUID id) {
+        Map<UUID, String> dev = devNames;
+        if (dev != null) return dev.get(id);
+        try {
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(
+                    "https://sessionserver.mojang.com/session/minecraft/profile/" + id.toString().replace("-", "")).openConnection();
+            c.setConnectTimeout(6000);
+            c.setReadTimeout(8000);
+            c.setRequestProperty("User-Agent", "FzClient/" + Branding.VERSION);
+            if (c.getResponseCode() != 200) return null;
+            try (Reader r = new java.io.InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8)) {
+                JsonObject o = new JsonParser().parse(r).getAsJsonObject();
+                String n = o.has("name") ? o.get("name").getAsString() : null;
+                return n != null && n.matches("\\w{1,16}") ? n : null;
+            } finally {
+                Thread.sleep(200);   // a big file: Mojang is not asked too fast
+            }
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** DevTest: the list as "name|uuid|note" lines, and a way to empty it (the test's own config only). */
+    public static synchronized List<String> devDump() {
+        load();
+        List<String> out = new ArrayList<String>();
+        for (Entry e : LIST.values()) out.add(e.name + "|" + e.id + "|" + e.note);
+        return out;
+    }
+
+    public static synchronized void devClear() {
+        load();
+        LIST.clear();
+        PRESENT.clear();
+        MISSING.clear();
+        hud = null;
+        save();
     }
 
     /** The names on the list (for tab completion elsewhere). */
@@ -388,7 +571,7 @@ public final class Watchlist {
 
         @Override public List<String> getCommandAliases() { return Collections.singletonList("fzwatch"); }
 
-        @Override public String getCommandUsage(ICommandSender sender) { return "/watch <add|remove|list|note|where> [name] [memo]"; }
+        @Override public String getCommandUsage(ICommandSender sender) { return "/watch <add|remove|list|note|where|import> [name] [memo]"; }
 
         @Override public int getRequiredPermissionLevel() { return 0; }
 
@@ -396,8 +579,11 @@ public final class Watchlist {
 
         @Override
         public List<String> addTabCompletionOptions(ICommandSender sender, String[] args, BlockPos pos) {
-            if (!dev.fzkc.fzhud.integration.FzUsers.tester()) return null;   // tester-only
-            if (args.length == 1) return getListOfStringsMatchingLastWord(args, "add", "remove", "list", "note", "where");
+            if (args.length == 1) {
+                if (dev.fzkc.fzhud.integration.FzUsers.tester())   // where stays tester-only
+                    return getListOfStringsMatchingLastWord(args, "add", "remove", "list", "note", "where", "import");
+                return getListOfStringsMatchingLastWord(args, "add", "remove", "list", "note", "import");
+            }
             if (args.length == 2) {
                 String sub = args[0].toLowerCase(Locale.ROOT);
                 load();
@@ -424,7 +610,6 @@ public final class Watchlist {
         @Override
         public void processCommand(ICommandSender sender, String[] args) {
             Minecraft mc = Minecraft.getMinecraft();
-            if (!testerCheck(mc)) return;
             load();
             String sub = args.length == 0 ? "list" : args[0].toLowerCase(Locale.ROOT);
             if (sub.equals("add") && args.length >= 2) {
@@ -479,6 +664,8 @@ public final class Watchlist {
                     say(mc, "§7" + Lang.t("リストは空です") + "  §8(/watch add <" + Lang.t("名前") + ">)");
                     return;
                 }
+                // checked once here, so a non-tester (or no key) gets one error line, not one per name
+                if (!dev.fzkc.fzhud.stats.PlayerStatus.canLookUp()) return;
                 int n = 0;
                 for (String name : names()) {
                     if (n++ >= 10) {   // 3 Hypixel requests each: keep well under the key's limit
@@ -489,9 +676,12 @@ public final class Watchlist {
                 }
             } else if (sub.equals("list")) {
                 list(mc);
+            } else if (sub.equals("import")) {
+                importFrom(mc, importFile(args.length >= 2 ? args[1] : null));
             } else {
                 say(mc, "§7/watch add <" + Lang.t("名前") + "> [" + Lang.t("メモ") + "]  §8|  §7/watch remove <" + Lang.t("名前")
-                        + ">  §8|  §7/watch note <" + Lang.t("名前") + "> [" + Lang.t("メモ") + "]  §8|  §7/watch list");
+                        + ">  §8|  §7/watch note <" + Lang.t("名前") + "> [" + Lang.t("メモ") + "]  §8|  §7/watch list  §8|  §7/watch import ["
+                        + Lang.t("ファイル") + "]");
             }
         }
 

@@ -63,11 +63,34 @@ public final class Sessions {
         version++;
     }
 
+    /** The refresh button of /pv: this player's periods are asked again (the old numbers stay until then). */
+    public static void again(UUID id) {
+        for (History.Period p : History.Period.values()) {
+            Entry e = CACHE.get(id + "|" + p);
+            if (e != null && !e.loading) e.at = 0;
+        }
+        version++;
+    }
+
     static String auroraKey() { return Modules.denickAuroraKey.get().trim(); }
 
     static String urchinKey() { return Modules.statsCoralKey.get().trim(); }
 
-    public static boolean available() { return !urchinKey().isEmpty() || !auroraKey().isEmpty(); }
+    /** DevTest: made-up answers are in the cache ({@link #devPut}); nobody is asked. */
+    private static boolean dev;
+
+    public static void devPut(UUID id, History.Period p, Map<String, Long> delta, long ago) {
+        dev = delta != null;
+        Entry e = new Entry();
+        long now = System.currentTimeMillis();
+        if (dev) e.result = new Result(delta, now - ago, now, "Urchin");
+        e.at = now;
+        if (dev) CACHE.put(id + "|" + p, e);
+        else CACHE.remove(id + "|" + p);
+        version++;
+    }
+
+    public static boolean available() { return dev || !urchinKey().isEmpty() || !auroraKey().isEmpty(); }
 
     private static String urchinDuration(History.Period p) {
         switch (p) {
@@ -107,7 +130,7 @@ public final class Sessions {
         if (period == History.Period.TOTAL || !available()) return null;
         Entry e = CACHE.computeIfAbsent(id + "|" + period, k -> new Entry());
         long now = System.currentTimeMillis();
-        boolean old = e.result == null ? now - e.at > RETRY_MS : now - e.at > FRESH_MS;
+        boolean old = !dev && (e.result == null ? now - e.at > RETRY_MS : now - e.at > FRESH_MS);
         if (old && !e.loading) {
             e.loading = true;
             POOL.execute(() -> load(id, period, e));

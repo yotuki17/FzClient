@@ -233,8 +233,15 @@ public class ChatStats {
         int unknown = 0, shown = 0;
         String lastTeam = null;
         java.util.Map<UUID, String> tagged = new java.util.LinkedHashMap<>();
+        int weakHidden = 0;
+        Game startGame = Stats.current != null ? Stats.current : Game.BEDWARS;
         for (int i : order) {
             if (shown >= 24) break;
+            UUID wid = lineIds.get(i);
+            if (wid != null && weak(StatsApi.get(wid, starters.get(i).name), wid, startGame)) {   // under the FKDR floor
+                weakHidden++;
+                continue;
+            }
             String team = teamOf.get(starters.get(i).name);
             if (!noTeams && lastTeam != null && !team.equals(lastTeam)) mc.thePlayer.addChatMessage(new ChatComponentText("§8 "));
             lastTeam = team;
@@ -246,6 +253,9 @@ public class ChatStats {
             mc.thePlayer.addChatMessage(new ChatComponentText(l));
             if (lineIds.get(i) != null && l.contains(" §c⚠ ")) tagged.put(lineIds.get(i), starters.get(i).name);
             shown++;
+        }
+        if (weakHidden > 0) {
+            mc.thePlayer.addChatMessage(new ChatComponentText("§8▪ §7" + Lang.f("ほか {0} 人 (FKDR {1} 未満)", weakHidden, floorText())));
         }
         TagAlert.startList(tagged);   // a tag in the list: the tag sound rings
         LOG.info("game start list: " + shown + " players, " + unknown + " without stats, " + teams.size() + " teams, my team " + myTeam);
@@ -424,6 +434,7 @@ public class ChatStats {
         Game g = Stats.current != null ? Stats.current : Game.BEDWARS;
         java.util.Map<String, Long> c = Stats.shown(d, g);
         if (c.isEmpty()) return "";
+        if (weak(d, id, g)) return Tags.loading(id) ? null : "";   // under the FKDR floor (a tag may still come)
         StringBuilder sb = new StringBuilder("§8[");
         String star = g.tabPrefix(c);
         if (!star.isEmpty()) sb.append(star.replace("[", "").replace("]", ""));
@@ -458,6 +469,8 @@ public class ChatStats {
         Game g = Stats.current != null ? Stats.current : Game.BEDWARS;
         java.util.Map<String, Long> c = Stats.shown(d, g);
         if (c.isEmpty()) return "";
+        // under the FKDR floor: no line (the start list leaves them out itself, with a count)
+        if (cols == 1 && weak(d, id, g)) return Tags.loading(id) ? null : "";
         StringBuilder sb = new StringBuilder(head);
         String star = g.tabPrefix(c);
         if (!star.isEmpty()) sb.append(star).append(" §r");
@@ -472,9 +485,31 @@ public class ChatStats {
         }
         if (cols > 1) {
             List<Tags.Tag> tags = Tags.get(id);
-            if (!tags.isEmpty()) sb.append(" §c⚠ ").append(tags.get(0).text);
+            if (!tags.isEmpty() && !TagIgnore.ignored(id)) sb.append(" §c⚠ ").append(tags.get(0).text);
+            if (Modules.watchTab.get() && dev.fzkc.fzhud.feature.Watchlist.listed(id, d.name)) sb.append(" §8[§cWL§8]");   // your own Watchlist
         }
         return sb.toString();
+    }
+
+    /**
+     * Under the "FKDR floor" of the chat settings (Bed Wars only, 0 = off): their stats are left out of the chat.
+     * Tagged players (unless /tagignore) and Watchlist players always stay; unknown numbers stay too.
+     */
+    public static boolean weak(PlayerData d, UUID id, Game g) {
+        double min = Modules.statsChatMinFkdr.get();
+        if (min <= 0 || g != Game.BEDWARS || d == null || d.nicked || id == null) return false;
+        java.util.Map<String, Long> c = Stats.shown(d, g);
+        Long fk = c.get("fk"), fd = c.get("fd");
+        if (fk == null) return false;
+        double fkdr = fk / (double) Math.max(1L, fd == null ? 0L : fd);
+        if (fkdr + 1e-9 >= min) return false;
+        if (!Tags.get(id).isEmpty() && !TagIgnore.ignored(id)) return false;
+        return !dev.fzkc.fzhud.feature.Watchlist.listed(id, d.name);
+    }
+
+    private static String floorText() {
+        double v = Modules.statsChatMinFkdr.get();
+        return v == Math.floor(v) ? String.valueOf((long) v) : String.valueOf(v);
     }
 
     /** The last colour code of the player's team prefix ("§c" for red), or null when there is no team colour. */
@@ -509,7 +544,7 @@ public class ChatStats {
     }
 
     private void watchTags(UUID id, String name) {
-        if (warned.contains(id)) return;
+        if (warned.contains(id) || TagIgnore.ignored(id)) return;
         for (TagWatch w : tagWatch) if (w.id.equals(id)) return;
         List<Tags.Tag> tags = Tags.get(id);
         if (!tags.isEmpty()) warn(name, tags);

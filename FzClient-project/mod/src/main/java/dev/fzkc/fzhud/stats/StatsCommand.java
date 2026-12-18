@@ -165,9 +165,11 @@ public class StatsCommand extends CommandBase {
         if (game == Game.BEDWARS) Sessions.get(id, period);
         // /pv always fetches this player again (a copy from the last few seconds is reused)
         StatsApi.fetchFresh(id, name, (d, stale) -> {
+            // a hidden winstreak: Aurora's estimate is printed with the rest
+            if (game == Game.BEDWARS && !d.nicked && d.of(Game.BEDWARS).get("ws") == null) WsEstimate.prefetch(id);
             // give the tags a moment (they are fetched in parallel), then print everything together
             new Thread(() -> {
-                for (int i = 0; i < 40 && (Tags.loading(id) || Sessions.loading(id, period)); i++) {
+                for (int i = 0; i < 40 && (Tags.loading(id) || Sessions.loading(id, period) || WsEstimate.loading(id)); i++) {
                     try {
                         Thread.sleep(100);
                     } catch (InterruptedException e) {
@@ -195,10 +197,35 @@ public class StatsCommand extends CommandBase {
         /** "(recorded since ...)", or null. */
         public final String note;
 
+        // the same numbers unformatted, for the cards of the window (see PvCards)
+        /** The period's counters (for all time: the totals), null with a message. */
+        Map<String, Long> shown;
+        /** When the period started and ended, 0 for all time or when it is not known. */
+        long start, end;
+        /** The recording began after the period's start: these are not its full numbers. */
+        boolean partial;
+        /** The change list of raw fields they came from (every mode is in it), or null. */
+        Sessions.Result result;
+        /** Bed Wars experience gained in the period, or null. */
+        Long exp;
+        /** The note without the times, which the window shows in a card of their own, or null. */
+        public String shortNote;
+
         View(List<String[]> rows, String message, String note) {
             this.rows = rows;
             this.message = message;
             this.note = note;
+            this.shortNote = note;
+        }
+
+        /** DevTest. */
+        public boolean devPartial() { return partial; }
+
+        private View counters(Map<String, Long> shown, long start, long end) {
+            this.shown = shown;
+            this.start = start;
+            this.end = end;
+            return this;
         }
     }
 
@@ -211,7 +238,7 @@ public class StatsCommand extends CommandBase {
         if (d.nicked) return new View(none, "§c" + Lang.t("Hypixel にこの名前のデータがありません（ニックネームの可能性が高い）"), null);
         if (mode == null) mode = Game.Mode.OVERALL;
         if (!mode.overall()) {
-            Map<String, Long> m = d.of(game, mode);
+            Map<String, Long> m = WsEstimate.with(d, game, mode, d.of(game, mode), true);
             // Bordic keeps only a few per-mode numbers (no wins): a card full of "?" helps nobody
             if (m.isEmpty() || "Bordic".equals(d.source) && !m.containsKey("w")) {
                 if ("Bordic".equals(d.source)) {
@@ -224,9 +251,9 @@ public class StatsCommand extends CommandBase {
                 if (a != null) return a;
                 return new View(none, "§7" + Lang.t("モード別の 過去24時間・7日・30日は Bed Wars で Urchin か Aurora のキーがある時だけです"), null);
             }
-            return new View(game.chat(m, m, false), null, null);
+            return new View(game.chat(m, m, false), null, null).counters(m, 0, 0);
         }
-        Map<String, Long> now = d.of(game);
+        Map<String, Long> now = WsEstimate.with(d, game, null, d.of(game), true);
         if (now.isEmpty()) {
             if ("Bordic".equals(d.source) && game != Game.BEDWARS && game != Game.DUELS) {
                 return new View(none, "§e" + Lang.t("このゲームの統計は Bordic にありません（Overlay → データ・API で Hypixel API か Bedlify に）"), null);
@@ -234,23 +261,39 @@ public class StatsCommand extends CommandBase {
             return new View(none, "§7" + Lang.t("このゲームの記録がありません"), null);
         }
         Map<String, Long> shown = now;
-        String note = null;
+        String note = null, brief = null;
+        History.Base base = null;
         if (period != History.Period.TOTAL) {
             View a = aurora(d, game, Game.Mode.OVERALL, period, now);
             if (a != null) return a;
-            History.Base base = History.base(d.id, period);
+            base = History.base(d.id, period, game, now);
             if (base == null) {
                 return new View(none, "§7" + Lang.t("まだ記録がありません。今から記録するので、次からこの期間の数字が出ます。"), null);
             }
             shown = game.minus(now, game.slice(base.counters));
-            if (base.partial) {
-                note = Lang.f("（{0} からの記録）", new SimpleDateFormat("M/d HH:mm").format(new Date(base.since)));
+            // the recording began later, or the last look before the start was well before it
+            SimpleDateFormat f = new SimpleDateFormat("M/d HH:mm");
+            String why = game == Game.BEDWARS ? Sessions.error(d.id, period) : null, some = null;
+            if (base.late > 0) some = Lang.f("一部の数字は {0} から", f.format(new Date(base.late)));
+            if (base.partial || period.start() - base.since > 3600_000L) {
+                note = Lang.f("（{0} からの記録）", f.format(new Date(base.since)));
             }
-            String why = game == Game.BEDWARS ? Sessions.error(d.id, period) : null;
-            if (why != null) note = (note == null ? "" : note + "  ") + Lang.t(why);
+            note = join(join(note, some), why == null ? null : Lang.t(why));
+            // the window has the start on a card already (when some time has passed since then)
+            brief = base.since < d.dataAt ? join(base.partial ? Lang.t("途中からの記録") : some, why == null ? null : Lang.t(why)) : note;
         }
-        return new View(game.chat(shown, now, period != History.Period.TOTAL), null, note);
+        View v = new View(game.chat(shown, now, period != History.Period.TOTAL), null, note)
+                .counters(shown, base == null ? 0 : base.since, base == null ? 0 : d.dataAt);
+        if (base != null) {
+            v.shortNote = brief;
+            v.partial = base.partial;
+            Long was = base.counters.get(PlayerData.BW_EXP), xp = d.bedwarsExp();
+            if (game == Game.BEDWARS && was != null && xp != null) v.exp = Math.max(0, xp - was);
+        }
+        return v;
     }
+
+    private static String join(String a, String b) { return a == null ? b : b == null ? a : a + "  " + b; }
 
     /**
      * Bed Wars changes from Aurora (null when there is no Aurora key, it is not Bed Wars, or Aurora has no
@@ -268,7 +311,19 @@ public class StatsCommand extends CommandBase {
                 ? new SimpleDateFormat("M/d HH:mm").format(new Date(r.start)) + " 〜 " + new SimpleDateFormat("M/d HH:mm").format(new Date(r.end > 0 ? r.end : System.currentTimeMillis()))
                 : "";
         String note = r.source + (range.isEmpty() ? "" : " · " + range) + ("Aurora".equals(r.source) ? " · " + Lang.t("1時間ごとに更新") : "");
-        return new View(game.chat(diff, now, true), null, note);
+        View v = new View(game.chat(diff, now, true), null, note).counters(diff, r.start, r.end);
+        v.shortNote = r.source + ("Aurora".equals(r.source) ? " | " + Lang.t("1時間ごとに更新") : "");
+        v.result = r;
+        v.exp = r.delta.get("Experience");
+        // a field that did not change is missing: without a single game that is "nothing gained", else it is not known
+        if (v.exp == null && !r.delta.containsKey("bedwars_level") && idle(game.fromDelta(r.delta, Game.Mode.OVERALL, now))) v.exp = 0L;
+        return v;
+    }
+
+    /** Nothing was played in these Bed Wars changes. */
+    private static boolean idle(Map<String, Long> c) {
+        for (String k : new String[]{"w", "l", "fk", "fd", "k", "d", "bb", "bl"}) if (c.get(k) != null && c.get(k) > 0) return false;
+        return true;
     }
 
     private static void print(PlayerData d, Game game, Game.Mode mode, History.Period period) {
@@ -278,7 +333,7 @@ public class StatsCommand extends CommandBase {
         View v = view(d, game, mode, period);
         if (v.message != null) {
             say("  " + v.message);
-            tags(d.id);
+            tags(d.id, d.name);
             if (!d.nicked) buttons(d, game, period);
             return;
         }
@@ -292,11 +347,13 @@ public class StatsCommand extends CommandBase {
             say(sb.toString());
         }
         if (note != null) say("  §8" + note);
-        tags(d.id);
+        tags(d.id, d.name);
         buttons(d, game, period);
     }
 
-    private static void tags(UUID id) {
+    private static void tags(UUID id, String name) {
+        String wl = dev.fzkc.fzhud.feature.Watchlist.pvText(id, name);
+        if (wl != null) say("  " + wl);
         for (Tags.Tag t : Tags.get(id)) say("  §7" + t.source + ": " + t.text);
         for (String p : Tags.problems(id)) say("  §8" + p);
         String hp = StatsApi.hypixelProblem();

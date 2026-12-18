@@ -36,14 +36,24 @@ public final class PlayerStatus {
         return t;
     });
 
+    /** True when /where may run (tester and a Hypixel key); otherwise says why in the chat (once) and returns false. */
+    public static boolean canLookUp() {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (!dev.fzkc.fzhud.integration.FzUsers.tester()) {   // /where stays tester-only (the Watchlist is for everyone now)
+            say(mc, "§c" + Lang.t("この機能はテスター以上だけ使えます") + " §8(" + Lang.t("Discord と連携して、テスターのロールが必要です") + ")");
+            return false;
+        }
+        if (StatsApi.hypixelKey().isEmpty()) {
+            say(mc, "§c" + Lang.t("Hypixel API キーがありません。Overlay の設定の「Hypixel API キー」に入れると使えます"));
+            return false;
+        }
+        return true;
+    }
+
     /** Looks one player up in the background and writes the answer in the chat. */
     public static void show(String name) {
         Minecraft mc = Minecraft.getMinecraft();
-        if (!dev.fzkc.fzhud.feature.Watchlist.testerCheck(mc)) return;   // tester-only, like the Watchlist
-        if (StatsApi.hypixelKey().isEmpty()) {
-            say(mc, "§c" + Lang.t("Hypixel API キーがありません。Overlay の設定の「Hypixel API キー」に入れると使えます"));
-            return;
-        }
+        if (!canLookUp()) return;
         if (!name.matches("\\w{1,16}")) {
             say(mc, "§c" + Lang.t("名前が正しくありません") + ": " + name);
             return;

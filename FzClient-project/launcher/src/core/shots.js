@@ -47,8 +47,15 @@ function thumbnail(full) {
   return buf;
 }
 
-/** A picture from 1 s into the clip (or its first one), made once with ffmpeg; null without ffmpeg. */
+/** The pictures being made now: a notice and the game's title menu ask for the same new clip at once. */
+const making = new Map();
 function clipThumbnail(full) {
+  if (!making.has(full)) making.set(full, makeClipThumbnail(full).finally(() => making.delete(full)));
+  return making.get(full);
+}
+
+/** A picture from 1 s into the clip (or its first one), made once with ffmpeg; null without ffmpeg. */
+async function makeClipThumbnail(full) {
   const cached = path.join(thumbDir(), thumbKey(full) + '.v.jpg');
   if (fs.existsSync(cached)) return Promise.resolve(fs.readFileSync(cached));
   const exe = ffmpeg();

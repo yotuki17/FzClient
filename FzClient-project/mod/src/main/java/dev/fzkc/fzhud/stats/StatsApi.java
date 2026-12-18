@@ -3,6 +3,7 @@ package dev.fzkc.fzhud.stats;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.fzkc.fzhud.util.Lang;
 import dev.fzkc.fzhud.Modules;
 
 import java.util.ArrayList;
@@ -132,7 +133,7 @@ public final class StatsApi {
     }
 
     /** /pv: a copy fetched fresh this recently is shown again (several clicks on the chat buttons, one request). */
-    private static final long PV_REUSE_MS = 30_000L;
+    private static final long PV_REUSE_MS = 30_000L, PV_FORCE_MS = 3_000L;
     /** When each player was last fetched fresh for /pv. */
     private static final Map<UUID, Long> pvAt = new ConcurrentHashMap<>();
     private static final org.apache.logging.log4j.Logger LOG = org.apache.logging.log4j.LogManager.getLogger("FzClient-Stats");
@@ -159,11 +160,16 @@ public final class StatsApi {
      * when there is nothing to show.
      */
     public static void fetchFresh(UUID id, String name, java.util.function.BiConsumer<PlayerData, String> done, Consumer<String> failed) {
+        fetchFresh(id, name, false, done, failed);
+    }
+
+    /** force: the refresh button, which does not take the copy of the last 30 seconds (only of the last 3). */
+    public static void fetchFresh(UUID id, String name, boolean force, java.util.function.BiConsumer<PlayerData, String> done, Consumer<String> failed) {
         Entry e = CACHE.computeIfAbsent(id, k -> new Entry());
         long now = System.currentTimeMillis();
         PlayerData d = e.data;
         Long last = pvAt.get(id);
-        if (d != null && last != null && now - last < PV_REUSE_MS) {
+        if (d != null && last != null && now - last < (force ? PV_FORCE_MS : PV_REUSE_MS)) {
             LOG.info("pv refresh {}: reused ({} ms old, {})", name, now - d.fetchedAt, d.source);
             done.accept(d, null);
             return;
@@ -188,7 +194,10 @@ public final class StatsApi {
             waiting.add(p);
             pvPending.put(id, waiting);
         }
-        Source src = freshSource(now);
+        Source src = freshSource(now, force);
+        // a key is set for commands but paused (wrong key): Bordic's copy is then not what was asked for
+        boolean keyWanted = src == Source.HYPIXEL || src == Source.URCHIN
+                || chosen(true) == Source.HYPIXEL && !hypixelKey().isEmpty();
         POOL.execute(() -> {
             devPvLoads.incrementAndGet();
             PlayerData before = e.data;
@@ -197,7 +206,6 @@ public final class StatsApi {
             mine.data = before;
             boolean claimed = !e.loading;   // keeps the overlay from asking for this player at the same time
             if (claimed) e.loading = true;
-            boolean keyTried = src == Source.HYPIXEL && useHypixel() || src == Source.URCHIN && useUrchin();
             PlayerData r = null;
             String err = null;
             boolean ok = false;
@@ -209,9 +217,13 @@ public final class StatsApi {
                     e.data = r;   // the tab list and overlay get it too
                     e.error = null;
                 }
-                // a key was asked but its answer did not come (Bordic's copy came instead): not refreshed
-                boolean keyFailed = keyTried && r != null && r != before && "Bordic".equals(r.source);
-                if (keyFailed && err == null) err = src.label + ": no answer";
+                // a key was asked but its answer did not come (Bordic's copy came instead, or it was older than the
+                // one already shown, which then stayed): not refreshed
+                boolean keyFailed = keyWanted && r != null && (r == before || "Bordic".equals(r.source));
+                if (keyFailed && err == null) {
+                    String hp = hypixelProblem();
+                    err = hp != null ? Lang.t(hp) : (src == Source.BORDIC ? Source.HYPIXEL : src).label + ": no answer";
+                }
                 // a new copy, or Bordic's answer was older than the one already shown (nothing newer exists then)
                 ok = r != null && !keyFailed && (r != before || err == null && mine.failedAt > 0);
                 if (!ok && r == null) {
@@ -265,10 +277,11 @@ public final class StatsApi {
     }
 
     /** Where /pv asks: the source for commands, or a key instead of a cache when "Bordic fresh" allows it. */
-    private static Source freshSource(long now) {
+    private static Source freshSource(long now, boolean force) {
+        if (chosen(true) == Source.HYPIXEL && pvHypixel(force)) return Source.HYPIXEL;
         Source s = effective(true);
         if ((s == Source.BORDIC || s == Source.BEDLIFY) && Modules.statsBordicFresh.get()) {
-            Source k = useHypixel() ? Source.HYPIXEL : useUrchin() ? Source.URCHIN : null;
+            Source k = pvHypixel(force) ? Source.HYPIXEL : useUrchin() ? Source.URCHIN : null;
             // shares the 30 a minute of the Bordic top-ups, well inside the key's limit
             if (k != null && topUpBudget(now)) return k;
         }
@@ -385,10 +398,14 @@ public final class StatsApi {
     public static void refresh() {
         refreshedAt = System.currentTimeMillis();
         hypixelPausedUntil = 0;
+        hypixelReserveUntil = 0;
+        hypixelRefused = false;
         hypixelProblem = null;
         bedlifyPausedUntil = 0;
         urchinPausedUntil = 0;
         urchinProblem = null;
+        Guilds.refresh();
+        WsEstimate.clear();
         toppedAt.clear();
         for (Entry e : CACHE.values()) {
             e.failedAt = 0;
@@ -551,7 +568,40 @@ public final class StatsApi {
     static String hypixelKey() { return Modules.statsHypixelKey.get().trim(); }
 
     static boolean useHypixel() {
-        return !hypixelKey().isEmpty() && System.currentTimeMillis() > hypixelPausedUntil;
+        long now = System.currentTimeMillis();
+        return !hypixelKey().isEmpty() && now > hypixelPausedUntil && now > hypixelReserveUntil;
+    }
+
+    /**
+     * /pv asks the key even while the tab list and overlay are held back by the limit: it is one request, asked for
+     * by hand. Only a key Hypixel refused is left alone (until its pause is over, or the refresh button is pressed).
+     */
+    static boolean pvHypixel(boolean force) {
+        return !hypixelKey().isEmpty() && (force || !hypixelRefused || System.currentTimeMillis() > hypixelPausedUntil);
+    }
+
+    /** The last pause came from a refused key (403), not from the limit. */
+    private static volatile boolean hypixelRefused;
+    /** The key has few requests left: the background lookups use Bordic until this time, so /pv still gets through. */
+    private static volatile long hypixelReserveUntil;
+
+    /** Hypixel's answer says how many requests are left and in how many seconds the count starts again (-1: not said). */
+    static void onHypixelRate(int limit, int remaining, int reset) {
+        if (remaining < 0 || reset < 0) return;
+        int keep = limit > 0 ? Math.max(3, Math.min(30, limit / 10)) : 30;
+        long now = System.currentTimeMillis();
+        if (remaining > keep) return;
+        if (now > hypixelReserveUntil) LOG.info("Hypixel key: {} of {} requests left, background lookups wait {} s", remaining, limit, reset);
+        hypixelReserveUntil = now + Math.min(reset + 1, 300) * 1000L;
+    }
+
+    /** DevTest: background lookups and /pv may use the key now ("bg pv"). */
+    public static String devKeyUse(int limit, int remaining, int reset) {
+        hypixelReserveUntil = 0;
+        onHypixelRate(limit, remaining, reset);
+        boolean held = System.currentTimeMillis() <= hypixelReserveUntil;
+        hypixelReserveUntil = 0;
+        return held ? "held" : "free";
     }
 
     // ------------------------------------------------------------------ loading
@@ -568,23 +618,28 @@ public final class StatsApi {
             return;
         }
         String hex = id.toString().replace("-", "");
-        if (src == Source.HYPIXEL && useHypixel()) {
+        if (src == Source.HYPIXEL && (fresh || useHypixel())) {
             try {
                 String body = Http.get("Hypixel", "https://api.hypixel.net/v2/player?uuid=" + hex, "API-Key", hypixelKey());
                 accept(id, name, e, Slim.parse(body), "Hypixel");
                 hypixelProblem = null;
+                hypixelRefused = false;
                 return;
             } catch (Http.Status s) {
+                LOG.info("Hypixel key: HTTP {}{}", s.code, fresh ? " (/pv)" : "");
                 if (s.code == 403) {
+                    hypixelRefused = true;
                     hypixelProblem = "Hypixel API キーが無効です（期限切れかも）";
                     hypixelPausedUntil = System.currentTimeMillis() + 10 * 60_000L;
                 } else if (s.code == 429) {
+                    hypixelRefused = false;
                     hypixelProblem = "Hypixel API の回数制限に達しました";
                     hypixelPausedUntil = System.currentTimeMillis() + 60_000L;
                 }
             } catch (Exception ignored) {
                 // fall through to Bordic
             }
+            if (fresh && Modules.statsBordicFresh.get()) src = Source.URCHIN;   // /pv: the other key before Bordic's older copy
         }
         if (src == Source.URCHIN && useUrchin()) {
             try {

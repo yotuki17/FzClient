@@ -57,9 +57,9 @@ public final class Stats {
         Game.Mode m = mode;
         if (m != null && g == current && !lobby) {
             java.util.Map<String, Long> c = d.of(g, m);
-            if (!c.isEmpty()) return c;
+            if (!c.isEmpty()) return WsEstimate.with(d, g, m, c, false);
         }
-        return d.of(g);
+        return WsEstimate.with(d, g, null, d.of(g), false);
     }
 
     /** "DUELS_CLASSIC_DUEL" -> the Classic mode (by its queue names), null when none fits. */

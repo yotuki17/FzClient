@@ -1,6 +1,7 @@
 package dev.fzkc.fzhud.chat;
 
 import dev.fzkc.fzhud.Modules;
+import dev.fzkc.fzhud.feature.HypixelLines;
 import dev.fzkc.fzhud.render.R;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ChatLine;
@@ -537,11 +538,63 @@ public class FzChat extends GuiNewChat {
         } catch (Throwable t) {
             setLineCat = ALL;
         }
+        HypixelLines.take();
+        List<ChatLine> before = drawn();
+        ChatLine top = before.isEmpty() ? null : before.get(0);
+        int scroll = scrollPos();
         try {
             super.printChatMessageWithOptionalDeletion(component, id);
+            HypixelLines.Shown s = HypixelLines.take();
+            if (s != null && s.replaces != null) replace(s.replaces, top, scroll);
         } finally {
             inSetLine = was;
             setLineCat = wasCat;
+        }
+    }
+
+    /**
+     * Hypixel module, a countdown on one line: the new line is in the chat, the one before it goes away. Only that
+     * message and its own rows are taken out (found by the objects themselves), and a scrolled-up view keeps showing
+     * the same lines.
+     *
+     * @param top    the newest row before the new line came
+     * @param scroll the scroll position before the new line came
+     */
+    private void replace(IChatComponent old, ChatLine top, int scroll) {
+        try {
+            List<ChatLine> all = all(), drawn = drawn();
+            ChatLine full = null;
+            for (ChatLine l : all) {
+                if (l.getChatComponent() == old) {
+                    full = l;
+                    break;
+                }
+            }
+            if (full == null) return;   // cleared, or stacked into "(x2)" already
+            sync();
+            int added = 0;
+            while (added < drawn.size() && drawn.get(added) != top) added++;
+            int below = 0, row = 0, gone = 0;
+            for (java.util.Iterator<ChatLine> it = drawn.iterator(); it.hasNext(); row++) {
+                Piece p = pieces.get(it.next());
+                if (p == null || p.msg == null || p.msg.full != full) {
+                    if (gone > 0) break;   // its rows sit together
+                    continue;
+                }
+                it.remove();
+                gone++;
+                if (row < scroll + added) below++;
+            }
+            if (gone == 0) return;
+            all.remove(all.indexOf(full));
+            sync();
+            // another tab is shown: neither line is in it
+            if (scroll > 0 && getChatOpen() && !(custom() && shownTab() != ALL)) {
+                int max = Math.max(0, drawn.size() - getLineCount());
+                setScrollPos(Math.max(0, Math.min(scroll + added - below, max)));
+            }
+            if (gone >= added) dev.fzkc.fzhud.FzHud.stopChatSlide();   // no row more than before: nothing to slide in
+        } catch (Throwable ignored) {
         }
     }
 

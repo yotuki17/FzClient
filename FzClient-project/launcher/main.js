@@ -44,6 +44,8 @@ const discordLink = require('./src/core/discordlink');
 const logview = require('./src/core/logview');
 const { ModernGame } = require('./src/core/modern');
 const { VcClient } = require('./src/core/vc');
+const HUD = require('./src/core/hud');
+const { HudLayer } = require('./src/core/hudlayer');
 
 shots.registerScheme();   // fzshot: pictures for the screenshot page (must happen before "ready")
 const modsDir = () => path.join(dirs().gameDir, 'mods');
@@ -198,7 +200,7 @@ function createWindow() {
     win.show();
   });
   win.on('close', rememberSize);
-  // the hidden overlay / recording-mark windows would otherwise keep the launcher running in the background
+  // the hidden overlay / HUD windows would otherwise keep the launcher running in the background
   win.on('closed', () => app.quit());
   // links open in the normal browser, never inside the launcher
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -237,9 +239,14 @@ if (!app.requestSingleInstanceLock()) {
     createWindow();
     updater.startLauncherUpdates(send, log);
     // look for a new FzClient right away, so pressing Play does not have to wait for it
-    win.webContents.once('did-finish-load', () => updater.checkMod(bundledJar(), log, send));
+    win.webContents.once('did-finish-load', () => {
+      updater.checkMod(bundledJar(), log, send);
+      // recording's ffmpeg + helper, by itself in the background (a few seconds later: the start comes first)
+      setTimeout(() => recAuto.update(), 8000);
+      applyOfWant();
+    });
   });
-  // the overlay and the recording mark are hidden windows too: closing the launcher's window quits everything
+  // the overlay and the HUD are hidden windows too: closing the launcher's window quits everything
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', shutdown);
   app.on('will-quit', () => globalShortcut.unregisterAll());
@@ -256,7 +263,6 @@ function shutdown(event) {
   event.preventDefault();
   try { endPlay(); } catch { /* already gone */ }
   try { vc.setEnabled(false); } catch { /* the others see us gone after 30 s anyway */ }
-  if (badgeTimer) { clearInterval(badgeTimer); badgeTimer = null; }
   for (const w of BrowserWindow.getAllWindows()) { try { w.destroy(); } catch { /* gone */ } }
   // the recorder needs about 2 seconds to finish the file; anything still running after that is ended
   const game = running;
@@ -286,10 +292,11 @@ ipcMain.handle('settings:set', (e, patch) => {
   const r = settings.set(patch);
   // recording options: the running recorder starts again with them
   if (patch && play && play.capture && Object.keys(patch).some(k => /^rec/.test(k))) {
-    if (Object.keys(patch).some(k => /^rec(?!Badge|ReplaySeconds)/.test(k))) play.capture.optionsChanged();
+    if (Object.keys(patch).some(k => /^rec(?!Badge|ReplaySeconds|Enabled|PrepFail)/.test(k))) play.capture.optionsChanged();
     pushOverlay();
-    updateBadge();
   }
+  if (patch && Object.keys(patch).some(k => /^(hud|recBadge|lang)/.test(k))) hudSettingsChanged();
+  if (patch && 'recEnabled' in patch) recSwitched();
   // the log window follows the launcher's theme and language
   if (patch && 'launcherTheme' in patch) sendLog('logwin:theme', String(patch.launcherTheme || 'dark'));
   if (patch && 'lang' in patch && logWin && !logWin.isDestroyed()) logWin.webContents.reload();
@@ -563,13 +570,42 @@ ipcMain.handle('mods:remove', async (e, file) => {
 });
 
 // ---------------------------------------------------------------- OptiFine (installed through optifine.net only)
-ipcMain.handle('optifine:status', () => ({
-  installed: optifine.installed(modsDir()), latest: optifine.VERSION.replace(/_/g, ' '),
-  preset: settings.get().ofPreset || '', canRevert: optifine.hasBackup(),
-}));
+ipcMain.handle('optifine:status', () => {
+  const want = settings.get().ofWant;
+  return {
+    installed: optifine.installed(modsDir()), latest: optifine.VERSION.replace(/_/g, ' '),
+    preset: settings.get().ofPreset || '', canRevert: optifine.hasBackup(),
+    pending: typeof want === 'boolean' ? want : null,   // the switch, waiting for the game to close
+  };
+});
+/** The ON / OFF switch: renames the jar now, or (game running / starting) once the game is closed. */
+ipcMain.handle('optifine:setEnabled', (e, on) => {
+  on = !!on;
+  if (running || launching) {
+    const now = optifine.installed(modsDir());
+    settings.set({ ofWant: now && now.enabled === on ? null : on });   // back to how it is: nothing to do
+    return { pending: true };
+  }
+  settings.set({ ofWant: null });
+  return { installed: optifine.setEnabled(modsDir(), on) };
+});
+/** A switch made while the game ran: done now that it is closed (also on the next start if that failed). */
+function applyOfWant() {
+  const want = settings.get().ofWant;
+  if (typeof want !== 'boolean' || running || launching) return;
+  try {
+    if (optifine.installed(modsDir())) optifine.setEnabled(modsDir(), want);
+    settings.set({ ofWant: null });
+    log('[optifine] switched ' + (want ? 'on' : 'off'));
+    send('optifine:installed', { ok: true, switched: want });
+  } catch (err) {
+    log('[optifine] switch: ' + err.message);   // still open: tried again later
+  }
+}
 ipcMain.handle('optifine:install', () => {
   checkModsFree();
   optifine.startInstall(modsDir(), r => {
+    if (r.ok) settings.set({ ofWant: null });
     log('[optifine] ' + JSON.stringify(r));
     send('optifine:installed', r);
   }, { busy: () => !!(running || launching) });   // the game started meanwhile: the jar waits until it is closed
@@ -580,7 +616,9 @@ ipcMain.handle('optifine:addFile', async () => {
   const { dialog } = require('electron');
   const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'OptiFine (.jar)', extensions: ['jar'] }] });
   if (r.canceled) return null;
-  return optifine.addJar(r.filePaths[0], modsDir());
+  const added = await optifine.addJar(r.filePaths[0], modsDir());
+  settings.set({ ofWant: null });
+  return added;
 });
 ipcMain.handle('optifine:preset', (e, id) => {
   // Minecraft writes its option files when it closes, which would undo the change
@@ -617,6 +655,7 @@ function uiLang() {
 function overlayState() {
   return {
     lang: uiLang(), link: !!(play && play.link.connected), prepared: !!(play && play.capture), mac: MAC,
+    recOff: settings.get().recEnabled === false, recPreparing: recAuto.state === 'preparing',
     rec: play && play.capture ? play.capture.state() : null,
   };
 }
@@ -638,7 +677,7 @@ function overlayWindow() {
   overlay.setAlwaysOnTop(true, 'screen-saver');   // over the game, which is on top itself while it has the focus
   // also over a fullscreen game's Space; skipTransformProcessType keeps the launcher's Dock icon and menus
   if (MAC) overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
-  overlay.setContentProtection(true);             // never in a recording of the whole monitor
+  overlay.setContentProtection(!settings.get().hudRecord);   // not in a recording of the whole monitor, unless wanted
   overlay.loadFile(path.join(__dirname, 'renderer', 'overlay', 'overlay.html'));
   overlay.on('blur', hideOverlay);                // Alt+Tab / a click elsewhere: out of the way
   overlay.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -651,12 +690,14 @@ function showOverlay(open) {
   const w = overlayWindow();
   const { screen } = require('electron');
   // the game's monitor: the mouse is there (the game holds it in the middle of its window)
-  w.setBounds(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds);
+  w.setBounds(MAC ? screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds : hudLayer.findDisplay().bounds);
   const go = () => {
     if (MAC) app.focus({ steal: true });   // a Mac only gives the keys to another program's window when asked
     w.show();
     w.focus();
     w.webContents.send('ov:state', overlayState());
+    w.webContents.send('ov:vc', vcState());
+    updateHud();   // the page draws the widgets now, their windows go
     w.webContents.send('ov:show', open && open.gallery ? { file: open.file || '' } : null);
     if (play) play.link.send({ t: 'watch', on: true });
   };
@@ -669,62 +710,119 @@ function hideOverlay() {
   overlay.hide();   // Windows gives the focus back to the window under it: the game
   if (MAC) app.hide();   // a Mac: the keys go back to the game (the launcher comes back with a click on its Dock icon)
   if (play) play.link.send({ t: 'watch', on: false });
+  updateHud();
 }
 
-/** The small recording mark in the bottom right of the game's monitor while the recorder runs (left out of captures, clicks go through). */
-let badge = null, badgeTimer = null, badgeReady = false;
-function updateBadge() {
-  const r = play && play.capture ? play.capture.state() : null;
-  if (!(r && r.running && settings.get().recBadge !== false)) {
-    if (badge && !badge.isDestroyed() && badge.isVisible()) badge.hide();
-    if (badgeTimer) { clearInterval(badgeTimer); badgeTimer = null; }
-    return;
-  }
-  if (!badge || badge.isDestroyed()) {
-    badge = new BrowserWindow({
-      show: false, width: 22, height: 22, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false,
-      resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, focusable: false,
-      skipTaskbar: true, alwaysOnTop: true, title: 'FzClient REC',
-      webPreferences: { preload: path.join(__dirname, 'src', 'overlay', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
-    });
-    badge.setAlwaysOnTop(true, 'screen-saver');
-    badge.setContentProtection(true);
-    badge.setIgnoreMouseEvents(true);
-    badge.loadFile(path.join(__dirname, 'renderer', 'overlay', 'badge.html'));
-    badgeReady = false;
-    badge.webContents.once('did-finish-load', () => { badgeReady = true; updateBadge(); });
-    return;
-  }
-  if (!badgeReady) return;
-  badge.webContents.send('ov:state', overlayState());
-  if (!badge.isVisible()) {
-    const { screen } = require('electron');
-    const b = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
-    badge.setPosition(b.x + b.width - 22 - 10, b.y + b.height - 22 - 10);   // bottom right, out of the way
-    badge.showInactive();
-  }
-  // the game puts itself on top again whenever it gets the focus: stay over it
-  if (!badgeTimer) badgeTimer = setInterval(() => { if (badge && !badge.isDestroyed() && badge.isVisible()) badge.moveTop(); }, 1000);
+// ---------------------------------------------------------------- the HUD over the game: Discord VC, FzClient VC, notices, the recording mark
+// What the widgets show and where: src/core/hud.js. Their windows: src/core/hudlayer.js. While the overlay is open its
+// page draws them instead (there they can be moved).
+const hudLayer = new HudLayer({ record: () => !!settings.get().hudRecord, log });
+let toasts = [], toastId = 0;
+const toastTimers = new Map();
+
+/** Which widgets the launcher draws now, by the settings and what the game can (hud.js owner). */
+function hudOwner(s = settings.get()) {
+  return HUD.owner({ s, hud: play ? play.hud : 0, excl: !!play && play.excl, supported: !MAC });
 }
+
+/** Tells the game which of its own HUDs it leaves out, whenever that changes (only one that knows about it). */
+function sendHudOwner() {
+  if (!play || !play.hud || !play.link.connected) return;
+  const own = hudOwner(), json = JSON.stringify(own);
+  if (json === play.ownerSent) return;
+  play.ownerSent = json;
+  play.link.send({ t: 'hud', ...own });
+}
+
+function updateHud() {
+  if (!play) return;
+  const s = settings.get(), own = hudOwner(s), open = overlayVisible();
+  const views = {
+    dvc: own.dvc ? HUD.dvcView(play.dvc) : null,
+    vc: own.vc && vc.room ? HUD.vcView(vcState()) : null,
+    toast: own.toast && toasts.length ? toasts : null,
+    rec: s.recBadge !== false && play.capture ? HUD.recView(play.capture.state()) : null,
+  };
+  const layout = HUD.cleanLayout(s.hud), lang = uiLang();
+  if (!MAC) hudLayer.update({ show: HUD.visible({ running: true, linked: play.link.connected, active: play.active, excl: play.excl, hud: play.hud, overlay: open }), views, layout, lang });
+  if (open) {
+    const on = {};
+    for (const id of HUD.WIDGETS) on[id] = s[HUD.SETTING[id]] !== false;
+    overlay.webContents.send('ov:hud', { views, layout, on, panels: HUD.cleanPanels(s.ovPanels), old: play.link.connected && !play.hud, excl: play.excl });
+  }
+}
+
+/** A setting of the HUD changed (here, in the overlay, or the launcher's settings page). */
+function hudSettingsChanged() {
+  sendHudOwner();
+  updateHud();
+  hudLayer.protectChanged();
+  if (overlay && !overlay.isDestroyed()) overlay.setContentProtection(!settings.get().hudRecord);
+}
+
+/**
+ * A notice over the game: { key, kind: start | saving | saved | error | info, text, arg, file }. False when nobody
+ * would see it (the game is not in front, exclusive fullscreen, turned off, an older FzClient): then it goes to the
+ * chat as before, where it has a line there.
+ */
+function showToast(toast, ms = HUD.TOAST_MS) {
+  if (!play || !hudOwner().toast || !(play.active || overlayVisible())) {
+    if (toast.key) dropToasts(x => x.key === toast.key);   // "saving..." is over either way
+    return false;
+  }
+  toasts = HUD.addToast(toasts, { ...toast, id: ++toastId });
+  const shown = toast.key ? toasts.find(x => x.key === toast.key) : toasts[toasts.length - 1];
+  clearTimeout(toastTimers.get(shown.id));
+  toastTimers.set(shown.id, setTimeout(() => dropToasts(x => x.id === shown.id), ms));
+  for (const id of [...toastTimers.keys()]) if (!toasts.some(x => x.id === id)) { clearTimeout(toastTimers.get(id)); toastTimers.delete(id); }
+  updateHud();
+  return true;
+}
+
+function dropToasts(which) {
+  const gone = toasts.filter(which);
+  if (!gone.length) return;
+  for (const x of gone) { clearTimeout(toastTimers.get(x.id)); toastTimers.delete(x.id); }
+  toasts = toasts.filter(x => !gone.includes(x));
+  updateHud();
+}
+
+/** The recorder's state changed: the overlay, the mark, and a notice when it stopped by itself. */
+function recChanged() {
+  pushOverlay();
+  if (play && play.capture) {
+    const now = play.capture.status, fail = HUD.failNotice(play.recStatus, now);
+    play.recStatus = now;
+    if (fail) showToast({ ...fail, key: 'rec' }, fail.kind === 'error' ? 8000 : HUD.TOAST_MS);
+  }
+  updateHud();
+}
+
+ipcMain.on('hud:size', (e, seq, w, h) => hudLayer.size(e.sender, seq, w, h));
 
 function toggleOverlay() {
   if (overlayVisible()) hideOverlay();
   else showOverlay();
 }
 
-/** A save finished (or failed): the overlay, a line in the game's chat, else a Windows notification. */
+/** A save finished (or failed): a notice over the game, else a line in its chat, else a Windows notification. */
 function recNotify(text, error) {
   pushOverlay();
   if (!play) return;
-  const m = /^(.*?: )(.+)$/.exec(text);
-  if (play.link.connected) play.link.send({ t: 'chat', text: m ? m[1] : text, arg: m ? m[2] : '', error: !!error });
-  if (!error && play.link.connected) sendRecent(3);   // the title menu shows the newest
+  const m = /^(.*?): (.+)$/.exec(text);
+  if (showToast(error ? { key: 'save', kind: 'error', text } : { key: 'save', kind: 'saved', text: m ? m[1] : text, arg: m ? m[2] : '', file: m ? 'fzshot://cthumb/' + encodeURIComponent(m[2]) : '' })) {
+    if (!error) sendRecent(3);   // the title menu shows the newest
+    return;
+  }
+  if (play.link.connected) play.link.send({ t: 'chat', text: m ? m[1] + ': ' : text, arg: m ? m[2] : '', error: !!error });
+  if (!error && play.link.connected) sendRecent(3);
   else if (Notification.isSupported()) new Notification({ title: 'FzClient', body: text }).show();
 }
 
 function recNotPrepared() {
   if (MAC) return;   // no recording on a Mac
-  recNotify('ランチャーの「設定」→「録画」で準備してください', true);
+  if (settings.get().recEnabled === false) recNotify('録画は OFF です（ランチャーの「設定」→「録画」）', true);
+  else recNotify('録画の準備がまだ終わっていません。少し待ってください', true);
 }
 
 /** Without the link the launcher listens for Alt+X itself (with it the game sends its keys, only while it has the focus). */
@@ -743,8 +841,20 @@ function gameMessage(m) {
     else if (m.k === 'record') { if (play.capture) play.capture.toggleRecording(); else recNotPrepared(); }
     else if (m.k === 'save') { if (play.capture) play.capture.saveReplay(); else recNotPrepared(); }
   } else if (m.t === 'state') {
-    play.active = !!m.active;
-    if (play.capture) play.capture.setFullscreen(!!m.fs);
+    const st = HUD.cleanState(m), came = st.active && !play.active;
+    play.active = st.active;
+    play.excl = st.excl;
+    if (play.capture) play.capture.setFullscreen(st.fs);
+    if (came && !MAC) hudLayer.findDisplay(false);
+    sendHudOwner();
+    updateHud();
+  } else if (m.t === 'hello') {
+    play.hud = Math.max(0, m.hud | 0);   // 1 = it can leave its own HUDs to the launcher
+    sendHudOwner();
+    updateHud();
+  } else if (m.t === 'dvc') {
+    play.dvc = HUD.cleanDvc(m);
+    updateHud();
   } else if (m.t === 'stats') {
     if (overlayVisible()) overlay.webContents.send('ov:stats', m);
   } else if (m.t === 'recent') {
@@ -771,17 +881,37 @@ async function sendRecent(n) {
   } finally { recentBusy = false; }
 }
 
-function startPlay(child, link, tools) {
-  const capture = tools ? new Capture({
+/** The recorder for the running game (tools: ffmpeg + helper from recorder.js). */
+function makeCapture(child, tools) {
+  return new Capture({
     game: { pid: child.pid, gameDir: dirs().gameDir }, tools, options: recOptions,
-    notify: recNotify, changed: () => { pushOverlay(); updateBadge(); }, log,
-    sound: kind => { if (settings.get().recSound !== false) send('sound', kind); },   // the launcher's window plays it: never in the recording
-  }) : null;
-  play = { child, link, capture, active: false };
+    notify: recNotify, changed: recChanged, log,
+    sound: kind => {
+      if (settings.get().recSound !== false) send('sound', kind);   // the launcher's window plays it: never in the recording
+      if (kind === 'start') showToast({ kind: 'start', text: '録画を始めました' });
+      else showToast({ key: 'save', kind: 'saving', text: kind === 'stop' ? '録画を止めました。保存しています…' : '直前を保存しています…' }, 60000);
+    },
+  });
+}
+
+function startPlay(child, link, tools) {
+  // prepared while the game was being started (after Play was pressed): used right away too
+  if (!tools && recAuto.state === 'ready' && settings.get().recEnabled !== false) tools = recorder.forLaunch();
+  const capture = tools ? makeCapture(child, tools) : null;
+  // active / excl: what the game says about its window; hud, ownerSent, dvc: see the HUD above
+  play = { child, link, capture, active: false, excl: false, hud: 0, ownerSent: '', dvc: null, recStatus: '' };
   link.on('message', gameMessage);
-  link.on('connected', () => { updateShortcuts(); pushOverlay(); pushVc(); });
-  link.on('disconnected', () => { updateShortcuts(); pushOverlay(); vcGameOpen = false; vcPttKey(false); });
+  link.on('connected', () => { hudLinkReset(); updateShortcuts(); pushOverlay(); pushVc(); });
+  link.on('disconnected', () => { updateShortcuts(); pushOverlay(); vcGameOpen = false; vcPttKey(false); hudLinkReset(); });
   updateShortcuts();
+  updateHud();
+}
+
+/** A new connection (or none): what the game said before counts no more. */
+function hudLinkReset() {
+  if (!play) return;
+  Object.assign(play, { active: false, excl: false, hud: 0, ownerSent: '', dvc: null });
+  updateHud();
 }
 
 function endPlay() {
@@ -792,7 +922,10 @@ function endPlay() {
   if (play.capture) play.capture.close();
   play.link.close();
   play = null;
-  updateBadge();
+  hudLayer.close();
+  for (const x of toastTimers.values()) clearTimeout(x);
+  toastTimers.clear();
+  toasts = [];
   globalShortcut.unregisterAll();
 }
 
@@ -813,8 +946,30 @@ ipcMain.on('ov:seconds', (e, sec) => {
   // read by the recorder whenever it needs it: no restart, the seconds kept so far stay
   settings.set({ recReplaySeconds: Math.max(10, Math.min(120, Math.round((sec | 0) / 5) * 5)) });
   pushOverlay();
-  updateBadge();
   send('rec:settings', settings.get());
+});
+const fromOverlay = e => !!(overlay && !overlay.isDestroyed() && e.sender === overlay.webContents);
+/** A widget moved / its size or opacity changed (place: null = back to the start), or switched on / off. */
+ipcMain.on('ov:widget', (e, id, place) => {
+  if (!fromOverlay(e) || !HUD.WIDGETS.includes(id)) return;
+  settings.set({ hud: { ...HUD.cleanLayout(settings.get().hud), [id]: HUD.cleanWidget(id, place) } });
+  updateHud();
+});
+ipcMain.on('ov:widgetOn', (e, id, on) => {
+  if (!fromOverlay(e) || !HUD.WIDGETS.includes(id)) return;
+  send('rec:settings', settings.set({ [HUD.SETTING[id]]: !!on }));   // the launcher's settings page shows it too
+  hudSettingsChanged();
+});
+/** A panel of the overlay: shown, locked, where (remembered). */
+ipcMain.on('ov:panel', (e, id, panel) => {
+  if (!fromOverlay(e) || !HUD.PANELS.includes(id)) return;
+  settings.set({ ovPanels: { ...HUD.cleanPanels(settings.get().ovPanels), [id]: HUD.cleanPanels({ [id]: panel })[id] } });
+});
+/** The overlay's voice panel: my microphone, one person silenced for me, leaving the room. */
+ipcMain.on('ov:vcAct', (e, a, m) => {
+  if (!fromOverlay(e) || !['mute', 'peer', 'leave'].includes(a)) return;
+  m = m && typeof m === 'object' ? m : {};
+  vcAction(a, a === 'mute' ? { on: !!m.on } : a === 'peer' ? { uuid: String(m.uuid || ''), mute: !!m.mute } : {}).then(pushVc, () => pushVc());   // the error is in the state
 });
 ipcMain.on('ov:menu', () => {
   if (play) play.link.send({ t: 'menu' });
@@ -827,18 +982,58 @@ ipcMain.on('ov:folder', () => {
   shell.openPath(d);
 });
 
-// preparing ffmpeg + the helper (settings page)
-ipcMain.handle('rec:status', () => (MAC ? { supported: false, ready: false } : recorder.status()));
-ipcMain.handle('rec:prepare', async () => {
-  if (MAC) throw new Error('録画は Windows だけです');
-  const r = await recorder.prepare(p => send('rec:progress', p), log);
-  log('[recorder] ready ' + JSON.stringify(r));
-  return r;
+// ffmpeg + the helper: prepared by themselves while the "録画" switch is on (recorder.js AutoPrep), removed when off
+let gameEndedAt = 0;   // a game that just ended may still be saving its last recording with ffmpeg
+const recAuto = new recorder.AutoPrep({
+  enabled: () => settings.get().recEnabled !== false,
+  applies: () => !MAC && !otherVersion(),
+  gameBusy: () => !!(running || launching) || Date.now() - gameEndedAt < 60000,
+  online: () => require('electron').net.isOnline(),
+  loadFail: () => settings.get().recPrepFail || null,
+  saveFail: f => { if (f || settings.get().recPrepFail) settings.set({ recPrepFail: f }); },
+  changed: view => {
+    send('rec:progress', view);
+    if (view.state === 'ready') attachCapture();
+    pushOverlay();
+  },
+  log,
+  recorder,
 });
-ipcMain.handle('rec:remove', () => {
-  if (running) throw new Error('Minecraft を閉じてから削除してください');
-  recorder.remove();
-});
+
+/** Prepared while the game already runs: recording works right away (no restart of the game). */
+function attachCapture() {
+  if (!play || play.capture || settings.get().recEnabled === false) return;
+  // switched off and on again: the old one may still be saving its recording from the same pieces folder (a new
+  // one would clean those pieces up under it). Waits for it.
+  if (play.closedCapture && play.closedCapture.settling) {
+    if (!play.attachTimer) {
+      const p = play;
+      p.attachTimer = setTimeout(() => { p.attachTimer = null; if (play === p) attachCapture(); }, 3000);
+    }
+    return;
+  }
+  const tools = recorder.forLaunch();
+  if (!tools) return;
+  play.capture = makeCapture(play.child, tools);
+  log('[recorder] ready during the game');
+  pushOverlay();
+  updateHud();
+}
+
+/** The switch: off ends recording and "the last seconds" now (a recording going on is saved), on prepares again. */
+function recSwitched() {
+  if (settings.get().recEnabled === false && play && play.capture) {
+    play.capture.close();
+    play.closedCapture = play.capture;   // its last save goes on: attachCapture() waits for it
+    play.capture = null;
+    pushOverlay();
+    updateHud();
+  }
+  recAuto.update();
+}
+
+ipcMain.handle('rec:status', () => (MAC ? { supported: false, state: 'na' } : { supported: true, ...recAuto.view() }));
+ipcMain.handle('rec:retry', () => recAuto.retry());
 
 // ---------------------------------------------------------------- screenshots
 ipcMain.handle('shots:list', () => shots.list());
@@ -973,7 +1168,7 @@ ipcMain.handle('skins:cape', async (e, id) => skins.cape((await msaAccount()).ac
 // send the same actions.
 const vc = new VcClient({ account: vcAccount, log });
 let voiceWin = null, voiceReady = false, voiceQueue = [];
-let vcTalking = [], vcPeerStates = {}, vcPtt = false, vcGameOpen = false, vcGameHadRoom = false;
+let vcTalking = [], vcPeerStates = {}, vcPtt = false, vcGameOpen = false, vcGameHadRoom = false, hudHadRoom = false;
 let vcTalkOn = false;
 let vcTesting = false;  // the VC page's mic test: the voice window is open for it (also without a room)   // "toggle": the microphone switched on with the game key (off again with the next press)
 
@@ -1039,6 +1234,8 @@ function vcState() {
 function pushVc() {
   const st = vcState();
   send('vc:state', st);
+  if (overlayVisible()) overlay.webContents.send('ov:vc', st);
+  if (st.room || hudHadRoom) { hudHadRoom = !!st.room; updateHud(); }
   // the game: while its VC screen is open, and while in a room (its HUD shows who is talking)
   // (and once more after leaving, so its HUD clears)
   const toGame = vcGameOpen || !!st.room || vcGameHadRoom;
@@ -1432,6 +1629,7 @@ function sendProgress(p) {
 ipcMain.handle('game:launch', async () => {
   if (launching) throw new Error('もう起動しています');
   const run = gameOut.run;
+  applyOfWant();   // an OptiFine switch still waiting (the jar was busy): before the game reads mods/
   launching = true;
   launchStage = null;
   lastFail = null;
@@ -1459,6 +1657,7 @@ ipcMain.handle('game:launch', async () => {
   } finally {
     launching = false;
     launchStage = null;
+    if (!running) applyOfWant();   // the game never started: an OptiFine switch made meanwhile is done now
   }
 });
 
@@ -1533,7 +1732,8 @@ async function launchGame() {
   const gameDir = other ? game.gameDir : dirs().gameDir;
   runDir = gameDir;
   let lastSent = 0;
-  const tools = MAC || other ? null : await recorder.forLaunch(log);   // ffmpeg + helper for recording, when they are prepared (Windows)
+  // ffmpeg + helper for recording, when they are prepared (Windows, the switch on); never waited for
+  const tools = MAC || other || s.recEnabled === false ? null : recorder.forLaunch();
   // the link to FzClient in the game (overlay keys, numbers, switches)
   const link = new Link(log);
   let linkProp = null;
@@ -1582,6 +1782,8 @@ async function launchGame() {
     const stopped = !!child.fzStopped;   // "強制終了" / stop: not a crash
     if (code == null && signal) code = signal;   // ended by a signal (a Mac: SIGSEGV, SIGABRT...): shown like a code
     running = null;
+    gameEndedAt = Date.now();
+    setTimeout(applyOfWant, 1500);   // Windows lets go of the jars a moment after the game
     removeTicket();
     endPlay();
     output.end();
@@ -1652,6 +1854,7 @@ ipcMain.handle('versions:select', (e, id) => {
   settings.set({ mcVersion: id });
   send('versions:changed', { current: id });
   vcConfigChanged();   // push-to-talk is 1.8.9's (the game's key)
+  recAuto.update();    // recording is 1.8.9's: prepared once it is picked
   return id;
 });
 ipcMain.handle('versions:install', async (e, id) => {
@@ -1673,6 +1876,7 @@ ipcMain.handle('versions:install', async (e, id) => {
     });
     settings.set({ mcVersion: id });
     vcConfigChanged();   // push-to-talk is 1.8.9's (the game's key): the new version may change the VC mode
+    recAuto.update();
     log('[versions] ' + id + ' ready');
     send('versions:changed', { current: id, installed: id });
     return id;

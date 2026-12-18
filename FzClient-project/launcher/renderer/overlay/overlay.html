@@ -2,62 +2,130 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' fzshot:; media-src fzshot:; style-src 'self'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' fzshot: https://cdn.discordapp.com https://mc-heads.net; media-src fzshot:; style-src 'self'; script-src 'self'">
 <title>FzClient Overlay</title>
+<link rel="stylesheet" href="hud.css">
 <link rel="stylesheet" href="overlay.css">
 </head>
 <body>
 <div class="veil" id="veil"></div>
-<div class="bar" id="bar">
-  <button data-p="perf" title="パフォーマンス"><svg viewBox="0 0 24 24"><path d="M3 17l5-6 4 3 6-8"/><path d="M3 21h18"/></svg></button>
-  <button data-p="rec" title="録画"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" class="fill"/></svg></button>
-  <button data-p="gallery" title="ギャラリー"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg></button>
-  <button data-p="quick" title="クイック設定"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
-</div>
+<div class="layer" id="widgets"></div>
+<i class="guide gx" id="guideX"></i><i class="guide gy" id="guideY"></i>
 
-<div class="col left">
-  <section class="panel" id="perf">
-    <h2>パフォーマンス</h2>
-    <div class="tiles" id="tiles"></div>
-    <div class="graph-h"><span>フレーム時間</span><b id="ms"></b></div>
-    <canvas id="graph" width="560" height="120"></canvas>
-    <p class="note" id="perfNote">FzClient と接続すると FPS などが出ます</p>
-  </section>
-
-  <section class="panel" id="rec">
-    <h2>録画<span class="enc" id="enc"></span></h2>
-    <div id="recReady">
-      <div class="row2">
-        <button class="btn" id="recBtn">● 録画開始</button>
-        <button class="btn" id="saveBtn">直前を保存</button>
-      </div>
-      <div class="item" id="replayRow"><span id="replayText"></span><button class="sw" id="replaySw"></button></div>
-      <div class="seg" id="secs"></div>
-      <p class="status" id="recStatus"></p>
-      <div id="keyBox">
-        <div class="sub-h">キー</div>
-        <div id="keys"></div>
-        <p class="note small" id="keyHint">ボタンを押してから、使いたいキーかマウスのボタンを押してください</p>
-      </div>
-      <button class="link" id="folderBtn">録画フォルダを開く</button>
+<!-- the panels: overlay/layout.js gives each its buttons, and moves them by their title -->
+<div class="layer" id="cards">
+  <section class="card" id="perf">
+    <header><h2>パフォーマンス</h2></header>
+    <div class="body">
+      <div class="tiles" id="tiles"></div>
+      <div class="graph-h"><span>フレーム時間</span><b id="ms"></b></div>
+      <canvas id="graph" width="560" height="120"></canvas>
+      <p class="note" id="perfNote">FzClient と接続すると FPS などが出ます</p>
     </div>
-    <p class="note" id="recNone">ランチャーの「設定」→「録画」で準備すると使えます（次の起動から）</p>
+  </section>
+
+  <section class="card" id="rec">
+    <header><h2>録画</h2><span class="enc" id="enc"></span></header>
+    <div class="body">
+      <div id="recReady">
+        <div class="row2">
+          <button class="btn main" id="recBtn">● 録画開始</button>
+          <button class="btn" id="saveBtn">直前を保存</button>
+        </div>
+        <div class="item" id="replayRow"><span id="replayText"></span><button class="sw" id="replaySw"></button></div>
+        <div class="seg" id="secs"></div>
+        <p class="status" id="recStatus"></p>
+        <div id="keyBox">
+          <div class="sub-h">キー</div>
+          <div id="keys"></div>
+          <p class="note small" id="keyHint">ボタンを押してから、使いたいキーかマウスのボタンを押してください</p>
+        </div>
+        <button class="link" id="folderBtn">録画フォルダを開く</button>
+      </div>
+      <p class="note" id="recNone">録画の準備ができていません（ランチャーの「設定」→「録画」）</p>
+    </div>
+  </section>
+
+  <section class="card" id="quick">
+    <header><h2>クイック設定</h2></header>
+    <div class="body">
+      <div id="switches"></div>
+      <button class="btn wide" id="menuBtn">すべての設定を開く</button>
+    </div>
+  </section>
+
+  <section class="card" id="voice">
+    <header><h2>ボイスチャット</h2><span class="enc" id="vcCount"></span></header>
+    <div class="body">
+      <p class="note" id="vcNone"></p>
+      <div id="vcRoom">
+        <div class="vc-title" id="vcTitle"></div>
+        <div id="vcList"></div>
+        <p class="status bad" id="vcError"></p>
+        <div class="row2 vc-acts">
+          <button class="btn" id="vcMute"></button>
+          <button class="btn danger" id="vcLeave">退出</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card gallery" id="gallery">
+    <header><h2>ギャラリー</h2><span class="enc"><button class="link" id="galFolder">フォルダを開く</button></span></header>
+    <div class="body">
+      <div class="strip" id="strip"></div>
+      <p class="note" id="galEmpty">まだスクリーンショットもクリップもありません</p>
+    </div>
   </section>
 </div>
 
-<div class="col right">
-  <section class="panel" id="quick">
-    <h2>クイック設定</h2>
-    <div id="switches"></div>
-    <button class="btn wide" id="menuBtn">すべての設定を開く</button>
-  </section>
+<div class="bar" id="bar">
+  <img class="logo" src="../assets/icon.png" alt="">
+  <i class="sep"></i>
+  <button data-p="perf" title="パフォーマンス"><svg viewBox="0 0 24 24"><path d="M3 17l5-6 4 3 6-8"/><path d="M3 21h18"/></svg></button>
+  <button data-p="rec" title="録画"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.6" class="fill"/></svg></button>
+  <button data-p="gallery" title="ギャラリー"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 8"/></svg></button>
+  <button data-p="quick" title="クイック設定"><svg viewBox="0 0 24 24"><path d="M4 7h10M18.5 7H20M4 17h1.5M10 17h10"/><circle cx="16" cy="7" r="2.3"/><circle cx="8" cy="17" r="2.3"/></svg></button>
+  <button data-p="voice" title="ボイスチャット"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>
+  <span class="hudpart">
+    <i class="sep"></i>
+    <button class="text" id="editBtn" title="HUD（Discord VC・FzClient VC・通知・録画マーク）のオン・オフ、位置、大きさ、濃さ"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3 9.5 5.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></svg><span>配置</span></button>
+  </span>
+  <i class="sep"></i>
+  <time id="clock"></time>
+  <button class="x" id="closeBtn" title="閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
 </div>
 
-<section class="panel gallery" id="gallery">
-  <h2>ギャラリー<span class="enc"><button class="link" id="galFolder">フォルダを開く</button></span></h2>
-  <div class="strip" id="strip"></div>
-  <p class="note" id="galEmpty">まだスクリーンショットもクリップもありません</p>
-</section>
+<!-- arranging the HUD: which parts the launcher shows (off = the game shows it as before), then where -->
+<div class="editbar" id="editBar">
+  <div class="ebrow">
+    <small>HUD</small>
+    <button class="chip" data-w="dvc"><i class="sw"></i>Discord VC</button>
+    <button class="chip" data-w="vc"><i class="sw"></i>FzClient VC</button>
+    <button class="chip" data-w="toast"><i class="sw"></i>通知</button>
+    <button class="chip" data-w="rec"><i class="sw"></i>録画マーク</button>
+  </div>
+  <div class="ebrow">
+    <span>ドラッグで移動、クリックで大きさと濃さ（Alt でスナップ解除）</span>
+    <button class="btn" id="editReset">すべて初期位置に戻す</button>
+    <button class="btn main" id="editDone">完了</button>
+  </div>
+</div>
+
+<!-- one widget's options, next to it -->
+<div class="pop" id="pop">
+  <div class="pop-h"><b id="popName"></b><button class="sw" id="popOn"></button></div>
+  <label><span>大きさ</span><input type="range" id="popSize" min="50" max="200" step="5"><output id="popSizeV"></output></label>
+  <label><span>濃さ</span><input type="range" id="popAlpha" min="10" max="100" step="5"><output id="popAlphaV"></output></label>
+  <p class="note small" id="popNote"></p>
+  <button class="link" id="popReset">初期設定に戻す</button>
+</div>
+<div class="menu" id="menu">
+  <button id="menuLock"></button>
+  <button id="menuReset">位置を戻す</button>
+  <button id="menuHide">このパネルを隠す</button>
+</div>
+
 <div class="ovview" id="ovView">
   <button class="vnav prev" id="ovPrev">‹</button>
   <figure><img id="ovImg" alt=""><video id="ovVid" controls></video><figcaption id="ovCap"></figcaption></figure>
@@ -66,6 +134,9 @@
 </div>
 <div class="hint" id="closeHint">Alt+X / Esc で閉じる</div>
 <script src="../i18n.js"></script>
+<script src="../../src/core/hud.js"></script>
+<script src="hudview.js"></script>
 <script src="overlay.js"></script>
+<script src="layout.js"></script>
 </body>
 </html>

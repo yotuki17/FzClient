@@ -101,7 +101,12 @@ public class FzHud {
     private double customTime = -1;
     private long lastTimeNanos;
     private World lastWorld;
-    private final Anim chatSlide = new Anim(0f, 14f);
+    private static final Anim chatSlide = new Anim(0f, 14f);
+
+    /** The chat box put a new line in the place of an old one: it does not slide in. */
+    public static void stopChatSlide() {
+        chatSlide.snap(0f);
+    }
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
@@ -274,6 +279,10 @@ public class FzHud {
         MinecraftForge.EVENT_BUS.register(gamePhase);   // start lines in the chat
         FMLCommonHandler.instance().bus().register(gamePhase);   // the sidebar, read on its own
         FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.stats.TagAlert());   // sound for tagged players before the start
+        dev.fzkc.fzhud.stats.PartyCheck partyCheck = new dev.fzkc.fzhud.stats.PartyCheck();   // tags / Watchlist of your own party members
+        MinecraftForge.EVENT_BUS.register(partyCheck);
+        FMLCommonHandler.instance().bus().register(partyCheck);
+        net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.stats.TagIgnore.Command());   // /tagignore add|remove|list
         dev.fzkc.fzhud.stats.ChatStats chatStats = new dev.fzkc.fzhud.stats.ChatStats();   // lobby chat stats, tag warnings, denick by numbers
         MinecraftForge.EVENT_BUS.register(chatStats);
         FMLCommonHandler.instance().bus().register(chatStats);
@@ -298,6 +307,12 @@ public class FzHud {
     @SubscribeEvent
     public void onOverlayPre(RenderGameOverlayEvent.Pre event) {
         Minecraft mc = Minecraft.getMinecraft();
+        // the cards of /pv are see-through and stand apart: chat lines and the crosshair would run through their numbers
+        if (mc.currentScreen instanceof dev.fzkc.fzhud.gui.StatsScreen
+                && (event.type == RenderGameOverlayEvent.ElementType.CHAT || event.type == RenderGameOverlayEvent.ElementType.CROSSHAIRS)) {
+            event.setCanceled(true);
+            return;
+        }
         if (event.type == RenderGameOverlayEvent.ElementType.ALL) {
             // hide the vanilla sidebar while ours is on
             GuiIngameForge.renderObjective = !scoreboard.enabled;
@@ -331,7 +346,8 @@ public class FzHud {
     public void onOverlay(RenderGameOverlayEvent.Post event) {
         if (event.type != RenderGameOverlayEvent.ElementType.ALL) return;
         Minecraft mc = Minecraft.getMinecraft();
-        if (mc.gameSettings.showDebugInfo || mc.currentScreen instanceof EditScreen) return;
+        if (mc.gameSettings.showDebugInfo || mc.currentScreen instanceof EditScreen
+                || mc.currentScreen instanceof dev.fzkc.fzhud.gui.StatsScreen) return;
         partialTicks = event.partialTicks;
         ScaledResolution sr = event.resolution;
         int sw = sr.getScaledWidth(), sh = sr.getScaledHeight();

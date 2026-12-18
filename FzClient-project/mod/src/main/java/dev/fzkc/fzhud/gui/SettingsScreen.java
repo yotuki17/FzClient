@@ -255,6 +255,11 @@ public class SettingsScreen extends FzScreen {
         page = p;
     }
 
+    /** Dev check: scrolls the settings list down this far (clamped to the end when drawn). */
+    public void devScroll(float px) {
+        scrollTarget = px;
+    }
+
     /** Dev check: opens the window of a setting by key (null closes it). */
     public void devPopup(String key) {
         closePopup();
@@ -479,7 +484,10 @@ public class SettingsScreen extends FzScreen {
     private void drawHeader(int mx, int my, float o) {
         Icons.draw(combined() ? "menu_options" : module.id, hx(), py() + 11, 20, R.alpha(module.enabled ? Ui.accent : 0xFF9DB4B8, o));
         R.textScaled(module.name, hx() + 26, py() + 14, 1.6f, R.alpha(Ui.text, o));
-        R.text(combined() ? Lang.t(module.description)
+        // a VC HUD the launcher's overlay draws now: say so (and that Alt+X moves it) instead of the description
+        String note = module instanceof HudElement ? ((HudElement) module).launcherNote() : null;
+        if (note != null) R.text(note, hx(), py() + 34, R.alpha(0xFFFFAA55, o));
+        else R.text(combined() ? Lang.t(module.description)
                 : Lang.t(ModsScreen.categoryLabel(module)) + "  ·  " + Lang.t(module.description), hx(), py() + 34, R.alpha(Ui.MUTED, o));
 
         if (module.toggleable) {

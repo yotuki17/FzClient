@@ -31,7 +31,7 @@ public enum Game {
             return new Stat[]{
                     s("FKDR", "FKDR（ファイナルキル÷ファイナルデス）", c -> ratio(c, "fk", "fd", BW_FKDR)),
                     s("WLR", "WLR（勝ち÷負け）", c -> ratio(c, "w", "l", BW_RATIO)),
-                    s("WS", "連勝", c -> plain(c, "ws", BW_WS)),
+                    s("WS", "連勝", c -> ws(c, BW_WS)),
                     s("W", "勝ち", c -> n(c, "w", BW_WINS)),
                     s("L", "負け", c -> n(c, "l")),
                     s("FK", "ファイナルキル", c -> n(c, "fk", BW_FINALS)),
@@ -66,7 +66,7 @@ public enum Game {
             rows.add(row("FK", n(c, "fk", BW_FINALS), "FD", n(c, "fd"), "FKDR", ratio(c, "fk", "fd", BW_FKDR)));
             rows.add(row("ベッド破壊", n(c, "bb", BW_BEDS), "ベッドロスト", n(c, "bl"), "BBLR", ratio(c, "bb", "bl", BW_RATIO)));
             rows.add(row("キル", n(c, "k"), "デス", n(c, "d"), "KDR", ratio(c, "k", "d", D_RATIO)));
-            if (!period) rows.add(row("連勝", plain(now, "ws", BW_WS)));
+            if (!period) rows.add(row(now.get("ws") == null && now.get("wse") != null ? "連勝（推定）" : "連勝", ws(now, BW_WS)));
             return rows;
         }
     },
@@ -497,6 +497,14 @@ public enum Game {
     static String plain(Map<String, Long> c, String k, Scale sc) {
         Long v = c.get(k);
         return v == null ? "§8?" : sc.color(v) + v;
+    }
+
+    /** The winstreak; when the API hides it, Aurora's estimate ("wse", see WsEstimate) with a "~" in front. */
+    static String ws(Map<String, Long> c, Scale sc) {
+        Long v = c.get("ws");
+        if (v != null) return sc.color(v) + v;
+        Long e = c.get("wse");
+        return e == null ? "§8?" : "§7~" + sc.color(e) + e;
     }
 
     static String ratio(Map<String, Long> c, String a, String b, Scale sc) {

@@ -57,8 +57,7 @@ contextBridge.exposeInMainWorld('fz', {
   },
   rec: {
     status: () => ipcRenderer.invoke('rec:status'),
-    prepare: () => ipcRenderer.invoke('rec:prepare'),
-    remove: () => ipcRenderer.invoke('rec:remove'),
+    retry: () => ipcRenderer.invoke('rec:retry'),
     onProgress: cb => ipcRenderer.on('rec:progress', (e, d) => cb(d)),
     onSettings: cb => ipcRenderer.on('rec:settings', (e, d) => cb(d)),
     onSound: cb => ipcRenderer.on('sound', (e, kind) => cb(kind)),
@@ -68,6 +67,7 @@ contextBridge.exposeInMainWorld('fz', {
     install: () => ipcRenderer.invoke('optifine:install'),
     cancel: () => ipcRenderer.invoke('optifine:cancel'),
     addFile: () => ipcRenderer.invoke('optifine:addFile'),
+    setEnabled: on => ipcRenderer.invoke('optifine:setEnabled', on),
     preset: id => ipcRenderer.invoke('optifine:preset', id),
     revert: () => ipcRenderer.invoke('optifine:revert'),
     onInstalled: cb => ipcRenderer.on('optifine:installed', (e, d) => cb(d)),

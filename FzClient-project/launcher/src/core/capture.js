@@ -62,6 +62,7 @@ class Capture {
     this.stallWait = STALL_MS;
     this.stalled = new Set(); // pieces the watchdog gave up on: a frozen picture with up to a minute of sound
     this.ticks = 0;
+    this.settling = false;   // closed, but its last save (or the clean-up after it) is still going on
     this.timer = setInterval(() => this.tick(), 250);
   }
 
@@ -399,6 +400,7 @@ class Capture {
   /** The game is gone: a recording that was running is saved, the rest stops. */
   close() {
     this.closed = true;
+    this.settling = true;
     clearInterval(this.timer);
     if (this.recording) {
       this.waiting.push({ from: this.recordFrom, to: this.newest(), name: `FzClient_${stamp()}.mp4`, stopAfter: true });
@@ -413,6 +415,7 @@ class Capture {
     const clean = () => {
       if (this.joining.size) { setTimeout(clean, 5000); return; }
       for (const [i, f] of this.pieces()) if (i <= last) try { fs.unlinkSync(f); } catch { /* still open */ }
+      this.settling = false;
     };
     setTimeout(clean, 10000);
   }

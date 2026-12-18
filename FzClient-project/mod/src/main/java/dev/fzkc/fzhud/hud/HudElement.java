@@ -147,6 +147,12 @@ public abstract class HudElement extends Module {
     /** Whether the editor lets you drag it. */
     public boolean movable() { return true; }
 
+    /** Shown in the HUD editor and on the settings page when something else draws this element (null = the game). */
+    public String launcherNote() { return null; }
+
+    /** The note the launcher-drawn VC HUDs show in the editor and settings. */
+    public static final String LAUNCHER_NOTE = "ランチャーのオーバーレイが表示中・Alt+X で動かせます";
+
     public float scaledW() { return width() * scale(); }
     public float scaledH() { return height() * scale(); }
 

@@ -1177,7 +1177,6 @@ VCの参加者を表示（Discordのオーバーレイ風）	Shows who is in you
 表示する名前	Name to show
 ほかにも隠す名前（ニックなど・カンマ区切り）	More names to hide (comma separated)
 自分のスキンもデフォルト（Steve）にする	Show the default skin (Steve) instead of yours too
-名前を確認して、左下の欄からもう一度検索してください	Check the name, then search again in the box at the bottom left
 {0} の名前を外しました（{1} は今 {2}）	{0}: name removed ({1} is now {2})
 （前は {0}）	(was {0})
 共有	shared
@@ -1359,7 +1358,15 @@ Hypixel API を使いすぎました。少し待ってからもう一度	Too man
 この機能はテスター以上だけ使えます	This feature is for testers and above
 Discord と連携して、テスターのロールが必要です	Needs a Discord link and the tester role
 がチャットで発言しました	talked in the chat
-Hypixel のじゃまな表示（ボスバー・AFK のタイトル・ロビーの通知など）を消す	Hides Hypixel clutter (boss bar, AFK title, lobby messages and more)
+Hypixel のじゃまな表示を消して、入った・出た・カウントダウンを見やすくする	Hides Hypixel clutter and tidies join, quit and countdown lines
+チャットの表示を整理	Tidy chat lines
+入った・出たの表示を整理（+ (05/16) 名前）	Short join and quit lines (+ (05/16) Name)
+人数の桁をそろえる（5/16 → 05/16）	Line up the player count (5/16 → 05/16)
+入った・出たを1行にまとめる（最後の人だけ）	Joins and quits on one line (latest only)
+カウントダウンの表示を整理	Tidy countdown lines
+カウントダウンを1行にまとめる	Countdown on one line
+消すもの	Hide
+AFK のチャットも消す	Hide the AFK chat message too
 上のボスバー（広告）を消す	Hide the boss bar at the top (ads)
 AFK のタイトルを消す	Hide the AFK title
 ロビーの「〇〇 joined the lobby!」を消す	Hide "joined the lobby!" messages
@@ -1686,3 +1693,70 @@ Hypixel のロビーで遊べます	Playable in Hypixel lobbies
 対戦が始まらなかったので部屋を閉じました	The match never started, so the room was closed
 アカウントを確認できませんでした。数分後にもう一度	Couldn't verify your account. Try again in a few minutes
 混み合っています。少し待ってからもう一度	Busy right now. Wait a moment and try again
+更新しました	Refreshed
+これより新しいデータなし	No newer data
+最新の統計を取り直す（F5）	Fetch the latest stats (F5)
+ファイナル	Finals
+ベッド	Beds
+レベル	Level
+階級	Rank
+終わり	End
+長さ	Duration
+1試合あたり	Per game
+{0}の {1}	{1} of {0}
+次まで {0} 勝	{0} wins to next
+{0} 勝	{0} wins
+その他の勝ち	Other wins
+ファイナル/✫	Finals/✫
+通算 ファイナル/✫	All-time finals/✫
+ベッド/試合	Beds/game
+キル/試合	Kills/game
+デス/試合	Deaths/game
+タグの取得エラー	Tag lookup failed
+一部の数字は {0} から	some numbers since {0}
+途中からの記録	Recorded partway
+名前を確認して、もう一度検索してください	Check the name, then search again
+少し待ってから「更新」か F5 でもう一度	Wait a moment, then press Refresh or F5
+その他	Other
+通算 WLR	All-time WLR
+通算 KDR	All-time KDR
+矢/試合	Arrows/game
+過去24時間 WLR	WLR, past 24 hours
+過去24時間 KDR	KDR, past 24 hours
+ファイナル/試合	Finals/game
+ランチャーのオーバーレイが表示中・Alt+X で動かせます	Shown by the launcher overlay now · move it with Alt+X
+タグの通知を出さない人に追加しました	Tag alerts turned off for
+/pv では今まで通り出ます	/pv still shows their tags
+タグの通知を出さない人はいません	No players with tag alerts turned off
+タグの通知を出さない人	Tag alerts turned off for
+パーティに招待してきた人	Party invite from
+パーティのメンバー	Party member
+ほか {0} 人 (FKDR {1} 未満)	{0} more (FKDR under {1})
+ファイルがありません	File not found
+1 行に 1 人、名前か UUID。後ろにメモも書けます	one player per line, name or UUID, a note may follow
+ファイルを読めませんでした	Could not read the file
+{0} を読み込んでいます…	Reading {0}...
+{0} 人を追加しました	Added {0} players
+前からいた人 {0}	already listed {0}
+読めなかった行 {0}	unreadable lines {0}
+ファイル	file
+連勝（推定）	WS (estimate)
+背景の色の決め方	Background color
+決めた色	Picked color
+チームの色	Team color
+チームの色の明るさ	Team color brightness
+枠の色の決め方	Box color
+タブの名前の後ろと /pv に [WL] とメモを出す	Show [WL] and the note after the name in the tab list and in /pv
+隠し連勝の推定（Aurora・キー不要）	Hidden winstreak estimate (Aurora, no key needed)
+Bed Wars で連勝を隠している人は Aurora の推定を ~12 のように出す（タブ・チャット・/pv）	Bed Wars: show the Aurora estimate like ~12 for players who hide their winstreak (tab, chat, /pv)
+推定を調べる星の下限（/pv はいつも調べる）	Lowest star to look up the estimate (/pv always does)
+推定を調べる FKDR の下限	Lowest FKDR to look up the estimate
+統計を出す FKDR の下限（Bed Wars・0 = 全員・タグ付きの人はいつも出す）	Lowest FKDR for chat stats (Bed Wars, 0 = everyone, tagged players always show)
+パーティにタグ付き・ウォッチリストの人がいたら警告（入った時・入ってきた時・招待された時）	Warn when your party has a tagged or Watchlist player (when you join, when someone joins, when invited)
+パーティの警告で音を鳴らす	Play a sound for the party warning
+/tagignore add 名前 で、その人のタグ通知を出さない（/pv では出る）	/tagignore add name turns off tag alerts for that player (/pv still shows them)
+ウォッチリスト・選んだ人がロビーや試合にいたら知らせる・タブと /pv に [WL]	Watchlist: alerts when players you picked are in your lobby or game, [WL] in the tab list and /pv
+その人のタグ通知を出さない（/pv では出る）	Turn off tag alerts for a player (/pv still shows them)
+自分で選んだプレイヤーがロビーや試合にいたら知らせる・/watch add 名前 で追加	Tells you when a player you picked is in your lobby or game - add with /watch add name
+<add|remove|note|list|import> [名前] [メモ]	<add|remove|note|list|import> [name] [memo]
+<add|remove|list> [名前]	<add|remove|list> [name]

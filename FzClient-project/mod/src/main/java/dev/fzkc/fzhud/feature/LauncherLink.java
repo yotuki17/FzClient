@@ -53,7 +53,7 @@ public final class LauncherLink {
     /** The overlay is open: send the numbers, and don't let the game pause because it lost the focus. */
     private static volatile boolean watching;
     private static boolean pauseSetting, pauseSaved;
-    private static boolean lastActive, lastFs;
+    private static boolean lastActive, lastFs, lastExcl;
     /** The push-to-talk state the launcher was last told. */
     private static boolean pttSent;
     private static int ticks;
@@ -62,6 +62,43 @@ public final class LauncherLink {
     public static boolean connected() { return connected; }
 
     public static boolean watching() { return watching; }
+
+    /**
+     * What the launcher draws itself in its window over the game ({"t":"hud"}): the Discord VC HUD, the FzClient VC
+     * HUD, the recording notices. While true (and connected) the game leaves those out. An older launcher never
+     * sends it, so all stays false; everything goes back to false when the connection ends.
+     */
+    private static volatile boolean hudDvc, hudVc, hudToast;
+    /** The Discord VC state goes out again (after connecting, after "hud"). */
+    private static volatile boolean dvcForce;
+    /** The last Discord VC state sent (its hash) and when it was last looked at. */
+    private static long dvcSent, dvcCheckedAt, dvcAskedAt;
+
+    /** The launcher draws the Discord VC HUD now: the game does not. */
+    public static boolean drawsDvc() { return hudDvc && connected; }
+
+    /** The launcher draws the FzClient VC HUD now: the game does not. */
+    public static boolean drawsVc() { return hudVc && connected; }
+
+    /** The launcher shows the recording notices itself now. */
+    public static boolean drawsToasts() { return hudToast && connected; }
+
+    /** Dev check only: the address of a made-up launcher (port:token), used from the next attempt on. */
+    private static volatile String devAddress;
+
+    /** Dev check only (-Dfzclient.uitest): connect to a fake launcher inside the test instead. */
+    public static void devConnect(String address) {
+        if (dev.fzkc.fzhud.util.DevTest.MODE == null) return;
+        devAddress = address;
+        if (!running) {
+            started = true;
+            Thread t = new Thread(LauncherLink::run, "FzClient-Launcher");
+            t.setDaemon(true);
+            t.start();
+        }
+    }
+
+    private static volatile boolean running;
 
     /** Started once from the mod's init. */
     public static void start() {
@@ -73,11 +110,21 @@ public final class LauncherLink {
     }
 
     private static void run() {
-        String[] a = ADDRESS.split(":", 2);
-        int port;
-        try { port = Integer.parseInt(a[0]); } catch (Exception e) { return; }
-        String token = a.length > 1 ? a[1] : "";
+        running = true;
+        try {
+            loop();
+        } finally {
+            running = false;
+        }
+    }
+
+    private static void loop() {
         for (int attempt = 0; attempt < 30; attempt++) {
+            String address = devAddress != null ? devAddress : ADDRESS;
+            String[] a = address.split(":", 2);
+            int port;
+            try { port = Integer.parseInt(a[0]); } catch (Exception e) { return; }
+            String token = a.length > 1 ? a[1] : "";
             try (Socket s = new Socket()) {
                 s.connect(new InetSocketAddress("127.0.0.1", port), 2000);
                 s.setTcpNoDelay(true);
@@ -85,11 +132,13 @@ public final class LauncherLink {
                 JsonObject hello = new JsonObject();
                 hello.addProperty("t", "hello");
                 hello.addProperty("token", token);
+                hello.addProperty("hud", 1);   // this mod can hide its VC HUDs while the launcher draws them
                 os.write((hello + "\n").getBytes(StandardCharsets.UTF_8));
                 os.flush();
-                connected = true;
+                out.clear();   // before connected: a dvc the game thread offers from now on must stay
                 attempt = 0;
-                out.clear();
+                dvcForce = true;   // the Discord VC state once after connecting
+                connected = true;
                 send(state());
                 Thread writer = new Thread(() -> {
                     try {
@@ -114,6 +163,9 @@ public final class LauncherLink {
             } finally {
                 connected = false;
                 watching = false;
+                hudDvc = false;   // the launcher is gone: the game draws its VC HUDs again
+                hudVc = false;
+                hudToast = false;
                 Minecraft.getMinecraft().addScheduledTask(() -> {
                     restorePause();
                     Vc.clear();
@@ -138,6 +190,8 @@ public final class LauncherLink {
         JsonObject o = msg("state");
         o.addProperty("active", Display.isActive());
         o.addProperty("fs", Minecraft.getMinecraft().isFullScreen());
+        // real (exclusive) fullscreen only: FzClient's borderless fullscreen is a window, the launcher can draw over it
+        o.addProperty("excl", Display.isFullscreen());
         return o;
     }
 
@@ -187,6 +241,12 @@ public final class LauncherLink {
                 }
                 break;
             }
+            case "hud":      // what the launcher draws itself from now on
+                hudDvc = bool(o, "dvc");
+                hudVc = bool(o, "vc");
+                hudToast = bool(o, "toast");
+                dvcForce = true;
+                break;
             case "menu":
                 mc.displayGuiScreen(new dev.fzkc.fzhud.gui.ModsScreen(mc.currentScreen));
                 break;
@@ -230,15 +290,87 @@ public final class LauncherLink {
 
     /** Every frame: the focus (the launcher listens for its keys only while the game has it). */
     public static void frame() {
-        boolean active = Display.isActive(), fs = Minecraft.getMinecraft().isFullScreen();
-        if (active != lastActive || fs != lastFs) {
+        boolean active = Display.isActive(), fs = Minecraft.getMinecraft().isFullScreen(), excl = Display.isFullscreen();
+        if (active != lastActive || fs != lastFs || excl != lastExcl) {
             lastActive = active;
             lastFs = fs;
+            lastExcl = excl;
             send(state());
         }
+        dvc();
         // push to talk also every frame: at 20 ticks a second the first word could be cut by up to 50 ms
         ptt(Minecraft.getMinecraft());
         if (watching) FrameStats.sampleCpu();
+    }
+
+    /**
+     * The Discord VC state for the launcher's overlay: looked at no more than every 50 ms, and built and sent only
+     * when its hash changed (or after connecting / "hud"). Only names, pictures and voice states go out: never a
+     * Discord login.
+     */
+    private static void dvc() {
+        if (!connected) return;
+        long now = System.nanoTime();
+        if (now - dvcCheckedAt < 50_000_000L) return;
+        dvcCheckedAt = now;
+        dev.fzkc.fzhud.hud.DiscordVcHud hud = dev.fzkc.fzhud.hud.DiscordVcHud.instance;
+        if (hud == null) return;
+        boolean on = dvcOn(hud);
+        // the HUD asks for the server profile pictures while it draws; while the launcher draws, ask from here, once a
+        // second (the ask has its own 3 s throttle) so a throttled or failed ask is tried again without a state change
+        if (on && drawsDvc() && now - dvcAskedAt >= 1_000_000_000L) {
+            dvcAskedAt = now;
+            dev.fzkc.fzhud.integration.DiscordVoice.askGuildAvatars();
+        }
+        long h = on ? dev.fzkc.fzhud.integration.DiscordVoice.stateHash() * 31 + hud.optsHash() : hud.optsHash() * 7 + 1;
+        if (!dvcForce && h == dvcSent) return;
+        dvcForce = false;
+        dvcSent = h;
+        send(dvcMessage(hud, on));
+    }
+
+    /** The Discord VC HUD is switched on and a voice channel is joined. */
+    private static boolean dvcOn(dev.fzkc.fzhud.hud.DiscordVcHud hud) {
+        return hud.enabled && dev.fzkc.fzhud.integration.DiscordVoice.connected()
+                && dev.fzkc.fzhud.integration.DiscordVoice.channel() != null;
+    }
+
+    /** {"t":"dvc","on","channel","me","members":[...] (at most 25, unfiltered),"opts":{...}}. */
+    static JsonObject dvcMessage(dev.fzkc.fzhud.hud.DiscordVcHud hud, boolean on) {
+        JsonObject o = msg("dvc");
+        o.addProperty("on", on);
+        String channel = on ? dev.fzkc.fzhud.integration.DiscordVoice.channel() : null;
+        String me = on ? dev.fzkc.fzhud.integration.DiscordVoice.selfId() : "";
+        o.addProperty("channel", channel == null ? "" : channel);
+        o.addProperty("me", me == null ? "" : me);
+        JsonArray members = new JsonArray();
+        if (on) {
+            boolean liveOn = hud.liveShown(), camOn = hud.cameraShown();
+            boolean selfLive = dev.fzkc.fzhud.integration.DiscordVoice.selfScreen();
+            boolean selfCam = dev.fzkc.fzhud.integration.DiscordVoice.selfVideo();
+            for (dev.fzkc.fzhud.integration.DiscordVoice.Member m : dev.fzkc.fzhud.integration.DiscordVoice.snapshot()) {
+                if (members.size() >= 25) break;
+                boolean self = me != null && !me.isEmpty() && me.equals(m.id);
+                JsonObject j = new JsonObject();
+                j.addProperty("id", m.id);
+                j.addProperty("name", m.name == null ? "" : m.name);
+                j.addProperty("avatar", dev.fzkc.fzhud.integration.DiscordVoice.avatarUrl(m));
+                j.addProperty("talking", m.speaking);
+                j.addProperty("mute", m.mute);
+                j.addProperty("deaf", m.deaf);
+                // known for oneself only (Discord tells nothing like it about the others); off when the HUD's setting is
+                j.addProperty("live", liveOn && (m.stream || self && selfLive));
+                j.addProperty("camera", camOn && (m.video || self && selfCam));
+                members.add(j);
+            }
+        }
+        o.add("members", members);
+        o.add("opts", hud.opts());
+        return o;
+    }
+
+    private static boolean bool(JsonObject o, String k) {
+        try { return o.has(k) && o.get(k).getAsBoolean(); } catch (Exception e) { return false; }
     }
 
     /**

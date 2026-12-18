@@ -53,6 +53,7 @@ class Link extends EventEmitter {
           this.socket = socket;
           this.log('[link] game connected');
           this.emit('connected');
+          if (msg.hud != null) this.emit('message', { t: 'hello', hud: msg.hud });   // (also as a line of its own)
           continue;
         }
         if (this.socket === socket) this.emit('message', msg);

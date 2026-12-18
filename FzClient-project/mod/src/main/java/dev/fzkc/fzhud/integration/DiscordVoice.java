@@ -177,11 +177,12 @@ public final class DiscordVoice {
                     for (Map.Entry<String, JsonElement> e : av.entrySet()) {
                         String h = e.getValue().isJsonPrimitive() ? e.getValue().getAsString() : "";
                         GUILD_AV.put(g + "/" + e.getKey(), h.matches("(a_)?[0-9a-f]{32}") ? h : "");
+                        guildAvVersion++;
                         any = true;
                     }
                     // a server without FzClient's bot answers nothing: the normal pictures stay, asked again in 10 min
                     if (!any) guildAsked = System.currentTimeMillis() + 600000L;
-                    if (GUILD_AV.size() > 2000) GUILD_AV.clear();
+                    if (GUILD_AV.size() > 2000) { GUILD_AV.clear(); guildAvVersion++; }
                 }
             } catch (Throwable e) {
                 guildAsked = System.currentTimeMillis() + 30000L;   // the server is busy / away: later
@@ -206,6 +207,81 @@ public final class DiscordVoice {
     public static boolean selfVideo() { return selfVideo; }
 
     public static boolean selfScreen() { return selfScreen; }
+
+    // ---- for the launcher's overlay (LauncherLink sends it on when it changes) ------------------------
+
+    /** Counts the server profile pictures learned, so a new one changes {@link #stateHash()}. */
+    private static volatile int guildAvVersion;
+
+    /**
+     * A number that changes whenever anything the HUD shows changes (people, their state, names, pictures, the
+     * channel). Cheap enough to call often: no objects made.
+     */
+    public static long stateHash() {
+        long h = 17;
+        h = h * 31 + (connected ? 1 : 2);
+        h = h * 31 + hash(channelName);
+        h = h * 31 + hash(selfId);
+        h = h * 31 + hash(guildId);
+        h = h * 31 + guildAvVersion;
+        h = h * 31 + (selfVideo ? 3 : 4) + (selfScreen ? 8 : 16);
+        synchronized (LOCK) {
+            for (Member m : members.values()) {
+                h = h * 31 + hash(m.id);
+                h = h * 31 + hash(m.name);
+                h = h * 31 + hash(m.avatar);
+                h = h * 31 + (m.mute ? 1 : 0) + (m.deaf ? 2 : 0) + (m.speaking ? 4 : 0) + (m.stream ? 8 : 0) + (m.video ? 16 : 0);
+            }
+        }
+        return h;
+    }
+
+    private static int hash(String s) { return s == null ? 0 : s.hashCode(); }
+
+    private static final java.util.regex.Pattern AV_ID = java.util.regex.Pattern.compile("\\d{1,20}");
+    private static final java.util.regex.Pattern AV_GUILD = java.util.regex.Pattern.compile("\\d{17,20}");
+    private static final java.util.regex.Pattern AV_HASH = java.util.regex.Pattern.compile("(a_)?[0-9a-f]{32}");
+
+    /**
+     * The picture's address on Discord's CDN (the server profile picture when known, else the normal one, else
+     * Discord's default picture), or "" for an id that is not Discord's.
+     */
+    public static String avatarUrl(Member m) {
+        if (m == null || m.id == null || !AV_ID.matcher(m.id).matches()) return "";
+        String g = guildId, gh = guildAvatar(m.id);
+        if (g != null && gh != null && AV_GUILD.matcher(g).matches() && AV_HASH.matcher(gh).matches()) {
+            return "https://cdn.discordapp.com/guilds/" + g + "/users/" + m.id + "/avatars/" + gh + ".png?size=64";
+        }
+        String a = m.avatar;
+        if (a != null && AV_HASH.matcher(a).matches()) return "https://cdn.discordapp.com/avatars/" + m.id + "/" + a + ".png?size=64";
+        long n;
+        try { n = (Long.parseLong(m.id) >> 22) % 6; } catch (Exception e) { n = 0; }
+        return "https://cdn.discordapp.com/embed/avatars/" + n + ".png";
+    }
+
+    /**
+     * Dev check only (-Dfzclient.uitest): a made-up voice channel without Discord. members: "id:name" each;
+     * talking: the ids talking now. Null channel = left it.
+     */
+    public static void devSet(String channel, String me, String[] list, java.util.Set<String> talkingIds) {
+        if (dev.fzkc.fzhud.util.DevTest.MODE == null) return;
+        synchronized (LOCK) {
+            members.clear();
+            talking.clear();
+            if (channel != null) {
+                for (String s : list) {
+                    String[] p = s.split(":", 2);
+                    Member m = new Member(p[0], p[1]);
+                    m.speaking = talkingIds.contains(p[0]);
+                    if (m.speaking) talking.add(p[0]);
+                    members.put(p[0], m);
+                }
+            }
+        }
+        channelName = channel;
+        selfId = channel == null ? "" : me;
+        connected = channel != null;
+    }
 
     // ---- controls (Minecraft keys) ---------------------------------------------------------------
 

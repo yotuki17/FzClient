@@ -1,0 +1,66 @@
+/* The HUD's widgets: in their own small windows (hud.html) and in the open overlay (overlay.html). */
+.hudwin { margin: 0; height: 100vh; overflow: hidden; background: transparent; user-select: none; }
+/* the window follows the widget's size a moment later: until then the widget stays at the edge it belongs to */
+.hudwin .box { position: absolute; }
+.hudwin.l .box { left: 0; } .hudwin.r .box { right: 0; } .hudwin.c .box { left: 50%; transform: translateX(-50%); }
+.hudwin.t .box { top: 0; } .hudwin.b .box { bottom: 0; } .hudwin.m .box { top: 0; }
+
+/* 5 px around every widget, for the ring of who talks */
+.box { width: max-content; padding: 5px; color: #f2f3f5; font: 14px/1 "Segoe UI", "Yu Gothic UI", "Meiryo", system-ui, sans-serif; }
+.box.empty { display: none; }
+.box [hidden] { display: none !important; }
+.box svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.box svg .fill { fill: currentColor; stroke: none; }
+.box svg .cut { stroke: #1a1c20; stroke-width: 6.5; }
+
+/* ---------- people: a round picture, the name in a dark pill */
+.hw { --pill: .88; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.box.r .hw { align-items: flex-end; }
+.box.c .hw { align-items: center; }
+.list { display: flex; flex-direction: column; align-items: inherit; gap: 8px; }
+.row { display: flex; align-items: center; gap: 8px; }
+.box.r .row { flex-direction: row-reverse; }
+.ava { position: relative; flex: none; border-radius: 50%; background: linear-gradient(140deg, #3f8f9b, #6a62c4); display: grid; place-items: center; }
+.ava .ini { font-weight: 600; color: #fff; opacity: .92; }
+.ava img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; background: #2b2d31; }
+/* who talks: a green ring with a dark gap, as bright on snow as at night */
+.ava::after { content: ""; position: absolute; inset: 0; border-radius: 50%; }
+.talk .ava::after { inset: -3px; border: 3px solid #2bc46a; box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, .55); }
+/* a shadow that comes in as the game's "background opacity" goes to 0: names stay readable on snow and sky */
+.pill { --halo: rgba(0, 0, 0, calc(.95 - var(--pill) * .75)); display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 8px;
+  background: rgba(24, 26, 30, var(--pill)); color: #dbdee1; white-space: nowrap; max-width: 320px;
+  text-shadow: 0 0 2px var(--halo), 0 1px 2px var(--halo); }
+.pill .ic { filter: drop-shadow(0 0 1.5px var(--halo)); }
+.pill .nm { overflow: hidden; text-overflow: ellipsis; line-height: 1.5; font-weight: 500; }
+.talk .pill { color: #fff; }
+.pill .ic { width: 16px; height: 16px; flex: none; }
+.pill .mute, .pill .deaf { color: #f0565a; }
+.pill .live { flex: none; padding: 3px 6px; border-radius: 5px; background: #e5383b; color: #fff; font-size: 10.5px; font-weight: 700; letter-spacing: .03em; }
+.pill.title { font-size: 12.5px; height: 24px; color: #b9c3c9; display: block; line-height: 24px; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.pill.title::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: #2bc46a; vertical-align: 1px; }
+.hw-vc .pill.title { color: #8fe3e7; }
+.hw-vc .pill.title::before { background: #5ce1e6; }
+.pill.more { font-size: 12.5px; height: 24px; }
+
+/* ---------- notices */
+.hw-toast { gap: 8px; width: 330px; align-items: stretch !important; }
+.toast { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 12px; border-radius: 12px; overflow: hidden;
+  background: rgba(21, 25, 30, .96); border: 1px solid rgba(255, 255, 255, .1); box-sizing: border-box; animation: in .2s cubic-bezier(.2, .8, .2, 1); }
+.toast .ti { flex: none; width: 34px; height: 34px; padding: 8px; box-sizing: border-box; border-radius: 50%; background: rgba(92, 225, 230, .16); color: #5ce1e6; }
+.toast[data-kind="start"] .ti { background: rgba(240, 70, 75, .18); color: #ff5a5f; padding: 6px; }
+.toast[data-kind="saved"] .ti { background: rgba(43, 196, 106, .18); color: #3ddc84; }
+.toast[data-kind="error"] .ti { background: rgba(255, 170, 70, .18); color: #ffb454; }
+.toast .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.toast b { font-size: 13.5px; font-weight: 600; line-height: 1.35; color: #f2f3f5; }
+.toast .tx span { font-size: 11.5px; line-height: 1.35; color: #9aa7ad; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast .pic { flex: none; width: 78px; height: 44px; border-radius: 6px; object-fit: cover; background: #0b0e11; }
+.toast.out { opacity: 0; transform: translateX(var(--slide)); transition: opacity .15s, transform .15s ease-in; }
+.box { --slide: 40px; } .box.l { --slide: -40px; } .box.c { --slide: 0; }
+@keyframes in { from { opacity: 0; transform: translateX(var(--slide)); } }
+
+/* ---------- recording: red while recording (it blinks with the seconds that come anyway), a quiet cyan while the last seconds are kept */
+/* (a dark ring around it: it must still be seen on snow and sky) */
+.hw-rec { width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 2px solid rgba(8, 12, 16, .62); background: #5ce1e6; background-clip: padding-box; }
+.hw-rec:not(.on) { filter: opacity(.8); }
+.hw-rec.on { background: #f0383d; box-shadow: 0 0 5px rgba(240, 56, 61, .8); }
+.hw-rec.on.dim { filter: opacity(.45); }

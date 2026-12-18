@@ -16,8 +16,8 @@ import java.util.UUID;
  * recordings and screenshots. The texts themselves stay as they are, so nothing that reads the chat or the tab
  * list is affected and nothing different is sent to the server.
  * <p>
- * A name only counts as a whole word ("Fzkc" is not replaced inside "Fzkc_2"), in any case ("fzkc"), and also
- * right after a colour code ("§aFzkc").
+ * A name only counts as a whole word ("Steve" is not replaced inside "Steve_2"), in any case ("steve"), and also
+ * right after a colour code ("§aSteve").
  */
 public final class NameHider {
     private NameHider() {}

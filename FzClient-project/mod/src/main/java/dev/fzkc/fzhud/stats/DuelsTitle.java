@@ -71,16 +71,47 @@ public final class DuelsTitle {
      * the overall one; "" when there is none or the wins are not known.
      */
     public static String of(PlayerData d, Game.Mode mode) {
+        Object[] t = pick(d, mode);
+        return t == null ? "" : title((Long) t[0], (Integer) t[1], (String) t[2]);
+    }
+
+    /**
+     * {wins into the level of the title {@link #of} gives, what the level costs (0: the highest there is), wins still
+     * missing for the next one}, or null without a title. The first two in the track's own wins (see the halved and
+     * doubled requirements above), for a bar; the last in real ones.
+     */
+    static long[] progress(PlayerData d, Game.Mode mode) {
+        Object[] t = pick(d, mode);
+        if (t == null) return null;
+        long wins = (Long) t[0];
+        int track = (Integer) t[1];
+        long eff = track == HALF ? wins * 2 : track == OVERALL ? wins / 2 : wins;
+        int div = 0;
+        while (div + 1 < REQ.length && eff >= REQ[div + 1]) div++;
+        long level = (eff - REQ[div]) / STEP[div];
+        if (div == REQ.length - 1 && level >= LEVELS[div] - 1) return new long[]{0, 0, 0};
+        long next = REQ[div] + (level + 1) * STEP[div];
+        long real = track == HALF ? (next + 1) / 2 : track == OVERALL ? next * 2 : next;
+        return new long[]{eff - (next - STEP[div]), STEP[div], real - wins};
+    }
+
+    /** DevTest: "into/cost missing" of a title's level. */
+    public static String devProgress(PlayerData d, Game.Mode mode) {
+        long[] p = progress(d, mode);
+        return p == null ? "none" : p[0] + "/" + p[1] + " " + p[2];
+    }
+
+    /** {wins, track, name in front} of the title to show, or null. */
+    private static Object[] pick(PlayerData d, Game.Mode mode) {
         Object[] mt = modeTrack(mode);
         if (mt != null) {
             Map<String, Long> c = d.of(Game.DUELS, mode);
             Long w = c.get("w");
             if (w != null) {
-                String t = title(w, (Integer) mt[1], (String) mt[0]);
-                if (!t.isEmpty()) return t;
+                if (!title(w, (Integer) mt[1], (String) mt[0]).isEmpty()) return new Object[]{w, mt[1], mt[0]};
             }
         }
         Long w = d.of(Game.DUELS).get("w");
-        return w == null ? "" : title(w, OVERALL, "");
+        return w == null || title(w, OVERALL, "").isEmpty() ? null : new Object[]{w, OVERALL, ""};
     }
 }

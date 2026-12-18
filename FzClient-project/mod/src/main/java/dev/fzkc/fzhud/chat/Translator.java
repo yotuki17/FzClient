@@ -73,6 +73,7 @@ public final class Translator {
         String plain = EnumChatFormatting.getTextWithoutFormattingCodes(event.message.getUnformattedText());
         if (plain == null) return;
 
+        if (dev.fzkc.fzhud.feature.HypixelLines.styles(plain)) return;   // "Name has joined (5/16)!": shown in its own short form
         // "[MVP+] Name: hello" -> prefix "[MVP+] Name: ", body "hello"
         String prefix = "", body = plain.trim();
         int colon = plain.indexOf(": ");

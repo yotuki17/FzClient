@@ -103,12 +103,20 @@ public class EditScreen extends GuiScreen {
             R.roundedOutline(x - 2, y - 2, e.scaledW() + 4, e.scaledH() + 4, 4f, e == selected ? 1.5f : 1f,
                     R.alpha(e == selected ? Ui.accent : R.lerpColor(0x667FD8DC, 0xFFFFFFFF, h), o * frame));
 
+            // drawn by the launcher's overlay (Discord VC, FzClient VC): dimmed here, with a note where it is moved
+            String note = e.launcherNote();
             if (e.enabled) {
                 GlStateManager.pushMatrix();
                 GlStateManager.translate(x, y, 0f);
                 GlStateManager.scale(e.scale(), e.scale(), 1f);
-                e.draw(o, true);
+                e.draw(note != null ? o * 0.45f : o, true);
                 GlStateManager.popMatrix();
+            }
+            if (note != null && (e.enabled || h > 0.05f)) {
+                float nw = R.width(note) * 0.75f + 8f, ny = y + e.scaledH() + 4;
+                if (ny + 10 > height) ny = y - 24;
+                R.rounded(x, ny, nw, 10f, 3f, R.alpha(0xD00B1214, o));
+                R.textScaled(note, x + 4f, ny + 2f, 0.75f, R.alpha(0xFFFFAA55, o));
             }
 
             if (h > 0.05f) {

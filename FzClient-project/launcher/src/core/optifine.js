@@ -2,7 +2,8 @@
 // OptiFine for the MOD and 最適化 pages.
 //  - Its licence only allows downloading it from optifine.net, so the launcher never ships or fetches the jar by
 //    itself: "入れる" opens the official download page in the browser (the user clicks Download there) and then
-//    picks the new jar up from the Downloads folder and puts it into mods/.
+//    picks the new jar up from the Downloads folder and puts it into mods/. That happens once; after it the 最適化
+//    page only has an ON / OFF switch (setEnabled): the jar is renamed to .disabled and back, never deleted.
 //  - Presets write OptiFine's own option file (optionsof.txt) and a few vanilla options (options.txt). Before the
 //    first change both files are copied to the launcher's data folder, so "元に戻す" puts back exactly what was there.
 const fs = require('fs');
@@ -30,6 +31,46 @@ function installed(modsDir) {
   files.sort((a, b) => /\.disabled$/i.test(a) - /\.disabled$/i.test(b));
   const file = files[0];
   return { file, enabled: !/\.disabled$/i.test(file), version: versionOf(file), preview: /pre\d|preview/i.test(file), count: files.length };
+}
+
+/**
+ * The switch: on = the OptiFine jar is loaded, off = renamed to "<name>.jar.disabled" (Forge skips it). Nothing is
+ * deleted. Only while the game is closed (the caller checks): Windows will not rename a jar the game has open.
+ * Returns installed() afterwards.
+ */
+function setEnabled(modsDir, on) {
+  let files = [];
+  try { files = fs.readdirSync(modsDir).filter(isJar); } catch { /* no mods folder */ }
+  if (!files.length) throw new Error('OptiFine が入っていません');
+  const full = f => path.join(modsDir, f);
+  const on1 = files.filter(f => !/\.disabled$/i.test(f));
+  if (on) {
+    // already one loaded: that stays (two at once crash the game); else the newest switched-off one comes back
+    if (!on1.length) {
+      const off = files.filter(f => /\.disabled$/i.test(f)).sort((a, b) => mtime(full(b)) - mtime(full(a)))[0];
+      const to = full(off.replace(/\.disabled$/i, ''));
+      if (fs.existsSync(to)) fs.renameSync(to, freeName(to + '.old'));   // not ours to overwrite (and not deleted either)
+      fs.renameSync(full(off), to);
+    }
+  } else {
+    for (const f of on1) {
+      const to = full(f + '.disabled');
+      if (fs.existsSync(to)) fs.renameSync(to, freeName(to.replace(/\.disabled$/i, '.old')));   // an older copy with the same name
+      fs.renameSync(full(f), to);
+    }
+  }
+  return installed(modsDir);
+}
+
+/** p, or p.2, p.3... when p is taken (nothing is overwritten). */
+function freeName(p) {
+  let n = 1, q = p;
+  while (fs.existsSync(q)) q = p + '.' + ++n;
+  return q;
+}
+
+function mtime(f) {
+  try { return fs.statSync(f).mtimeMs; } catch { return 0; }
 }
 
 /** True when the jar really is OptiFine (it carries OptiFine's own classes). */
@@ -210,4 +251,4 @@ function hasBackup() {
   return fs.existsSync(backupFile());
 }
 
-module.exports = { VERSION, PAGE, installed, addJar, startInstall, cancelInstall, applyPreset, revertPresets, hasBackup, isJar };
+module.exports = { VERSION, PAGE, installed, setEnabled, addJar, startInstall, cancelInstall, applyPreset, revertPresets, hasBackup, isJar };

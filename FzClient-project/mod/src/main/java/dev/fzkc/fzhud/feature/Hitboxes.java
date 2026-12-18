@@ -36,6 +36,8 @@ public final class Hitboxes {
         int col = Modules.hitboxColor.get();
         int r = (col >> 16) & 0xFF, g = (col >> 8) & 0xFF, b = col & 0xFF;
         int a = Math.max(0, Math.min(255, Math.round(Modules.hitboxAlpha.get() * 255f)));
+        boolean teamColors = Modules.hitboxColorMode.get() == 1;   // each box in its scoreboard team colour
+        float teamBright = Modules.hitboxTeamBright.get();
 
         Tessellator tess = Tessellator.getInstance();
         WorldRenderer wr = tess.getWorldRenderer();
@@ -62,12 +64,22 @@ public final class Hitboxes {
                 any = true;
                 wr.begin(GL11.GL_LINES, DefaultVertexFormats.POSITION_COLOR);
             }
-            loop(wr, x0, y0, z0, x1, z1, r, g, b, a);
-            loop(wr, x0, y1, z0, x1, z1, r, g, b, a);
-            line(wr, x0, y0, z0, x0, y1, z0, r, g, b, a);
-            line(wr, x1, y0, z0, x1, y1, z0, r, g, b, a);
-            line(wr, x1, y0, z1, x1, y1, z1, r, g, b, a);
-            line(wr, x0, y0, z1, x0, y1, z1, r, g, b, a);
+            int er = r, eg = g, eb = b;
+            if (teamColors) {
+                int tc = dev.fzkc.fzhud.util.TeamRgb.of(e);   // no team colour: the colour picked above
+                if (tc >= 0) {
+                    tc = dev.fzkc.fzhud.util.TeamRgb.bright(tc, teamBright);
+                    er = (tc >> 16) & 0xFF;
+                    eg = (tc >> 8) & 0xFF;
+                    eb = tc & 0xFF;
+                }
+            }
+            loop(wr, x0, y0, z0, x1, z1, er, eg, eb, a);
+            loop(wr, x0, y1, z0, x1, z1, er, eg, eb, a);
+            line(wr, x0, y0, z0, x0, y1, z0, er, eg, eb, a);
+            line(wr, x1, y0, z0, x1, y1, z0, er, eg, eb, a);
+            line(wr, x1, y0, z1, x1, y1, z1, er, eg, eb, a);
+            line(wr, x0, y0, z1, x0, y1, z1, er, eg, eb, a);
 
             if (lines) {
                 double ex = e.posX + dx, ey = e.posY + e.getEyeHeight() + dy, ez = e.posZ + dz;

@@ -98,11 +98,52 @@ public class DiscordVcHud extends HudElement {
         return out;
     }
 
-    /** Hidden while you are not in a voice channel (or nobody is left to list). */
+    /** Hidden while you are not in a voice channel (or nobody is left to list), and while the launcher draws it. */
     @Override
     public boolean active() {
+        if (dev.fzkc.fzhud.feature.LauncherLink.drawsDvc()) return false;
         return TEST || DiscordVoice.connected() && DiscordVoice.channel() != null && !rows(false).isEmpty();
     }
+
+    /** The launcher's overlay places it (Alt+X), not the HUD editor. */
+    @Override
+    public boolean movable() { return !dev.fzkc.fzhud.feature.LauncherLink.drawsDvc(); }
+
+    @Override
+    public String launcherNote() { return dev.fzkc.fzhud.feature.LauncherLink.drawsDvc() ? LAUNCHER_NOTE : null; }
+
+    // ------------------------------------------------------------------ for the launcher's overlay
+
+    /** Changes whenever one of the settings the launcher uses changes (no objects made). */
+    public long optsHash() {
+        long h = avatarSize.get();
+        h = h * 31 + nameMode.get();
+        h = h * 31 + userMode.get();
+        h = h * 31 + (long) maxRows.get();
+        h = h * 31 + (showSelf.get() ? 1 : 2) + (showHeader.get() ? 4 : 8) + (showLive.get() ? 16 : 32) + (showCamera.get() ? 64 : 128);
+        h = h * 31 + Double.doubleToLongBits(opacity.get());
+        h = h * 31 + Double.doubleToLongBits(pillAlpha.get());
+        return h;
+    }
+
+    /** {"avatar":0-2,"names":0-2,"users":0-1,"max":0-25,"self","header","opacity":0.1-1,"pill":0-1}. */
+    public com.google.gson.JsonObject opts() {
+        com.google.gson.JsonObject o = new com.google.gson.JsonObject();
+        o.addProperty("avatar", avatarSize.get());
+        o.addProperty("names", nameMode.get());
+        o.addProperty("users", userMode.get());
+        o.addProperty("max", Math.max(0, Math.min(25, (int) Math.round(maxRows.get()))));
+        o.addProperty("self", showSelf.get());
+        o.addProperty("header", showHeader.get());
+        o.addProperty("opacity", Math.max(0.1, Math.min(1.0, Math.round(opacity.get() * 100) / 100.0)));
+        o.addProperty("pill", Math.max(0.0, Math.min(1.0, Math.round(pillAlpha.get() * 100) / 100.0)));
+        return o;
+    }
+
+    /** LIVE / the camera icon switched on in the settings. */
+    public boolean liveShown() { return showLive.get(); }
+
+    public boolean cameraShown() { return showCamera.get(); }
 
     @Override public float width() { return lastW; }
     @Override public float height() { return lastH; }

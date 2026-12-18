@@ -135,8 +135,13 @@ public final class Nametags {
     }
 
     /** Background and border, in the style picked in the settings (chroma works for both colours). */
-    private static void drawBackground(int half) {
-        int bg = (Math.round(Modules.tagOpacity.get() * 2.55f) << 24) | (Modules.tagBgColor.get() & 0xFFFFFF);
+    private static void drawBackground(EntityPlayer entity, int half) {
+        int rgb = Modules.tagBgColor.get() & 0xFFFFFF;
+        if (Modules.tagBgMode.get() == 1) {   // the scoreboard team colour (none: the colour picked)
+            int tc = dev.fzkc.fzhud.util.TeamRgb.of(entity);
+            if (tc >= 0) rgb = dev.fzkc.fzhud.util.TeamRgb.bright(tc, Modules.tagTeamBright.get());
+        }
+        int bg = (Math.round(Modules.tagOpacity.get() * 2.55f) << 24) | rgb;
         float r = Modules.tagRadius.get();
         float x, y, w, h;
         if (r > 0.01f) { x = -half - 3; y = -2; w = half * 2 + 6; h = 11; }
@@ -189,7 +194,7 @@ public final class Nametags {
         GlStateManager.enableBlend();
         GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0);
 
-        drawBackground(half);
+        drawBackground(entity, half);
         boolean shadow = Modules.tagShadow.get();
 
         GlStateManager.enableTexture2D();

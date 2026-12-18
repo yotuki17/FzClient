@@ -321,8 +321,17 @@ public final class Extras {
                 chat.refreshChat();
                 return true;
             }
-            while (!drawn.isEmpty() && drawn.get(0).getUpdatedCounter() == gone.getUpdatedCounter()
-                    && drawn.get(0).getChatLineID() == gone.getChatLineID()) {
+            // only its own rows: a line before it from the same tick has the same counter and id
+            int rows;
+            try {
+                int width = net.minecraft.util.MathHelper.floor_float(chat.getChatWidth() / chat.getChatScale());
+                rows = net.minecraft.client.gui.GuiUtilRenderComponents.splitText(gone.getChatComponent(), width,
+                        Minecraft.getMinecraft().fontRendererObj, false, false).size();
+            } catch (Throwable t) {
+                rows = Integer.MAX_VALUE;
+            }
+            for (int i = 0; i < Math.max(1, rows) && !drawn.isEmpty() && drawn.get(0).getUpdatedCounter() == gone.getUpdatedCounter()
+                    && drawn.get(0).getChatLineID() == gone.getChatLineID(); i++) {
                 drawn.remove(0);
             }
             return true;
@@ -336,7 +345,7 @@ public final class Extras {
     private static final String[] GAME_END = {
             "1st Killer - ", "1st Place - ", "Winner: ", "Winners: ", " won the game!", "Winning Team: ",
             "Top Survivors", "Reward Summary", "1st - ", "YOUR STATS",
-            // Duels ("[MVP++] Fzkc WINNER!  [VIP] Name"), team Duels and others
+            // Duels ("[MVP++] Name WINNER!  [VIP] Name"), team Duels and others
             " WINNER!", "Most Kills - ", "Winner - ", "Winning Team - "
     };
     private static long ggAt, gg2At, lastGG;

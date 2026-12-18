@@ -295,6 +295,7 @@ body.other-ver .of-card, body.other-ver .of-credit { display: none; }
 .set > label { width: 230px; flex: none; display: flex; flex-direction: column; }
 .set small { color: var(--muted); font-size: 11px; }
 .ctl { flex: 1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ctl.col { flex-direction: column; align-items: flex-start; gap: 6px; }
 .ctl input[type=number], .ctl input[type=text], .ctl select, .inline input {
   height: 34px; padding: 0 10px; border-radius: calc(8px * var(--rk, 1)); border: 1px solid var(--line); background: var(--input); color: var(--text); outline: none; }
 .ctl input[type=number] { width: 90px; }
@@ -554,6 +555,13 @@ input[type=range] { flex: 1; accent-color: var(--cyan); }
 .of-card .of-ico { width: 32px; height: 32px; border-radius: 8px; }
 .of-card .btn { flex: none; }
 .of-card .on-preset { border-color: var(--cyan); color: var(--cyan); }
+.of-card .btn.sub { padding: 5px 10px; font-size: 11.5px; opacity: .85; }
+.of-card #ofState.off { color: var(--muted); }
+/* the recording switch off: its options stay visible but do nothing */
+.set.rec-sub.dim .ctl, .set.rec-sub.dim > label { opacity: .45; }
+.set.rec-sub.dim .ctl { pointer-events: none; }
+#recState { word-break: normal; overflow-wrap: anywhere; }
+#recState.bad { color: #ff7a7a; }
 
 /* ---------- wide window: screenshot preview and mod details as a panel on the right instead of on top */
 @media (min-width: 1200px) {

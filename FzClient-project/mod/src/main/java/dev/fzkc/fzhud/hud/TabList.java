@@ -274,7 +274,7 @@ public class TabList extends HudElement {
                 continue;   // NPCs: nothing to look up
             }
             dev.fzkc.fzhud.stats.PlayerData d = dev.fzkc.fzhud.stats.StatsApi.get(id, info.getGameProfile().getName());
-            java.util.List<dev.fzkc.fzhud.stats.Tags.Tag> tags = tagsOn
+            java.util.List<dev.fzkc.fzhud.stats.Tags.Tag> tags = tagsOn && !dev.fzkc.fzhud.stats.TagIgnore.ignored(id)
                     ? dev.fzkc.fzhud.stats.Tags.get(id) : java.util.Collections.<dev.fzkc.fzhud.stats.Tags.Tag>emptyList();
             names.set(i, statsName(info, names.get(i), d, tags, g) + realSuffix);
             if (!tags.isEmpty()) {
@@ -382,6 +382,12 @@ public class TabList extends HudElement {
             String ac = dev.fzkc.fzhud.anticheat.AntiCheat.tabBadges(players.get(i));
             if (!ac.isEmpty()) {
                 names.set(i, trimEnd(names.get(i)) + " " + ac);
+                labels = true;
+            }
+            // your own Watchlist: "[WL]" and the note
+            String wl = dev.fzkc.fzhud.feature.Watchlist.tabLabel(players.get(i));
+            if (!wl.isEmpty()) {
+                names.set(i, trimEnd(names.get(i)) + wl);
                 labels = true;
             }
         }

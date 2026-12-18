@@ -17,13 +17,23 @@ const DEFAULTS = {
   autoUpdateMods: true,   // update Modrinth mods before each launch
   optimizeJvm: false,     // 最適化 page: extra Java options
   gamePriority: 'normal', // 最適化 page: 'high' = the game gets the CPU first
+  ofWant: null,           // 最適化 page: the OptiFine switch changed while the game ran (true / false), done once it is closed
   // recording (the Alt+X overlay)
+  recEnabled: true,       // ffmpeg + the helper are prepared by themselves (recorder.js AutoPrep); off removes them
+  recPrepFail: null,      // the last failures in a row of that: { n, at, net, error } (how long the next try waits)
   recReplay: false,       // always keep the last seconds, to save them afterwards
   recReplaySeconds: 30,
   recArea: 'game',        // game (its window) | monitor (the whole monitor it is on)
   recFps: 60,
   recBadge: true,         // the small mark in the corner while recording
   recSound: true,         // a sound when a recording starts / stops and when the last seconds are saved
+  // the launcher's HUD over the game (src/core/hud.js). A widget that is off is drawn by the game as before
+  hudDvc: true,           // Discord VC
+  hudVc: true,            // FzClient VC
+  hudToast: true,         // notices: recording started / saved...
+  hudRecord: false,       // the overlay and the HUD can be seen in recordings and streams
+  hud: {},                // widget -> place, size, opacity (hud.js cleanLayout)
+  ovPanels: {},           // the overlay's panels -> shown, locked, place (hud.js cleanPanels)
   // FzClient VC (voice chat in rooms, src/core/vc.js): off until the player turns it on
   vcEnabled: false,
   vcMode: 'ptt',          // ptt (push-to-talk, the game's key) | voice (on when you speak); other versions: voice

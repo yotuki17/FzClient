@@ -1570,42 +1570,68 @@ $('dlLink').onclick = async () => {
   }
 };
 
-// ---------------------------------------------------------------- recording (prepared here, used in the game)
-let recBusy = false;
-async function loadRecorder() {
-  if (recBusy) return;
-  let s;
-  try { s = await fz.rec.status(); } catch (e) { $('recState').textContent = errText(e); return; }
-  $('recState').textContent = s.ready
-    ? t('準備できています（{0}）。ゲーム中に Alt+X で録画できます', s.version || 'ffmpeg')
-    : s.ffmpeg ? t('補助プログラムがまだです。「準備する」を押してください') : t('まだ準備していません');
-  $('recPrepare').textContent = s.ready ? t('作り直す') : t('準備する');
-  $('recRemove').style.display = s.ffmpeg ? '' : 'none';
+// ---------------------------------------------------------------- recording (prepared by the launcher, used in the game)
+// The switch (recEnabled): on = ffmpeg + the helper are prepared by themselves in the background (main.js recAuto),
+// off = recording is off and they are removed. Here only the switch, one line of state and "もう一度" after a failure.
+let recOn = true;
+/** recorder.js's reason (Japanese), translated; an HTTP status stays as a number at the end. */
+function recReason(err) {
+  const m = /^(.*?)（HTTP (\d+)）$/.exec(err || '');
+  return m ? t(m[1]) + ' (HTTP ' + m[2] + ')' : t(err || '?');
 }
-fz.rec.onProgress(p => {
-  const text = { find: '最新の ffmpeg を探しています…', download: 'ffmpeg をダウンロード中… {0}%', extract: 'ffmpeg を展開しています…', build: '補助プログラムを作っています…' }[p.stage];
-  if (text) $('recState').textContent = t(text, p.percent || 0);
-});
-$('recPrepare').onclick = async () => {
-  if (recBusy) return;
-  recBusy = true;
-  $('recPrepare').disabled = true;
-  try {
-    await fz.rec.prepare();
-    toast(t('録画の準備ができました。次にゲームを起動すると使えます'));
-  } catch (e) { toast(errText(e), true); }
-  recBusy = false;
-  $('recPrepare').disabled = false;
+function showRecState(v) {
+  const st = $('recState');
+  let text = '', bad = false;
+  if (!recOn || v.state === 'off') text = t('OFF（ffmpeg は削除されます。録画したファイルは残ります）');
+  else if (v.state === 'na') text = t('録画は 1.8.9 だけです');
+  else if (v.state === 'ready') {
+    const n = /-n(\d+(?:\.\d+)*)-/.exec(v.version || '');   // ffmpeg-n7.1-latest-win64-lgpl-shared-7.1 -> ffmpeg 7.1
+    text = t('準備できています（{0}）。ゲーム中に Alt+X で録画できます', n ? 'ffmpeg ' + n[1] : 'ffmpeg');
+  }
+  else if (v.state === 'preparing') {
+    text = v.stage === 'download' ? t('準備中 {0}%', v.percent || 0) : v.stage === 'build' ? t('準備中（補助プログラムを作っています）') : t('準備中…');
+  } else if (v.state === 'failed') {
+    bad = true;
+    text = t('失敗: {0}', recReason(v.error));
+    if (v.retryAt) text += ' ' + t('（{0} にもう一度試します）', new Date(v.retryAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+  } else text = t('準備中…');
+  st.textContent = text;
+  st.classList.toggle('bad', bad);
+  $('recRetry').style.display = recOn && v.state === 'failed' ? '' : 'none';
+}
+async function loadRecorder() {
+  try { showRecState(await fz.rec.status()); } catch (e) { $('recState').textContent = errText(e); }
+}
+fz.rec.onProgress(showRecState);
+function showRecSwitch(on) {
+  recOn = on;
+  $('recOn').classList.toggle('on', on);
+  $('recOn').setAttribute('aria-pressed', String(on));
+  for (const el of document.querySelectorAll('.set.rec-sub')) el.classList.toggle('dim', !on);
+}
+$('recOn').onclick = async () => {
+  showRecSwitch(!recOn);
+  await save({ recEnabled: recOn });
   loadRecorder();
 };
+$('recRetry').onclick = async () => {
+  try { await fz.rec.retry(); } catch (e) { toast(errText(e), true); }
+  loadRecorder();
+};
+const HUD_KEYS = ['hudDvc', 'hudVc', 'hudToast'];
 function showRecSettings(s) {
+  showRecSwitch(s.recEnabled !== false);
   $('recArea').value = s.recArea === 'monitor' ? 'monitor' : 'game';
   $('recFps').value = String(Number(s.recFps) === 30 ? 30 : 60);
   $('recReplay').checked = !!s.recReplay;
   $('recSec').value = s.recReplaySeconds || 30;
   $('recBadge').checked = s.recBadge !== false;
   $('recSound').checked = s.recSound !== false;
+  for (const k of HUD_KEYS) $(k).checked = s[k] !== false;
+  $('hudRecord').checked = !!s.hudRecord;
 }
+// the launcher's HUD over the game (src/core/hud.js)
+for (const k of [...HUD_KEYS, 'hudRecord']) $(k).onchange = () => save({ [k]: $(k).checked });
 $('recBadge').onchange = () => save({ recBadge: $('recBadge').checked });
 $('recSound').onchange = () => save({ recSound: $('recSound').checked });
 $('recArea').onchange = () => save({ recArea: $('recArea').value });
@@ -1618,10 +1644,6 @@ $('recSec').onchange = () => {
 };
 fz.rec.onSettings(showRecSettings);   // switched in the overlay
 $('recOpen').onclick = () => fz.open.folder('recordings');
-$('recRemove').onclick = async () => {
-  try { await fz.rec.remove(); toast(t('ffmpeg を削除しました（録画したファイルは残っています）')); } catch (e) { toast(errText(e), true); }
-  loadRecorder();
-};
 
 // ---------------------------------------------------------------- start
 (async () => {
@@ -1673,15 +1695,29 @@ async function loadOptiFine() {
     $('ofState').textContent = t('ダウンロードを待っています…');
     $('ofNote').textContent = t('開いたページで「Download」を押してください。終わると自動で入ります');
   } else if (i) {
-    $('ofState').textContent = t('OptiFine {0} が入っています', i.version || '') + (i.enabled ? '' : t('（OFF）'));
-    $('ofNote').textContent = i.preview
-      ? t('プレビュー版です。不安定なときは安定版の {0} を入れてください', s.latest)
-      : t('FPS を大きく上げる定番の MOD です');
+    // the switch shows what it will be (a change made while the game runs is done once it is closed)
+    const on = typeof s.pending === 'boolean' ? s.pending : i.enabled;
+    $('ofState').textContent = t('OptiFine {0}', i.version || '') + ' — ' + (on ? 'ON' : 'OFF');
+    $('ofNote').textContent = typeof s.pending === 'boolean'
+      ? t(on ? 'ゲームを閉じたら ON にします' : 'ゲームを閉じたら OFF にします')
+      : !on ? t('OFF: ゲームで読み込まれません（ファイルは残っています）')
+        : i.preview ? t('プレビュー版です。不安定なときは安定版の {0} を入れてください', s.latest)
+          : t('ON: 次の起動から使われます');
+    $('ofState').classList.toggle('off', !on);
+    $('ofOn').classList.toggle('on', on);
+    $('ofOn').setAttribute('aria-pressed', String(on));
   } else {
     $('ofState').textContent = t('OptiFine は入っていません');
     $('ofNote').textContent = t('FPS を大きく上げる定番の MOD です');
+    $('ofState').classList.remove('off');
   }
+  // installed: the switch; "入れ直す" / "ファイルから" stay as small extras
+  const sub = !!i && !ofWaiting;
+  $('ofOn').style.display = sub ? '' : 'none';
   $('ofInstall').textContent = ofWaiting ? t('やめる') : i ? t('入れ直す') : t('OptiFine を入れる');
+  $('ofInstall').classList.toggle('primary', !sub);
+  for (const b of ['ofInstall', 'ofFile']) $(b).classList.toggle('sub', sub);
+  $('ofFile').style.display = ofWaiting ? 'none' : '';
   $('ofPvp').classList.toggle('on-preset', s.preset === 'pvp');
   $('ofFps').classList.toggle('on-preset', s.preset === 'fps');
   $('ofRevert').disabled = !s.canRevert;
@@ -1702,6 +1738,7 @@ async function startOptiFine() {
 }
 
 fz.optifine.onInstalled(r => {
+  if (typeof r.switched === 'boolean') { loadOptiFine(); return; }   // a switch made during the game, done now
   ofWaiting = false;
   if (r.ok) toast(t('OptiFine {0} を入れました', r.version || ''));
   else toast(t(r.error || 'OptiFine を入れられませんでした'), true);
@@ -1709,6 +1746,19 @@ fz.optifine.onInstalled(r => {
   if ($('page-mods').classList.contains('on')) loadMods();
 });
 $('ofInstall').onclick = startOptiFine;
+let ofSwitching = false;
+$('ofOn').onclick = async () => {
+  if (ofSwitching) return;
+  ofSwitching = true;
+  const on = !$('ofOn').classList.contains('on');
+  try {
+    const r = await fz.optifine.setEnabled(on);
+    if (r && r.pending) toast(t(on ? 'ゲームを閉じたら ON にします' : 'ゲームを閉じたら OFF にします'));
+    if ($('page-mods').classList.contains('on')) loadMods();
+  } catch (e) { toast(errText(e), true); }
+  ofSwitching = false;
+  loadOptiFine();
+};
 $('ofFile').onclick = async () => {
   try {
     const r = await fz.optifine.addFile();

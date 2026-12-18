@@ -1,5 +1,6 @@
 'use strict';
-// The Alt+X overlay: a see-through window of the launcher over the game (main.js: showOverlay).
+// The Alt+X overlay: a see-through window of the launcher over the game (main.js: showOverlay). What is in the
+// panels; the bar, moving the panels and the HUD's widgets: layout.js.
 const $ = id => document.getElementById(id);
 let state = { rec: null, link: false, prepared: false };
 let stats = null;
@@ -14,11 +15,8 @@ fzo.onShow(async open => {
   stats = null;
   render();
   drawStats();
-  if (open && !shown.gallery) {   // asked for from the title menu: the gallery is shown (and kept shown)
-    shown.gallery = true;
-    try { localStorage.setItem('ovPanels', JSON.stringify(shown)); } catch { /* not kept */ }
-    applyPanels();
-  }
+  deskOpen();
+  if (open && !panelShown('gallery')) showPanel('gallery', true);   // asked for from the title menu (and kept shown)
   requestAnimationFrame(() => document.body.classList.add('on'));
   await loadGallery();
   if (open && open.file) {
@@ -30,9 +28,10 @@ document.addEventListener('keydown', e => {
   if (waiting) return;   // choosing a key: see keyCapture
   if (e.key === 'Escape' && viewIdx >= 0) { e.preventDefault(); closeView(); return; }   // the big picture first
   if (viewIdx >= 0 && e.target.tagName !== 'VIDEO' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { openView(viewIdx + (e.key === 'ArrowLeft' ? -1 : 1)); return; }
+  if (e.key === 'Escape' && stepBack()) { e.preventDefault(); return; }
   if (e.key === 'Escape' || isOverlayKey(e)) { e.preventDefault(); close(); }
 });
-$('veil').onclick = close;
+$('veil').onclick = () => { if (!stepBack()) close(); };
 window.addEventListener('blur', () => document.body.classList.remove('on'));
 
 // ---------------------------------------------------------------- recording
@@ -47,6 +46,9 @@ function render() {
   const r = state.rec;
   $('recReady').style.display = r ? '' : 'none';
   $('recNone').style.display = r ? 'none' : '';
+  // no recorder: switched off in the launcher, still being prepared (it comes by itself), or not prepared (failed)
+  if (!r) $('recNone').textContent = t(state.recOff ? '録画は OFF です（ランチャーの「設定」→「録画」で ON にできます）'
+    : state.recPreparing ? '録画の準備中です。終わるとすぐ使えます' : '録画の準備ができていません（ランチャーの「設定」→「録画」）');
   if (r) {
     $('enc').textContent = r.encoder;
     const b = $('recBtn');
@@ -60,7 +62,8 @@ function render() {
     $('recStatus').textContent = translateStatus(r.status);
     $('recStatus').classList.toggle('bad', bad);
   }
-  $('quick').style.display = state.link ? '' : 'none';
+  document.querySelector('#bar [data-p="rec"]').classList.toggle('live', !!(r && r.recording));
+  applyPanels();
   $('perfNote').style.display = state.link ? 'none' : '';
   $('keyBox').style.display = state.link && stats && stats.keys ? '' : 'none';
 }
@@ -201,7 +204,6 @@ $('menuBtn').onclick = () => fzo.openMenu();
 
 fzo.onState(s => {
   state = s;
-  if (s.mac) $('rec').style.display = 'none';   // no recording on a Mac
   render();
 });
 
@@ -295,32 +297,12 @@ fzo.onStats(s => {
   $('keyBox').style.display = state.link && s.keys ? '' : 'none';
 });
 
-// ---------------------------------------------------------------- the bar: which panels are shown (kept on this PC)
-const PANELS = ['perf', 'rec', 'gallery', 'quick'];
-let shown = { perf: true, rec: true, gallery: true, quick: true };
-try { Object.assign(shown, JSON.parse(localStorage.getItem('ovPanels') || '{}')); } catch { /* fresh */ }
-function applyPanels() {
-  for (const p of PANELS) {
-    $(p).classList.toggle('hidden', !shown[p]);
-    document.querySelector(`#bar [data-p="${p}"]`).classList.toggle('on', !!shown[p]);
-  }
-  if (!shown.gallery) closeView();
-}
-document.querySelectorAll('#bar button').forEach(b => {
-  b.onclick = () => {
-    shown[b.dataset.p] = !shown[b.dataset.p];
-    try { localStorage.setItem('ovPanels', JSON.stringify(shown)); } catch { /* not kept */ }
-    applyPanels();
-    if (b.dataset.p === 'gallery' && shown.gallery) loadGallery();
-  };
-});
-
 // ---------------------------------------------------------------- gallery: the newest screenshots and clips
 let gallery = [], viewIdx = -1, lastStatus = '';
 const src = (s, big) => 'fzshot://' + (s.kind === 'clip' ? (big ? 'clip' : 'cthumb') : (big ? 'img' : 'thumb')) + '/' + encodeURIComponent(s.file);
 
 async function loadGallery() {
-  if (!shown.gallery) return;
+  if (!panelShown('gallery')) return;
   try { gallery = await fzo.gallery(); } catch { gallery = []; }
   const box = $('strip');
   box.innerHTML = '';
@@ -380,4 +362,3 @@ fzo.onState(s => {
   lastStatus = st;
 });
 window.addEventListener('blur', closeView);
-applyPanels();

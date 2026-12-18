@@ -58,11 +58,18 @@ public class FzVcHud extends HudElement {
         return out;
     }
 
-    /** Hidden while I am not in a room. */
+    /** Hidden while I am not in a room, and while the launcher draws it. */
     @Override
     public boolean active() {
-        return Vc.inRoom();
+        return Vc.inRoom() && !dev.fzkc.fzhud.feature.LauncherLink.drawsVc();
     }
+
+    /** The launcher's overlay places it (Alt+X), not the HUD editor. */
+    @Override
+    public boolean movable() { return !dev.fzkc.fzhud.feature.LauncherLink.drawsVc(); }
+
+    @Override
+    public String launcherNote() { return dev.fzkc.fzhud.feature.LauncherLink.drawsVc() ? LAUNCHER_NOTE : null; }
 
     @Override public float width() { return lastW; }
     @Override public float height() { return lastH; }

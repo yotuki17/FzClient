@@ -75,7 +75,10 @@ public final class Modules {
     // ---- Nametags
     public static final Module nametags = new Module("nametags", "Nametags", Category.VISUAL,
             "ネームタグの見た目を変更", false);
+    /** 0 = the colour below, 1 = the player's team colour (the colour below when they have none). */
+    public static final ChoiceSetting tagBgMode = nametags.add(new ChoiceSetting("bgmode", "背景の色の決め方", 0, "決めた色", "チームの色"));
     public static final ColorSetting tagBgColor = nametags.add(new ColorSetting("bgcolor", "背景の色", 0xFF000000));
+    public static final SliderSetting tagTeamBright = nametags.add(new SliderSetting("teambright", "チームの色の明るさ", 0.3, 1.5, 0.05, 0.5, "x"));
     public static final SliderSetting tagOpacity = nametags.add(new SliderSetting("opacity", "背景の濃さ", 0, 100, 1, 33, "%"));
     public static final SliderSetting tagRadius = nametags.add(new SliderSetting("radius", "角の丸さ（0で四角）", 0, 5, 0.5, 3, ""));
     public static final BoolSetting tagBorder = nametags.add(new BoolSetting("border", "枠線を表示", false));
@@ -223,7 +226,10 @@ public final class Modules {
             "当たり判定の枠を表示", false);
     public static final BoolSetting hitboxPlayersOnly = hitbox.add(new BoolSetting("playersonly", "プレイヤーだけ表示", true));
     public static final BoolSetting hitboxMargin = hitbox.add(new BoolSetting("margin", "攻撃の判定の余白（0.1）を含める", true));
+    /** 0 = the colour below, 1 = the player's team colour (the colour below when they have none). */
+    public static final ChoiceSetting hitboxColorMode = hitbox.add(new ChoiceSetting("colormode", "枠の色の決め方", 0, "決めた色", "チームの色"));
     public static final ColorSetting hitboxColor = hitbox.add(new ColorSetting("color", "枠の色", 0xFFFFFFFF));
+    public static final SliderSetting hitboxTeamBright = hitbox.add(new SliderSetting("teambright", "チームの色の明るさ", 0.5, 1.5, 0.05, 1.0, "x"));
     public static final SliderSetting hitboxAlpha = hitbox.add(new SliderSetting("alpha", "枠の濃さ", 0.1, 1, 0.05, 0.8, ""));
     public static final SliderSetting hitboxWidth = hitbox.add(new SliderSetting("width", "枠の太さ", 1, 6, 0.5, 2, ""));
     public static final SliderSetting hitboxRange = hitbox.add(new SliderSetting("range", "表示する距離", 8, 64, 4, 32, "m"));
@@ -268,13 +274,14 @@ public final class Modules {
 
     // ---- Watchlist: players you picked yourself, announced when they are in your lobby / game (/watch add name)
     public static final Module watchlist = new Module("watchlist", "Watchlist", Category.HYPIXEL,
-            "自分で選んだプレイヤー（/watch add 名前）がロビーや試合にいたら知らせる", true);
+            "自分で選んだプレイヤーがロビーや試合にいたら知らせる・/watch add 名前 で追加", true);
     public static final BoolSetting watchSound = watchlist.add(new BoolSetting("sound", "見つけた時に音を鳴らす", true));
     public static final SliderSetting watchVolume = watchlist.add(new SliderSetting("volume", "音量", 0.1, 1.0, 0.05, 0.8, ""));
     public static final BoolSetting watchTitle = watchlist.add(new BoolSetting("title", "画面の真ん中に大きく出す", true));
     public static final BoolSetting watchLeave = watchlist.add(new BoolSetting("leave", "いなくなった時もチャットで知らせる", false));
     public static final BoolSetting watchChat = watchlist.add(new BoolSetting("chat", "チャットで発言した時も知らせる（ロビー・パーティ・ギルド・DM）", true));
     public static final BoolSetting watchDenick = watchlist.add(new BoolSetting("denick", "ニックでも、デニックで本名が分かったら知らせる（Overlay のデニックを使う）", true));
+    public static final BoolSetting watchTab = watchlist.add(new BoolSetting("tab", "タブの名前の後ろと /pv に [WL] とメモを出す", true));
 
     // ---- Overlay: player stats in the tab list and chat, /fzstats, tags, denick (id kept as "playerstats" for saved settings)
     public static final Module stats = new Module("playerstats", "Overlay", Category.HYPIXEL,
@@ -325,6 +332,10 @@ public final class Modules {
     public static final HeaderSetting statsHeadKeys = stats.add(new HeaderSetting("h_keys", "キー（空なら Mellow の設定から自動で読み込み）"));
     public static final TextSetting statsHypixelKey = stats.add(new TextSetting("hypixelkey", "Hypixel API キー", "", 64).secret());
     public static final TextSetting denickAuroraKey = stats.add(new TextSetting("aurorakey", "Aurora API キー（Bed Wars の 過去24時間・7日・30日とデニック）", "", 128).secret());
+    public static final HeaderSetting statsHeadWs = stats.add(new HeaderSetting("h_ws", "隠し連勝の推定（Aurora・キー不要）"));
+    public static final BoolSetting statsWsEstimate = stats.add(new BoolSetting("wsestimate", "Bed Wars で連勝を隠している人は Aurora の推定を ~12 のように出す（タブ・チャット・/pv）", true));
+    public static final SliderSetting statsWsMinStar = stats.add(new SliderSetting("wsminstar", "推定を調べる星の下限（/pv はいつも調べる）", 0, 1000, 10, 100, ""));
+    public static final SliderSetting statsWsMinFkdr = stats.add(new SliderSetting("wsminfkdr", "推定を調べる FKDR の下限", 0, 10, 0.5, 1, ""));
     public static final HeaderSetting statsHeadPv = stats.add(new HeaderSetting("h_pv", "/pv コマンド"));
     /** 0 = window, 1 = chat. */
     public static final ChoiceSetting statsPvMode = stats.add(new ChoiceSetting("pvmode", "/pv の表示", 0, "画面", "チャット"));
@@ -338,15 +349,19 @@ public final class Modules {
     public static final BoolSetting statsChatParty = stats.add(new BoolSetting("chatparty", "パーティチャットの発言には毎回統計を付ける（ロビーでも）", true));
     public static final BoolSetting statsChatInvite = stats.add(new BoolSetting("chatinvite", "パーティに招待してきた人の統計をチャットに出す（Mellow と同じ）", true));
     public static final BoolSetting statsChatStart = stats.add(new BoolSetting("chatstart", "試合が始まったら全員の統計をチャットに出す", true));
+    public static final SliderSetting statsChatMinFkdr = stats.add(new SliderSetting("chatminfkdr", "統計を出す FKDR の下限（Bed Wars・0 = 全員・タグ付きの人はいつも出す）", 0, 10, 0.5, 0, ""));
     public static final HeaderSetting statsHeadWarn = stats.add(new HeaderSetting("h_warn", "警告"));
     public static final BoolSetting statsChatWarn = stats.add(new BoolSetting("chatwarn", "タグ付きの人が発言したら警告", true));
     public static final BoolSetting statsChatWarnSound = stats.add(new BoolSetting("chatwarnsound", "警告の時に音を鳴らす", true));
+    public static final BoolSetting statsPartyWarn = stats.add(new BoolSetting("partywarn", "パーティにタグ付き・ウォッチリストの人がいたら警告（入った時・入ってきた時・招待された時）", true));
+    public static final BoolSetting statsPartyWarnSound = stats.add(new BoolSetting("partywarnsound", "パーティの警告で音を鳴らす", true));
     /** stats/TagAlert: everyone in the waiting lobby and at the start is checked, not only people who talk. */
     public static final HeaderSetting statsHeadTagAlert = stats.add(new HeaderSetting("h_tagalert", "待機中・試合開始のタグ通知"));
     public static final BoolSetting statsTagAlert = stats.add(new BoolSetting("tagalert", "タグ付きの人がいたら音で知らせる（待機中に1人1回と試合開始の一覧、パーティは除く）", true));
     public static final BoolSetting statsTagAlertLine = stats.add(new BoolSetting("tagalertline", "その人とタグをチャットにも出す", true));
     public static final SliderSetting statsTagAlertVolume = stats.add(new SliderSetting("tagalertvolume", "音量", 0.1, 1.0, 0.05, 0.6, ""));
     public static final dev.fzkc.fzhud.config.PageSetting statsPageTags = stats.add(new dev.fzkc.fzhud.config.PageSetting("p_tags", "タグ"));
+    public static final HeaderSetting statsHeadIgnore = stats.add(new HeaderSetting("h_tagignore", "/tagignore add 名前 で、その人のタグ通知を出さない（/pv では出る）"));
     public static final HeaderSetting statsHeadWatcher = stats.add(new HeaderSetting("h_watcher", "Watcher"));
     public static final BoolSetting statsWatcher = stats.add(new BoolSetting("watcher", "Watcher のタグを使う", false));
     public static final TextSetting statsWatcherKey = stats.add(new TextSetting("watcherkey", "Watcher API キー", "", 128).secret());
@@ -497,11 +512,20 @@ public final class Modules {
     public static final ColorSetting heightLimitColor = heightLimit.add(new ColorSetting("color", "面の色", 0xFFFF5555));
     public static final BoolSetting heightLimitShare = heightLimit.add(new BoolSetting("share", "高さ上限をほかの FzClient ユーザーと共有する（行ったことのないマップもわかる）", true));
 
-    // ---- Hypixel: hides Hypixel's own clutter (boss bar ads, AFK title, lobby lines), see HypixelCleanup
+    // ---- Hypixel: hides Hypixel's own clutter (boss bar ads, AFK title, lobby lines), see HypixelCleanup; tidy join and
+    // countdown lines, see HypixelLines
     public static final Module hypixel = new Module("hypixel", "Hypixel", Category.HYPIXEL,
-            "Hypixel のじゃまな表示（ボスバー・AFK のタイトル・ロビーの通知など）を消す", true);
+            "Hypixel のじゃまな表示を消して、入った・出た・カウントダウンを見やすくする", true);
+    public static final HeaderSetting hypHeadLines = hypixel.add(new HeaderSetting("h_lines", "チャットの表示を整理"));
+    public static final BoolSetting hypLineJoins = hypixel.add(new BoolSetting("linejoins", "入った・出たの表示を整理（+ (05/16) 名前）", true));
+    public static final BoolSetting hypLinePad = hypixel.add(new BoolSetting("linepad", "人数の桁をそろえる（5/16 → 05/16）", true));
+    public static final BoolSetting hypFoldJoins = hypixel.add(new BoolSetting("foldjoins", "入った・出たを1行にまとめる（最後の人だけ）", false));
+    public static final BoolSetting hypLineCount = hypixel.add(new BoolSetting("linecount", "カウントダウンの表示を整理", true));
+    public static final BoolSetting hypFoldCount = hypixel.add(new BoolSetting("foldcount", "カウントダウンを1行にまとめる", true));
+    public static final HeaderSetting hypHeadHide = hypixel.add(new HeaderSetting("h_hide", "消すもの"));
     public static final BoolSetting hypBossbar = hypixel.add(new BoolSetting("bossbar", "上のボスバー（広告）を消す", true));
     public static final BoolSetting hypAfk = hypixel.add(new BoolSetting("afk", "AFK のタイトルを消す", true));
+    public static final BoolSetting hypAfkChat = hypixel.add(new BoolSetting("afkchat", "AFK のチャットも消す", true));
     public static final BoolSetting hypJoins = hypixel.add(new BoolSetting("joins", "ロビーの「〇〇 joined the lobby!」を消す", true));
     public static final BoolSetting hypBoxes = hypixel.add(new BoolSetting("boxes", "ほかの人がミステリーボックスを見つけた通知を消す", true));
     public static final BoolSetting hypWatchdog = hypixel.add(new BoolSetting("watchdog", "Watchdog の BAN 数のお知らせを消す", false));
@@ -821,7 +845,6 @@ public final class Modules {
         // Windows only (Win32 window / raw mouse): not shown on a Mac. Discord works on a Mac too (DiscordIpc).
         if (!dev.fzkc.fzhud.util.Os.WIN && (m == borderless || m == rawInput)) return true;
         if (m == discord && !dev.fzkc.fzhud.integration.DiscordIpc.supported()) return true;
-        if ((m == watchlist || "watchhud".equals(m.id)) && !dev.fzkc.fzhud.integration.FzUsers.tester()) return true;   // tester-only for now (the feature and its HUD)
         return m == hitDelayFix || m == cosmetics || m == launcherKeys;
     }
 

@@ -71,20 +71,34 @@ public final class PlayerData {
         put(c, "tnttag", "w", 37, "k", 812, "d", 655);
         put(c, "bowspleef", "w", 54, "l", 120, "t", 3021);
         put(c, "mm", "w", 610, "g", 1530, "k", 2210, "d", 905, "dw", 120, "mw", 210, "bk", 330);
+        c.put(BW_EXP, 2_539_140L);      // 523 stars and 2,140 of 5,000
+        c.put(NET_EXP, 23_109_790L);    // level 133.51
         for (Game g : Game.values()) {
             Game.Mode[] ms = g.modes();
+            double parts = 0;   // the modes together make about the whole
+            for (int i = 1; i < ms.length; i++) parts += 1.0 / i;
             for (int i = 1; i < ms.length; i++) {
                 for (int f = 0; f < g.fields.length; f += 2) {
                     String k = g.fields[f];
                     Long v = c.get(g.key + "." + k);
                     if (v == null) continue;
                     long mv = "star".equals(k) ? v : g.states.contains(k) ? v / (i + 1)
-                            : Math.round(v * (0.55 / i) * (0.7 + 0.06 * ((i * 7 + f * 3) % 10)));
+                            : Math.round(v / (i * parts) * (0.88 + 0.02 * ((i * 7 + f * 3) % 10)));
                     c.put(g.modeKey(ms[i]) + k, mv);
                 }
             }
         }
         return new PlayerData(id, name, "§6[MVP§c++§6] ", "§6", false, "Sample", c);
+    }
+
+    /** The same with a long rank, a four-digit star and big numbers (does everything still fit?). */
+    public static PlayerData sampleWide(UUID id, String name) {
+        Map<String, Long> c = new HashMap<>();
+        for (Map.Entry<String, Long> e : sample(id, name).counters.entrySet()) c.put(e.getKey(), e.getValue() * 11);
+        for (Map.Entry<String, Long> e : c.entrySet()) if (e.getKey().endsWith(".star")) e.setValue(2144L);
+        c.put(BW_EXP, 21 * 487_000L + 7_000 + 40 * 5_000 + 4_990);
+        c.put(NET_EXP, 98_000_000L);
+        return new PlayerData(id, name, "§c[§fYOUTUBE§c] ", "§c", false, "Sample", c);
     }
 
     /** DevTest: a player with exactly these counters ("bw.star", "duels@classic.w"...), or a nick. */
@@ -113,6 +127,15 @@ public final class PlayerData {
 
     /** The player's Hypixel network experience, null when the source did not give it. */
     public Long networkExp() { return counters.get(NET_EXP); }
+
+    /**
+     * Bed Wars experience (the level with its progress). Its key is outside of every game's, so the overlay and the
+     * chat do not see it; the history keeps it, for the stars gained in a period.
+     */
+    public static final String BW_EXP = "xp.bw";
+
+    /** The player's Bed Wars experience, null when the source did not give it. */
+    public Long bedwarsExp() { return counters.get(BW_EXP); }
 
     /** Hypixel's network level for this much experience (1 at 0 exp, 2 at 10,000; 2,500 more for each level). */
     public static double networkLevel(long exp) {
@@ -156,6 +179,8 @@ public final class PlayerData {
             g.readModes(player, counters);
         }
         readNetwork(player, counters);
+        Long xp = Game.num(Game.obj(Game.obj(player, "stats"), "Bedwars"), "Experience");
+        if (xp != null) counters.put(BW_EXP, Math.max(0, xp));
         String[] rank = rank(player);
         return new PlayerData(id, name, rank[0], rank[1], false, source, counters);
     }

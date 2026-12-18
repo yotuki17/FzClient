@@ -36,6 +36,16 @@ public class DevTest {
             if (t == 60) models(mc);
             return;
         }
+        if ("pvcalc".equals(MODE)) {
+            if (t == 60) {
+                // the expected texts are Japanese: the test game's saved language must not matter
+                int lang = Modules.langChoice.index;
+                Modules.langChoice.index = 0;
+                try { pvCalc(); } finally { Modules.langChoice.index = lang; }
+                mc.shutdown();
+            }
+            return;
+        }
         if ("acsynth".equals(MODE)) {
             // cheat detection with made-up players, no world needed
             if (t == 40) {
@@ -124,6 +134,10 @@ public class DevTest {
         else if ("tagalert".equals(MODE)) tagAlert(mc, w);
         else if ("bwteam".equals(MODE)) bwTeam(mc, w);
         else if ("recruit".equals(MODE)) recruit(mc, w);
+        else if ("hychat".equals(MODE)) HyChatTest.tick(mc, w);
+        else if ("hudlink".equals(MODE)) HudLinkTest.tick(mc, w);   // the launcher drawing the VC HUDs (fake launcher)
+        else if ("mellowgap".equals(MODE)) MellowGapTest.tick(mc, w);   // the features added after comparing with Mellow
+        else if ("hudreal".equals(MODE)) HudRealTest.tick(mc, w);   // the same with the real launcher (its link from stdin)
         else if ("levelhead".equals(MODE)) levelhead(mc, w);
         else if (MODE.startsWith("bil")) dev.fzkc.fzhud.billiards.BilliardDevTest.tick(mc, w, MODE);   // billiards, bilgate
         else if ("winkey".equals(MODE)) { if (w == 40) Modules.winKey.enabled = true; if (w == 1400) { Modules.winKey.enabled = false; LOG.info("winkey done"); mc.shutdown(); } }
@@ -533,7 +547,7 @@ public class DevTest {
     /** SkinCache: a real player's skin from Mojang (a public profile), logged when it came. */
     private void skin(int w) {
         java.util.UUID id = java.util.UUID.fromString("1bfa795e-1b25-4dd2-bba6-57a4c0d1a858");
-        dev.fzkc.fzhud.cosmetic.SkinCache.Skin sk = dev.fzkc.fzhud.cosmetic.SkinCache.mojang(id, "Fzkc");
+        dev.fzkc.fzhud.cosmetic.SkinCache.Skin sk = dev.fzkc.fzhud.cosmetic.SkinCache.mojang(id, "Fuzuki_flan17");
         if (w % 20 == 0) System.out.println("[FzClient] skintest w=" + w + " skin=" + sk.skin + " slim=" + sk.slim + " cape=" + sk.cape);
     }
 
@@ -688,10 +702,18 @@ public class DevTest {
     private dev.fzkc.fzhud.gui.StatsScreen pv;
     private int pvStyle, pvLang;
     private double pvSize;
-    private static final String[] PV_STEPS = {"bw", "bw_solo", "duels", "duels_list", "duels_uhc", "tnttag",
-            "bowspleef", "mm", "bw_daily", "classic", "flat", "terminal", "aurora", "size70", "size130", "jp"};
-    /** Fzkc's real UUID (looked up at the start), so the made-up numbers come with the real skin. */
+    private static final String[] PV_STEPS = {"bw", "bw_total24", "bw_solo", "bw_day", "bw_day_solo", "bw_week_history",
+            "bw_norecord", "bw_partial", "bw_noguild", "long_tip", "skin_tip", "note_tip", "bw_nodata", "duels", "duels_list", "duels_uhc", "duels_day", "tnttag", "tnttag_day", "bowspleef", "bw_week_old",
+            "mm", "mm_day", "classic", "flat", "flat_day", "terminal", "terminal_day", "aurora", "aurora_day", "size70",
+            "size70_long", "size130", "size130_long", "long", "jp", "jp_day", "jp_solo", "jp_size70", "jp_duels", "jp_mm",
+            "right", "biglogo", "nick"};
+    /** Technoblade's real UUID (looked up at the start), for the checks with real numbers. */
     private volatile java.util.UUID pvId;
+    /** The player of the made-up pictures: only the public skin is real. */
+    private static final String PV_SAMPLE = "Fuzuki_flan17";
+    private volatile java.util.UUID pvSampleId;
+
+    private java.util.UUID pvSample() { return pvSampleId != null ? pvSampleId : new java.util.UUID(1L, 1L); }
 
     private int pvFreshMode;
     private long pvFreshAt;
@@ -758,9 +780,33 @@ public class DevTest {
         }
         if (w == 623) shot(mc, "pvfresh_refreshing");
         if (w == 720) {
+            // the key's last requests are kept for /pv
+            String use = dev.fzkc.fzhud.stats.StatsApi.devKeyUse(300, 200, 100) + " " + dev.fzkc.fzhud.stats.StatsApi.devKeyUse(300, 20, 100)
+                    + " " + dev.fzkc.fzhud.stats.StatsApi.devKeyUse(-1, -1, -1);
+            check("background lookups wait when the key runs low (" + use + ")", "free held free".equals(use));
             shot(mc, "pvfresh_done");
             dev.fzkc.fzhud.stats.PlayerData d = pvId == null ? null : dev.fzkc.fzhud.stats.StatsApi.peek(pvId);
             check("window /pv fetched again (" + (d == null ? "none" : d.source) + ")", d != null && d.fetchedAt > pvFreshAt);
+            pvFreshAt = d == null ? 0 : d.fetchedAt;
+            pvLoads = dev.fzkc.fzhud.stats.StatsApi.devPvLoads.get();
+            if (mc.currentScreen instanceof dev.fzkc.fzhud.gui.StatsScreen) {
+                // well inside the 30 seconds in which a plain /pv shows the same copy; the second press does nothing
+                ((dev.fzkc.fzhud.gui.StatsScreen) mc.currentScreen).devRefresh();
+                ((dev.fzkc.fzhud.gui.StatsScreen) mc.currentScreen).devRefresh();
+            }
+        }
+        if (w == 721) shot(mc, "pvfresh_button");
+        for (int k = 725; k <= 785; k += 20) if (w == k) shot(mc, "pvfresh_button_" + k);
+        if (w == 800) {
+            dev.fzkc.fzhud.stats.PlayerData d = pvId == null ? null : dev.fzkc.fzhud.stats.StatsApi.peek(pvId);
+            int n = dev.fzkc.fzhud.stats.StatsApi.devPvLoads.get() - pvLoads;
+            check("the refresh button fetched again, once (" + n + ")", n == 1 && d != null && d.fetchedAt > pvFreshAt);
+            dev.fzkc.fzhud.stats.StatsApi.devOffline = true;
+            if (mc.currentScreen instanceof dev.fzkc.fzhud.gui.StatsScreen) ((dev.fzkc.fzhud.gui.StatsScreen) mc.currentScreen).devRefresh();
+        }
+        if (w == 830) {
+            shot(mc, "pvfresh_button_failed");
+            dev.fzkc.fzhud.stats.StatsApi.devOffline = false;
             mc.displayGuiScreen(null);
         }
         if (w == 900) {
@@ -793,13 +839,14 @@ public class DevTest {
             pvStyle = Modules.uiStyle.index;
             pvSize = Modules.uiSize.value;
             pvLang = Modules.langChoice.index;
-            new Thread(() -> pvId = dev.fzkc.fzhud.stats.StatsCommand.lookup("Technoblade"), "FzClient-DevTest-Lookup").start();
+            new Thread(() -> pvSampleId = dev.fzkc.fzhud.stats.StatsCommand.lookup(PV_SAMPLE), "FzClient-DevTest-Lookup").start();
         }
         if (w == 60) {
-            pv = new dev.fzkc.fzhud.gui.StatsScreen("Fzkc", dev.fzkc.fzhud.stats.Game.BEDWARS, null, dev.fzkc.fzhud.stats.History.Period.TOTAL);
+            check("skin of the sample player found", pvSampleId != null);
+            pv = new dev.fzkc.fzhud.gui.StatsScreen(PV_SAMPLE, dev.fzkc.fzhud.stats.Game.BEDWARS, null, dev.fzkc.fzhud.stats.History.Period.TOTAL);
             mc.displayGuiScreen(pv);
         }
-        if (w == 64) shot(mc, "pv_loading");
+        if (w == 61) shot(mc, "pv_loading");
         int start = 100, every = 25;
         if (w >= start && w < start + PV_STEPS.length * every && pv != null) {
             String step = PV_STEPS[(w - start) / every];
@@ -809,9 +856,12 @@ public class DevTest {
         }
         int end = start + PV_STEPS.length * every;
         if (w == end) {
-            // the first window left its answer out for the made-up numbers; the stats cache still has it
+            pvInject(null, null);
+            dev.fzkc.fzhud.stats.Guilds.devPut(pvSample(), null);   // no made-up guild with the real numbers
+            pvControls();
+            // real numbers, of another player
             pvLook(pvStyle, pvSize, 1);
-            pv = new dev.fzkc.fzhud.gui.StatsScreen("Fzkc", dev.fzkc.fzhud.stats.Game.BEDWARS, null, dev.fzkc.fzhud.stats.History.Period.TOTAL);
+            pv = new dev.fzkc.fzhud.gui.StatsScreen("Technoblade", dev.fzkc.fzhud.stats.Game.BEDWARS, null, dev.fzkc.fzhud.stats.History.Period.TOTAL);
             mc.displayGuiScreen(pv);
         }
         if (w == end + 100) shot(mc, "pv_real");
@@ -822,11 +872,28 @@ public class DevTest {
             mc.displayGuiScreen(pv);
         }
         if (w == end + 205) shot(mc, "pv_error");
+        // a window with more room than the menu needs (the sizes only differ there)
         if (w == end + 210) {
+            if (mc.isFullScreen()) mc.toggleFullscreen();
+            try {
+                org.lwjgl.opengl.Display.setDisplayMode(new org.lwjgl.opengl.DisplayMode(1600, 900));
+            } catch (org.lwjgl.LWJGLException e) {
+                LOG.info("pv window: " + e);
+            }
+        }
+        String[] big = {"size130", "size130_long", "size70", "jp_day", "flat_day", "jp_duels", "size130_tnttag", "size130_total_long"};
+        for (int i = 0; i < big.length; i++) {
+            if (w == end + 230 + i * 25) pvStep(big[i]);
+            if (w == end + 250 + i * 25) shot(mc, "pv_big_" + big[i]);
+        }
+        if (w == end + 230 + big.length * 25) {
+            pvInject(null, null);
+            dev.fzkc.fzhud.stats.Guilds.devPut(pvSample(), null);
             mc.displayGuiScreen(null);
             pvLook(pvStyle, pvSize, pvLang);
             dev.fzkc.fzhud.Config.save();
             LOG.info("pv done");
+            mc.shutdown();
         }
     }
 
@@ -886,6 +953,229 @@ public class DevTest {
         Modules.uiStyle.index = style;
         Modules.uiSize.set(size);
         Modules.langChoice.index = lang;
+        Modules.uiPosition.index = 0;
+        Modules.uiLogoSize.set(100);
+    }
+
+    /** Made-up period numbers for the window: from a service (Urchin), or from the history on this PC. */
+    private void pvInject(dev.fzkc.fzhud.stats.PlayerData d, String from) {
+        java.util.UUID id = pvSample();
+        dev.fzkc.fzhud.stats.Sessions.devPut(id, dev.fzkc.fzhud.stats.History.Period.DAILY, null, 0);
+        dev.fzkc.fzhud.stats.History.devPut(id, 0, null);
+        if ("service".equals(from)) {
+            java.util.Map<String, Long> m = lhCounters("wins_bedwars", 13, "losses_bedwars", 3, "final_kills_bedwars", 40,
+                    "final_deaths_bedwars", 3, "kills_bedwars", 27, "deaths_bedwars", 81, "beds_broken_bedwars", 12, "beds_lost_bedwars", 3,
+                    "Experience", 5450, "bedwars_level", 1);
+            for (String k : new java.util.ArrayList<>(m.keySet())) {
+                if (k.endsWith("_bedwars")) m.put("four_four_" + k, m.get(k) - (k.startsWith("wins") || k.startsWith("final_k") ? 1 : 0));
+            }
+            m.put("eight_one_wins_bedwars", 1L);
+            m.put("eight_one_final_kills_bedwars", 1L);
+            dev.fzkc.fzhud.stats.Sessions.devPut(id, dev.fzkc.fzhud.stats.History.Period.DAILY, m, 9_240_000L);
+        } else if ("history".equals(from)) {
+            java.util.Map<String, Long> m = new java.util.HashMap<>(d.counters);
+            Object[] less = {"bw.w", 41, "bw.l", 60, "bw.fk", 133, "bw.fd", 72, "bw.k", 210, "bw.d", 190, "bw.bb", 77, "bw.bl", 70,
+                    "bw.star", 6, dev.fzkc.fzhud.stats.PlayerData.BW_EXP, 31_240, "duels.w", 25, "duels.l", 4, "duels.k", 31, "duels.d", 6,
+                    "mm.w", 4, "mm.g", 11, "mm.k", 19, "mm.d", 8, "mm.dw", 1, "mm.mw", 2, "mm.bk", 3, "tnttag.w", 1, "tnttag.k", 22, "tnttag.d", 17};
+            for (int i = 0; i < less.length; i += 2) {
+                Long v = m.get(less[i]);
+                if (v != null) m.put((String) less[i], v - ((Number) less[i + 1]).longValue());
+            }
+            dev.fzkc.fzhud.stats.History.devPut(id, pvPartial ? 3 * 3600_000L : (pvOld ? 11L : 8L) * 24 * 3600_000L, m);
+        }
+    }
+
+    private boolean pvPartial, pvOld;
+
+    /** The /pv window's controls where they are drawn, at every size, place, language and game. */
+    private void pvControls() {
+        for (int size = 70; size <= 130; size += 10) {
+            for (int lang = 0; lang < 2; lang++) {
+                for (int pos = 0; pos < 3; pos++) {
+                    pvLook(pvStyle, size, lang);
+                    Modules.uiPosition.index = pos;
+                    String bad = pv.devControls();
+                    if (!bad.isEmpty() || size == 70 && pos == 0) check("pv controls at " + size + " %, language " + lang + ", place " + pos + ": " + bad, bad.isEmpty());
+                }
+            }
+        }
+        check("pv controls looked at in 42 layouts", true);
+        pvLook(pvStyle, pvSize, 1);
+    }
+
+    private static void expect(String what, Object got, Object want) {
+        check(what + ": " + got + (want.equals(got) ? "" : " (expected " + want + ")"), want.equals(got));
+    }
+
+    /** The numbers behind the /pv cards. */
+    private static void pvCalc() {
+        long p = 487_000L;
+        expect("level at 0 exp", dev.fzkc.fzhud.stats.PvCards.devLevel(0), "0 0/500");
+        expect("level at 499", dev.fzkc.fzhud.stats.PvCards.devLevel(499), "0 499/500");
+        expect("level at 500", dev.fzkc.fzhud.stats.PvCards.devLevel(500), "1 0/1000");
+        expect("level at 3499", dev.fzkc.fzhud.stats.PvCards.devLevel(3499), "2 1999/2000");
+        expect("level at 7000", dev.fzkc.fzhud.stats.PvCards.devLevel(7000), "4 0/5000");
+        expect("level just before a prestige", dev.fzkc.fzhud.stats.PvCards.devLevel(p - 1), "99 4999/5000");
+        expect("level at a prestige", dev.fzkc.fzhud.stats.PvCards.devLevel(p), "100 0/500");
+        expect("level at prestige 10", dev.fzkc.fzhud.stats.PvCards.devLevel(10 * p + 600), "1001 100/1000");
+        expect("462 stars", dev.fzkc.fzhud.stats.PvCards.devLevel(4 * p + 7000 + 58 * 5000 + 2300), "462 2300/5000");
+        expect("FKDR 2.13 after 40 / 3", dev.fzkc.fzhud.stats.PvCards.devChange(6390, 3000, 40, 3), "§a+0.01");
+        expect("a ratio that fell", dev.fzkc.fzhud.stats.PvCards.devChange(100, 100, 0, 10), "§c-0.11");
+        expect("a ratio that did not move", dev.fzkc.fzhud.stats.PvCards.devChange(100_000, 50_000, 2, 1), "§7+0");
+        expect("a ratio from nothing", dev.fzkc.fzhud.stats.PvCards.devChange(10, 5, 10, 5), "§a+2.00");
+        expect("share 15 of 16", dev.fzkc.fzhud.stats.PvCards.percent(15, 16), "94%");
+        expect("share 1 of 32", dev.fzkc.fzhud.stats.PvCards.percent(1, 32), "3.1%");
+        expect("share of nothing", dev.fzkc.fzhud.stats.PvCards.percent(0, 0), "0%");
+        java.util.UUID id = new java.util.UUID(1L, 1L);
+        // the cards themselves: a period from a change list, its modes, and the same player without experience or modes
+        java.util.Map<String, Long> c = lhCounters("bw.star", 462, "bw.w", 1000, "bw.l", 1923, "bw.fk", 6390, "bw.fd", 3000, "bw.k", 5300,
+                "bw.d", 10_000, "bw.bb", 1420, "bw.bl", 1000, "bw@solo.w", 100, "bw@solo.l", 192, "bw@fours.w", 800, "bw@fours.l", 1600,
+                dev.fzkc.fzhud.stats.PlayerData.BW_EXP, 4 * p + 7000 + 58 * 5000 + 2300);
+        dev.fzkc.fzhud.stats.PlayerData d = dev.fzkc.fzhud.stats.PlayerData.dev(id, "Test", false, c);
+        dev.fzkc.fzhud.stats.Sessions.devPut(id, dev.fzkc.fzhud.stats.History.Period.DAILY, lhCounters("wins_bedwars", 13, "losses_bedwars", 3,
+                "final_kills_bedwars", 40, "final_deaths_bedwars", 3, "four_four_wins_bedwars", 12, "four_four_losses_bedwars", 3,
+                "eight_one_wins_bedwars", 1, "four_four_final_kills_bedwars", 30, "Experience", 5450), 9_240_000L);
+        expect("period cards", pvSay(d, null, dev.fzkc.fzhud.stats.History.Period.DAILY),
+                "§a+1.09 | §64.33 §613.33 | 16 | 1s 6.3%, 2s , 3s , 4s 94%, 4v4  | WLR §f0.52 §a+0.01, FKDR §f2.13 §a+0.01");
+        expect("one mode of the period", pvSay(d, "fours", dev.fzkc.fzhud.stats.History.Period.DAILY), "92% 75% 0% 0%");
+        dev.fzkc.fzhud.stats.Sessions.devPut(id, dev.fzkc.fzhud.stats.History.Period.DAILY, null, 0);
+        // the guild's answer
+        String hex = "00000000000000010000000000000001";
+        String body = "{\"success\":true,\"guild\":{\"_id\":\"x\",\"name\":\"Example Guild\",\"members\":["
+                + "{\"uuid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"rank\":\"Guild Master\",\"expHistory\":{\"2026-12-18\":9}},"
+                + "{\"uuid\":\"" + hex + "\",\"rank\":\"Officer\",\"joined\":1,\"expHistory\":{\"2026-12-18\":300000,\"2026-12-17\":33864,\"2026-12-16\":0}}],"
+                + "\"ranks\":[{\"name\":\"Officer\",\"tag\":\"O\"}],\"tag\":\"EXMPL\",\"tagColor\":\"DARK_AQUA\",\"exp\":5}}";
+        expect("guild", guildSay(body, hex), "Example Guild EXMPL §3 Officer 333864");
+        expect("guild master", guildSay(body.replace(hex, "bb").replace("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", hex), hex), "Example Guild EXMPL §3 Guild Master 9");
+        expect("old name of the master's rank", guildSay(body.replace("\"Officer\",\"joined\"", "\"GUILDMASTER\",\"joined\""), hex), "Example Guild EXMPL §3 Guild Master 333864");
+        expect("guild without a tag", guildSay(body.replace("\"tag\":\"EXMPL\",\"tagColor\":\"DARK_AQUA\"", "\"tag\":null"), hex), "Example Guild null §7 Officer 333864");
+        expect("no guild", guildSay("{\"success\":true,\"guild\":null}", hex), "none");
+        expect("refused", guildSay("{\"success\":false,\"cause\":\"x\"}", hex), "error");
+        // Duels titles: what is missing for the next level
+        expect("duels progress", dev.fzkc.fzhud.stats.DuelsTitle.devProgress(dev.fzkc.fzhud.stats.PlayerData.dev(id, "T", false,
+                lhCounters("duels.w", 4210)), dev.fzkc.fzhud.stats.Game.Mode.OVERALL), "105/600 990");
+        // experience: read from a real answer's shape, kept out of the overlay's numbers, and in the history
+        try {
+            dev.fzkc.fzhud.stats.PlayerData r = dev.fzkc.fzhud.stats.PlayerData.devParse(id,
+                    "{\"player\":{\"displayname\":\"T\",\"stats\":{\"Bedwars\":{\"Experience\":2245000.0,\"wins_bedwars\":3},\"Other\":{}}}}");
+            expect("experience read", r.bedwarsExp() + " " + r.of(dev.fzkc.fzhud.stats.Game.BEDWARS), "2245000 {w=3}");
+        } catch (java.io.IOException e) {
+            check("experience read: " + e, false);
+        }
+        java.util.Map<String, Long> old = new java.util.HashMap<>(c);
+        old.put("bw.w", 990L);
+        old.put(dev.fzkc.fzhud.stats.PlayerData.BW_EXP, c.get(dev.fzkc.fzhud.stats.PlayerData.BW_EXP) - 5000L);
+        dev.fzkc.fzhud.stats.History.devPut(id, 8L * 24 * 3600_000L, old);
+        dev.fzkc.fzhud.stats.PvCards h = pvCards(d, null, dev.fzkc.fzhud.stats.History.Period.WEEKLY);
+        expect("stars gained from the history", h.gained, "§a+1.00");
+        expect("no modes in the history: no middle card", h.hasMid() + " " + h.side.size(), "false 4");
+        old.remove(dev.fzkc.fzhud.stats.PlayerData.BW_EXP);
+        old.put("bw.star", 460L);
+        dev.fzkc.fzhud.stats.History.devPut(id, 8L * 24 * 3600_000L, old);
+        expect("without experience: from the level", pvCards(d, null, dev.fzkc.fzhud.stats.History.Period.WEEKLY).gained, "§a+2");
+        dev.fzkc.fzhud.stats.History.devPut(id, 0, null);
+        c.remove(dev.fzkc.fzhud.stats.PlayerData.BW_EXP);
+        expect("no experience, no bar", pvCards(dev.fzkc.fzhud.stats.PlayerData.dev(id, "T", false, c), null,
+                dev.fzkc.fzhud.stats.History.Period.TOTAL).progress, -1f);
+        pvCalcFixes(id);
+        LOG.info("pvcalc done");
+    }
+
+    /** Cases that once went wrong: where a period starts, games with fields left out, unchanged periods, the guild's cache. */
+    private static void pvCalcFixes(java.util.UUID id) {
+        dev.fzkc.fzhud.stats.History.Period day = dev.fzkc.fzhud.stats.History.Period.DAILY, total = dev.fzkc.fzhud.stats.History.Period.TOTAL;
+        dev.fzkc.fzhud.stats.Game bw = dev.fzkc.fzhud.stats.Game.BEDWARS, mm = dev.fzkc.fzhud.stats.Game.MURDER;
+        dev.fzkc.fzhud.stats.PlayerData d = dev.fzkc.fzhud.stats.PlayerData.dev(id, "T", false, lhCounters("bw.w", 100, "bw.l", 50, "bw.fk", 300,
+                "bw.fd", 60, "bw.ws", 3, "mm.w", 40, "mm.g", 90, "tnttag.w", 2));
+        java.util.Map<String, Long> bwOnly = lhCounters("bw.w", 90, "bw.l", 48, "bw.fk", 270, "bw.fd", 58);
+        // a source that only knows Bed Wars 26 h ago, one that knows every game 2 h ago
+        dev.fzkc.fzhud.stats.History.devPut(id, 26 * 3600_000L, bwOnly);
+        dev.fzkc.fzhud.stats.History.devAdd(id, 2 * 3600_000L, lhCounters("bw.w", 98, "bw.l", 50, "bw.fk", 290, "bw.fd", 60, "bw.ws", 1,
+                "mm.w", 38, "mm.g", 85, "tnttag.w", 2));
+        expect("period start: not another game's", pvStart(d, bw, day), "10 26h 0m -");
+        expect("period start: the game's own", pvStart(d, mm, day), "2 2h 0m partial");
+        expect("past 24 hours next to all time", pvCards(d, null, total).sideTitle + " " + pvCards(d, null, total).side.get(0).extra, "過去24時間 null");
+        // last looked up five days ago: that is where the numbers start
+        dev.fzkc.fzhud.stats.History.devPut(id, 5L * 24 * 3600_000L, bwOnly);
+        expect("period start: an old snapshot", pvStart(d, bw, day), "10 5d 0h -");
+        expect("five days are not the past 24 hours", pvCards(d, null, total).sideTitle, "1試合あたり");
+        // a number the first snapshot does not have
+        bwOnly.remove("bw.fd");
+        dev.fzkc.fzhud.stats.History.devPut(id, 26 * 3600_000L, bwOnly);
+        dev.fzkc.fzhud.stats.History.devAdd(id, 2 * 3600_000L, lhCounters("bw.w", 98, "bw.fd", 59));
+        expect("period start: one late number",pvStart(d, bw, day) + " " + dev.fzkc.fzhud.stats.StatsCommand.view(d, bw, day).note.contains("一部"), "10 26h 0m - true");
+        // a game with few numbers: every number on its own card, the last one saying what it is
+        dev.fzkc.fzhud.stats.PlayerData tnt = dev.fzkc.fzhud.stats.PlayerData.dev(id, "T", false, lhCounters("tnttag.w", 37, "tnttag.k", 812, "tnttag.d", 655));
+        dev.fzkc.fzhud.stats.History.devPut(id, 25 * 3600_000L, lhCounters("tnttag.w", 36, "tnttag.k", 800, "tnttag.d", 645));
+        expect("tiles", pvTiles(tnt, total), "KDR, 勝ち, タッチ, 爆発, 過去24時間 KDR");
+        expect("tiles of a period", pvTiles(tnt, day), "KDR, 勝ち, タッチ, 爆発, 通算 KDR");
+        dev.fzkc.fzhud.stats.History.devPut(id, 0, null);
+        // Murder Mystery: games without a win, and a role never won with
+        expect("murder without wins", pvMurder(id, "mm.w", 0, "mm.g", 6, "mm.k", 2, "mm.d", 6), "games §f6 mid false ");
+        expect("murder without detective wins", pvMurder(id, "mm.w", 10, "mm.g", 30, "mm.mw", 4), "games §f30 mid true 0 4 6 ");
+        expect("murder, roles not given", pvMurder(id, "mm.w", 10, "mm.g", 30), "games §f30 mid false ");
+        // nothing played: nothing gained; played without saying how much experience: not known
+        d = dev.fzkc.fzhud.stats.PlayerData.dev(id, "T", false, lhCounters("bw.star", 462, "bw.w", 100, "bw.l", 50, dev.fzkc.fzhud.stats.PlayerData.BW_EXP, 2_245_000));
+        dev.fzkc.fzhud.stats.Sessions.devPut(id, day, lhCounters(), 24 * 3600_000L);
+        expect("stars gained without a game", pvCards(d, null, day).gained, "§7+0");
+        dev.fzkc.fzhud.stats.Sessions.devPut(id, day, lhCounters("wins_bedwars", 2), 24 * 3600_000L);
+        expect("stars gained, not said", String.valueOf(pvCards(d, null, day).gained), "null");
+        dev.fzkc.fzhud.stats.Sessions.devPut(id, day, null, 0);
+        expect("old guild answers", dev.fzkc.fzhud.stats.Guilds.devEvict(id, new java.util.UUID(2L, 2L)), "kept dropped");
+        expect("guild pause: same key, another key, /refresh", dev.fzkc.fzhud.stats.Guilds.devPause(), "true false false");
+    }
+
+    /** "wins duration partial" of a period. */
+    private static String pvStart(dev.fzkc.fzhud.stats.PlayerData d, dev.fzkc.fzhud.stats.Game g, dev.fzkc.fzhud.stats.History.Period p) {
+        dev.fzkc.fzhud.stats.StatsCommand.View v = dev.fzkc.fzhud.stats.StatsCommand.view(d, g, p);
+        dev.fzkc.fzhud.stats.PvCards c = dev.fzkc.fzhud.stats.PvCards.of(d, g, dev.fzkc.fzhud.stats.Game.Mode.OVERALL, p, v);
+        return c.counts.get(0).value.substring(2) + " " + (c.left.isEmpty() ? "no times" : c.left.get(2).value.substring(2)) + (v.devPartial() ? " partial" : " -");
+    }
+
+    private static String pvTiles(dev.fzkc.fzhud.stats.PlayerData d, dev.fzkc.fzhud.stats.History.Period p) {
+        dev.fzkc.fzhud.stats.Game g = dev.fzkc.fzhud.stats.Game.TNT_TAG;
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (dev.fzkc.fzhud.stats.PvCards.Item i : dev.fzkc.fzhud.stats.PvCards.of(d, g, dev.fzkc.fzhud.stats.Game.Mode.OVERALL, p,
+                dev.fzkc.fzhud.stats.StatsCommand.view(d, g, p)).tiles) out.add(i.label);
+        return String.join(", ", out);
+    }
+
+    private static String pvMurder(java.util.UUID id, Object... counters) {
+        dev.fzkc.fzhud.stats.Game g = dev.fzkc.fzhud.stats.Game.MURDER;
+        dev.fzkc.fzhud.stats.History.Period p = dev.fzkc.fzhud.stats.History.Period.TOTAL;
+        dev.fzkc.fzhud.stats.PlayerData d = dev.fzkc.fzhud.stats.PlayerData.dev(id, "T", false, lhCounters(counters));
+        dev.fzkc.fzhud.stats.PvCards c = dev.fzkc.fzhud.stats.PvCards.of(d, g, dev.fzkc.fzhud.stats.Game.Mode.OVERALL, p, dev.fzkc.fzhud.stats.StatsCommand.view(d, g, p));
+        StringBuilder sb = new StringBuilder("games ").append(c.counts.get(1).value).append(" mid ").append(c.hasMid()).append(' ');
+        for (dev.fzkc.fzhud.stats.PvCards.Share s : c.shares) sb.append(s.text).append(' ');
+        return sb.toString();
+    }
+
+    private static dev.fzkc.fzhud.stats.PvCards pvCards(dev.fzkc.fzhud.stats.PlayerData d, String mode, dev.fzkc.fzhud.stats.History.Period p) {
+        dev.fzkc.fzhud.stats.Game g = dev.fzkc.fzhud.stats.Game.BEDWARS;
+        dev.fzkc.fzhud.stats.Game.Mode m = mode == null ? dev.fzkc.fzhud.stats.Game.Mode.OVERALL : g.mode(mode);
+        return dev.fzkc.fzhud.stats.PvCards.of(d, g, m, p, dev.fzkc.fzhud.stats.StatsCommand.view(d, g, m, p));
+    }
+
+    private static String pvSay(dev.fzkc.fzhud.stats.PlayerData d, String mode, dev.fzkc.fzhud.stats.History.Period p) {
+        dev.fzkc.fzhud.stats.PvCards c = pvCards(d, mode, p);
+        StringBuilder sb = new StringBuilder();
+        if (mode != null) {
+            for (String s : c.parts) sb.append(sb.length() == 0 ? "" : " ").append(s.replaceAll("§.", "").replaceAll(".*?([0-9.]+%).*", "$1"));
+            return sb.toString();
+        }
+        sb.append(c.gained).append(" | ").append(c.ratios.get(0).value).append(' ').append(c.ratios.get(1).value).append(" | ").append(c.midTitle).append(" | ");
+        for (int i = 0; i < c.shares.size(); i++) sb.append(i == 0 ? "" : ", ").append(c.shares.get(i).label).append(' ').append(c.shares.get(i).text);
+        for (int i = 0; i < 2; i++) sb.append(i == 0 ? " | " : ", ").append(c.side.get(i).label).append(' ').append(c.side.get(i).value).append(' ').append(c.side.get(i).extra);
+        return sb.toString();
+    }
+
+    private static String guildSay(String body, String hex) {
+        try {
+            dev.fzkc.fzhud.stats.Guilds.Guild g = dev.fzkc.fzhud.stats.Guilds.devParse(body, hex);
+            return g == null ? "none" : g.name + " " + g.tag + " " + g.color + " " + g.rank + " " + g.gexp;
+        } catch (java.io.IOException e) {
+            return "error";
+        }
     }
 
     private void pvStep(String step) {
@@ -893,28 +1183,51 @@ public class DevTest {
         dev.fzkc.fzhud.stats.Game.Mode m = null;
         dev.fzkc.fzhud.stats.History.Period p = dev.fzkc.fzhud.stats.History.Period.TOTAL;
         boolean list = false;
-        java.util.UUID id = pvId != null ? pvId : new java.util.UUID(1L, 1L);
-        dev.fzkc.fzhud.stats.PlayerData d = dev.fzkc.fzhud.stats.PlayerData.sample(id, "Fzkc");
-        pvLook(pvStyle, pvSize, 1);
+        java.util.UUID id = pvSample();
+        boolean wide = step.contains("long");
+        dev.fzkc.fzhud.stats.PlayerData d = wide ? dev.fzkc.fzhud.stats.PlayerData.sampleWide(id, "WWWWWWWWWWWWWWWW")
+                : dev.fzkc.fzhud.stats.PlayerData.sample(id, PV_SAMPLE);
+        pvLook(pvStyle, pvSize, step.startsWith("jp") ? 0 : 1);
+        pvPartial = step.equals("bw_partial");
+        pvOld = step.contains("old");
+        pvInject(d, pvPartial || step.contains("history") || step.contains("old") || step.equals("tnttag_day") || step.equals("duels_day") || step.equals("mm_day") ? "history"
+                : step.contains("day") || step.contains("24") || wide || step.equals("note_tip") ? "service" : null);
+        String guild = "{\"guild\":{\"name\":\"" + (wide ? "Wonderful Wide Guild Name Here" : "Example Guild") + "\",\"tag\":\"" + (wide ? "WWWWWW" : "EXM")
+                + "\",\"tagColor\":\"GOLD\",\"members\":[{\"uuid\":\"me\",\"rank\":\"Guild Master\",\"expHistory\":{\"a\":333864}}]}}";
+        try {
+            dev.fzkc.fzhud.stats.Guilds.devPut(id, step.equals("bw_noguild") || step.startsWith("tnttag") ? null : dev.fzkc.fzhud.stats.Guilds.devParse(guild, "me"));
+        } catch (java.io.IOException e) {
+            check("sample guild", false);
+        }
+        pv.devTags((String[]) null);
+        if (wide) pv.devTags("Watcher", "§4[BC] Blatant Cheater§r §7a long reason", "Xadia", "§6Sniper§r §7seen twice", "Urchin", "§eCaution§r §7test", "Coral", "§aFriend");
+        else if (step.equals("bw_day")) pv.devTags("Watcher", "§6Sniper§r §7seen twice");
+        if (step.contains("day") || wide && !step.contains("total") || pvPartial || step.equals("note_tip")) p = dev.fzkc.fzhud.stats.History.Period.DAILY;
+        if (step.endsWith("solo")) m = g.mode(step.contains("day") ? "fours" : "solo");
+        if (step.startsWith("flat")) Modules.uiStyle.index = 2;
+        if (step.startsWith("terminal")) Modules.uiStyle.index = 3;
+        if (step.startsWith("aurora")) Modules.uiStyle.index = 4;
+        if (step.contains("size70")) Modules.uiSize.set(70);
+        if (step.contains("size130")) Modules.uiSize.set(130);
+        if (step.contains("duels")) g = dev.fzkc.fzhud.stats.Game.DUELS;
+        if (step.contains("mm")) g = dev.fzkc.fzhud.stats.Game.MURDER;
         switch (step) {
-            case "bw_solo": m = g.mode("solo"); break;
-            case "duels": g = dev.fzkc.fzhud.stats.Game.DUELS; break;
-            case "duels_list": g = dev.fzkc.fzhud.stats.Game.DUELS; list = true; break;
-            case "duels_uhc": g = dev.fzkc.fzhud.stats.Game.DUELS; m = g.mode("uhc"); break;
-            case "tnttag": g = dev.fzkc.fzhud.stats.Game.TNT_TAG; break;
+            case "bw_week_history": case "bw_week_old": p = dev.fzkc.fzhud.stats.History.Period.WEEKLY; break;
+            case "bw_norecord": p = dev.fzkc.fzhud.stats.History.Period.MONTHLY; break;
+            // what a cache without experience and modes gives
+            case "bw_nodata": d = dev.fzkc.fzhud.stats.PlayerData.dev(id, PV_SAMPLE, false, lhCounters("bw.star", 99, "bw.w", 120, "bw.l", 310, "bw.fk", 400, "bw.fd", 290)); break;
+            case "nick": d = dev.fzkc.fzhud.stats.PlayerData.dev(id, "Nicky", true, lhCounters()); break;
+            case "duels_list": list = true; break;
+            case "duels_uhc": m = g.mode("uhc"); break;
+            case "tnttag": case "tnttag_day": case "size130_tnttag": g = dev.fzkc.fzhud.stats.Game.TNT_TAG; break;
             case "bowspleef": g = dev.fzkc.fzhud.stats.Game.BOW_SPLEEF; break;
-            case "mm": g = dev.fzkc.fzhud.stats.Game.MURDER; break;
-            case "bw_daily": p = dev.fzkc.fzhud.stats.History.Period.DAILY; break;
             case "classic": Modules.uiStyle.index = 1; break;
-            case "flat": Modules.uiStyle.index = 2; break;
-            case "terminal": Modules.uiStyle.index = 3; break;
-            case "aurora": Modules.uiStyle.index = 4; break;
-            case "size70": Modules.uiSize.set(70); break;
-            case "size130": Modules.uiSize.set(130); break;
-            case "jp": Modules.langChoice.index = 0; break;
+            case "right": Modules.uiPosition.index = 2; Modules.uiSize.set(80); break;
+            case "biglogo": Modules.uiLogoSize.set(200); break;
             default: break;
         }
         pv.devShow(d, g, m, p, list);
+        pv.devHover(step.equals("long_tip") ? "tag" : step.equals("skin_tip") ? "skin" : step.equals("note_tip") ? "note" : null);
     }
 
     /** The FzClient badge on your own nametag (F5 from the front) and in the tab list at GUI scales 2, 3 and 4, then the menu corner logo. */
@@ -1374,12 +1687,12 @@ public class DevTest {
         if (w == 60) {
             LOG.info("bwhud inGame=" + dev.fzkc.fzhud.feature.BedwarsInfo.inGame());
             serverChat(mc, "§aYou purchased §6Wool");   // the item shop: not a team upgrade
-            serverChat(mc, "§aFzkc purchased §6Sharpened Swords");
+            serverChat(mc, "§aFuzuki_flan17 purchased §6Sharpened Swords");
             serverChat(mc, "§aBuddy_2 purchased §6Reinforced Armor I");
             serverChat(mc, "§aBuddy_2 purchased §6Reinforced Armor II");
-            serverChat(mc, "§aFzkc purchased §6Golden Forge");
-            serverChat(mc, "§aFzkc purchased §6Maniac Miner I");
-            serverChat(mc, "§aFzkc purchased §6Alarm Trap");
+            serverChat(mc, "§aFuzuki_flan17 purchased §6Golden Forge");
+            serverChat(mc, "§aFuzuki_flan17 purchased §6Maniac Miner I");
+            serverChat(mc, "§aFuzuki_flan17 purchased §6Alarm Trap");
             serverChat(mc, "§aYou purchased §6Alarm Trap");   // the buyer's own line for the same trap: counts once
             LOG.info("bwhud traps after echo=" + dev.fzkc.fzhud.feature.BedwarsInfo.traps);
             serverChat(mc, "§aBuddy_2 purchased §6Miner Fatigue Trap");
@@ -1419,7 +1732,7 @@ public class DevTest {
         if (w == 155) {
             // two more traps: the queue holds 3, so the oldest one goes
             serverChat(mc, "§aBuddy_2 purchased §6Counter-Offensive Trap");
-            serverChat(mc, "§aFzkc purchased §6Alarm Trap");
+            serverChat(mc, "§aFuzuki_flan17 purchased §6Alarm Trap");
             LOG.info("bwhud traps after 4th=" + dev.fzkc.fzhud.feature.BedwarsInfo.traps);
         }
         if (w == 160) {

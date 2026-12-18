@@ -85,7 +85,12 @@ public final class Tags {
     }
 
     /** The tags known right now (empty while loading); asks for missing ones in the background. */
+    /** DevTest: these tags by UUID instead of the services (null = the real lookups). */
+    public static volatile Map<UUID, List<Tag>> devFixed;
+
     public static List<Tag> get(UUID id) {
+        Map<UUID, List<Tag>> dev = devFixed;
+        if (dev != null) return dev.containsKey(id) ? dev.get(id) : new ArrayList<Tag>();
         Entry e = CACHE.computeIfAbsent(id, k -> new Entry());
         long now = System.currentTimeMillis();
         if (watcherOn() && !e.watcherLoading && now - e.watcherAt > FRESH_MS && now - e.watcherFail > RETRY_MS) {
@@ -139,6 +144,31 @@ public final class Tags {
         }
     }
 
+    /**
+     * The tags for /pv: the looked-up ones, with the player's own Watchlist entry first ("[WL]" and the note) when
+     * they are on it. Ignored players (/tagignore) still get theirs here.
+     */
+    public static List<Tag> withWatchlist(UUID id, String name, List<Tag> tags) {
+        String note = dev.fzkc.fzhud.Modules.watchTab.get() ? dev.fzkc.fzhud.feature.Watchlist.note(id, name) : null;
+        if (note == null) return tags;
+        List<Tag> out = new ArrayList<>(tags.size() + 1);
+        out.add(new Tag("Watchlist", "WL", "§c[WL]§r" + (note.isEmpty() ? "" : " §e" + note)));
+        out.addAll(tags);
+        return out;
+    }
+
+    /** DevTest: one made-up tag with a tab badge. */
+    public static Tag devTag(String source, String badge, String text) {
+        return new Tag(source, badge, text);
+    }
+
+    /** DevTest: made-up tags from pairs of source and text. */
+    public static List<Tag> devTags(String... pairs) {
+        List<Tag> out = new ArrayList<>();
+        for (int i = 0; i + 1 < pairs.length; i += 2) out.add(new Tag(pairs[i], "", pairs[i + 1]));
+        return out;
+    }
+
     /** Errors from the last lookups (for the stats command), or an empty list. */
     public static List<String> problems(UUID id) {
         Entry e = CACHE.get(id);
@@ -151,6 +181,7 @@ public final class Tags {
     }
 
     public static boolean loading(UUID id) {
+        if (devFixed != null) return false;
         Entry e = CACHE.get(id);
         return e != null && (e.watcherLoading || e.xadiaLoading || e.coralLoading);
     }
