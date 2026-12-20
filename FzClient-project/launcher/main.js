@@ -49,6 +49,9 @@ const { VcClient } = require('./src/core/vc');
 const HUD = require('./src/core/hud');
 const { HudLayer } = require('./src/core/hudlayer');
 const { HostedHudLayer } = require('./src/core/hudhost');
+const { ClipTools } = require('./src/core/clipedit');
+const { DestStore } = require('./src/core/webhooks');
+const { ClipJobs } = require('./src/core/clipsend');
 
 shots.registerScheme();   // fzshot: pictures for the screenshot page (must happen before "ready")
 const modsDir = () => path.join(dirs().gameDir, 'mods');
@@ -238,7 +241,9 @@ if (!app.requestSingleInstanceLock()) {
       });
       log('[cleanup] ' + cleanup.mb(freed) + ' of caches removed');
     } catch (e) { log('[cleanup] ' + e.message); }
-    shots.handle(() => path.join(dirs().gameDir, 'screenshots'), () => path.join(dirs().gameDir, 'recordings'), recorder.ffmpegPath);
+    shots.handle(() => path.join(dirs().gameDir, 'screenshots'), () => path.join(dirs().gameDir, 'recordings'), recorder.ffmpegPath,
+      (full, out) => clipTools.probe(full).then(i => clipTools.strip(full, out, i.duration)));
+    clipJobs.cleanTemp();   // a send that was going on when the launcher closed
     createWindow();
     updater.startLauncherUpdates(send, log);
     // look for a new FzClient right away, so pressing Play does not have to wait for it
@@ -727,6 +732,8 @@ const hudLayer = MAC || process.env.FZ_HUD_HOST === '1'
   ? new HostedHudLayer({ record: () => !!settings.get().hudRecord, log }) : new HudLayer({ record: () => !!settings.get().hudRecord, log });
 let toasts = [], toastId = 0;
 const toastTimers = new Map();
+// who talks on top of the VC widgets: who stopped stays there a moment (one timer only while that runs, hud.js talkKeeper)
+const talkKeeper = HUD.talkKeeper({ redraw: () => updateHud() });
 
 /** Which widgets the launcher draws now, by the settings and what the game can (hud.js owner). */
 function hudOwner(s = settings.get()) {
@@ -743,9 +750,12 @@ function sendHudOwner() {
 }
 
 function updateHud() {
-  if (!play) return;
+  if (!play) { talkKeeper.reset(); return; }
   const s = settings.get(), own = hudOwner(s), open = overlayVisible(), opts = HUD.cleanDvcOpts(s.dvcOpts);
-  const dvcView = HUD.dvcView(play.dvc, opts), vcView = vc.room ? HUD.vcView(vcState()) : null;
+  const st = vc.room ? vcState() : null;
+  const top = talkKeeper.update({ dvc: own.dvc && opts.top && play.dvc ? play.dvc.members : null,
+    vc: own.vc && st && HUD.talkTop(s, 'vc') ? HUD.vcTalk(st) : null });
+  const dvcView = HUD.dvcView(play.dvc, opts, top.dvc), vcView = st ? HUD.vcView(st, top.vc) : null;
   const views = {
     dvc: own.dvc ? dvcView : null,
     vc: own.vc ? vcView : null,
@@ -765,7 +775,7 @@ function updateHud() {
     const on = {};
     for (const id of HUD.WIDGETS) on[id] = HUD.widgetOn(s, id, play.hud);
     overlay.webContents.send('ov:hud', { views, layout, on, panels: HUD.cleanPanels(s.ovPanels), old: play.link.connected && !play.hud,
-      oldDvc: play.link.connected && play.hud === 1, excl: play.excl, dvcOpts: opts });
+      oldDvc: play.link.connected && play.hud === 1, excl: play.excl, dvcOpts: opts, vcTop: HUD.talkTop(s, 'vc') });
   }
 }
 
@@ -955,6 +965,7 @@ function endPlay() {
   for (const x of toastTimers.values()) clearTimeout(x);
   toastTimers.clear();
   toasts = [];
+  talkKeeper.reset();
   globalShortcut.unregisterAll();
 }
 
@@ -994,6 +1005,12 @@ ipcMain.on('ov:widgetOn', (e, id, on) => {
 ipcMain.on('ov:dvcOpts', (e, o) => {
   if (!fromOverlay(e)) return;
   settings.set({ dvcOpts: HUD.cleanDvcOpts(o) });
+  updateHud();
+});
+/** FzClient VC's widget: who talks on top (on / off). */
+ipcMain.on('ov:vcTop', (e, on) => {
+  if (!fromOverlay(e)) return;
+  settings.set({ hudVcTop: on === true });
   updateHud();
 });
 /** A panel of the overlay: shown, locked, where (remembered). */
@@ -1079,6 +1096,76 @@ ipcMain.handle('shots:remove', (e, file, kind) => shots.remove(file, kind === 'c
 // the overlay's gallery
 ipcMain.handle('ov:gallery', () => shots.list().slice(0, 60));
 ipcMain.on('ov:reveal', (e, file, kind) => { hideOverlay(); shots.reveal(file, kind === 'clip' ? 'clip' : 'shot'); });
+
+// ---------------------------------------------------------------- trimming clips, sending to Discord (clipsend.js)
+// The webhooks are secrets: encrypted in webhooks.dat, the pages only get them masked, adding / changing / removing
+// one only from the launcher's own page. Trimming and sending also from the Alt+X overlay's gallery.
+const clipTools = new ClipTools({ ffmpeg: recorder.ffmpegPath, log });
+const destStore = new DestStore({ file: path.join(app.getPath('userData'), 'webhooks.dat'), safe: require('electron').safeStorage });
+const clipJobs = new ClipJobs({
+  tools: clipTools,
+  store: destStore,
+  request: opts => require('electron').net.request(opts),
+  fileIn: (name, kind) => shots.fileIn(name, kind),
+  clipsDir: () => path.join(dirs().gameDir, 'recordings'),
+  tempDir: () => app.getPath('temp'),
+  copyText: text => clipboard.writeText(text),
+  log,
+  /** A screenshot too big for the channel: a JPEG of it, smaller until it fits (null: it does not). */
+  shrinkImage(full, limit) {
+    let img = require('electron').nativeImage.createFromPath(full);
+    for (let i = 0; i < 6 && !img.isEmpty(); i++) {
+      const buf = img.toJPEG(i ? 82 : 90);
+      if (buf.length <= limit) return buf;
+      img = img.resize({ width: Math.max(320, Math.round(img.getSize().width * 0.75)), quality: 'good' });
+    }
+    return null;
+  },
+});
+const fromLauncher = e => !!win && !win.isDestroyed() && e.sender === win.webContents;
+const fromPages = e => fromLauncher(e) || (!!overlay && !overlay.isDestroyed() && e.sender === overlay.webContents);
+const str = (v, n) => String(v == null ? '' : v).slice(0, n);
+/** The job's progress to the page that started it. */
+const jobProgress = (e, job) => p => { if (!e.sender.isDestroyed()) e.sender.send('cedit:job', { job, ...p }); };
+ipcMain.handle('cedit:trim', (e, job, file, start, end, mode) => {
+  if (!fromPages(e)) return null;
+  return clipJobs.trim(str(job, 24), str(file, 260), Number(start), Number(end), mode === 'exact' ? 'exact' : 'copy', jobProgress(e, str(job, 24)));
+});
+ipcMain.handle('cedit:send', (e, job, o) => {
+  if (!fromPages(e) || !o || typeof o !== 'object') return null;
+  const clean = {
+    dest: str(o.dest, 32), kind: o.kind === 'shot' ? 'shot' : 'clip', file: str(o.file, 260),
+    start: Number(o.start), end: Number(o.end), mode: o.mode === 'exact' ? 'exact' : 'copy',
+    message: str(o.message, 2000), compress: !!o.compress, copyLink: !!o.copyLink,
+  };
+  return clipJobs.send(str(job, 24), clean, jobProgress(e, str(job, 24)));
+});
+ipcMain.handle('cedit:cancel', (e, job) => { if (fromPages(e)) clipJobs.cancel(str(job, 24)); });
+ipcMain.handle('dest:list', e => (fromPages(e) ? destStore.publicList() : []));
+ipcMain.handle('dest:add', (e, name, url, limitMb) => {
+  if (!fromLauncher(e)) return null;
+  const d = destStore.add(str(name, 80), str(url, 400), Number(limitMb));
+  return { id: d.id };
+});
+ipcMain.handle('dest:update', (e, id, patch) => {
+  if (!fromLauncher(e) || !patch || typeof patch !== 'object') return null;
+  destStore.update(str(id, 32), { ...('name' in patch ? { name: str(patch.name, 80) } : {}), ...('limitMb' in patch ? { limitMb: Number(patch.limitMb) } : {}) });
+  return true;
+});
+ipcMain.handle('dest:remove', (e, id) => { if (fromLauncher(e)) destStore.remove(str(id, 32)); });
+/** The send dialog's and trim bar's choices (the only settings the pages share with the overlay). */
+const ceChoices = () => { const st = settings.get(); return { trimMode: st.trimMode === 'exact' ? 'exact' : 'copy', sendCopyLink: st.sendCopyLink !== false, sendLastDest: str(st.sendLastDest, 32) }; };
+ipcMain.handle('cedit:choices', e => (fromPages(e) ? ceChoices() : null));
+ipcMain.handle('cedit:setChoices', (e, p) => {
+  if (!fromPages(e) || !p || typeof p !== 'object') return null;
+  const patch = {};
+  if ('trimMode' in p) patch.trimMode = p.trimMode === 'exact' ? 'exact' : 'copy';
+  if ('sendCopyLink' in p) patch.sendCopyLink = !!p.sendCopyLink;
+  if ('sendLastDest' in p) patch.sendLastDest = str(p.sendLastDest, 32);
+  settings.set(patch);
+  return ceChoices();
+});
+ipcMain.handle('dest:test', (e, id) => (fromLauncher(e) ? clipJobs.test(str(id, 32)) : null));
 
 // ---------------------------------------------------------------- accounts
 function publicAccount(a) {

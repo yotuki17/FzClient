@@ -3,6 +3,7 @@
 // page and the Alt+X overlay. Files are served through the "fzshot:" scheme:
 //   fzshot://img/<file>    a screenshot, full size        fzshot://thumb/<file>   its small JPEG (cached on disk)
 //   fzshot://clip/<file>   a clip (with ranges: seeking)  fzshot://cthumb/<file>  a picture from it (ffmpeg, cached)
+//   fzshot://strip/<file>  a clip's film strip for the trim bar (10 small pictures in one JPEG, ffmpeg, cached)
 //   fzshot://bg/<sha1>.jpg a theme's background picture (themebg.js)
 const fs = require('fs');
 const path = require('path');
@@ -17,7 +18,7 @@ function registerScheme() {
   protocol.registerSchemesAsPrivileged([{ scheme: 'fzshot', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 }
 
-let shotsDir = () => '', clipsDir = () => '', ffmpeg = () => null;
+let shotsDir = () => '', clipsDir = () => '', ffmpeg = () => null, makeStrip = null;
 
 const SHOT = /\.(png|jpe?g)$/i, CLIP = /\.mp4$/i;
 
@@ -71,6 +72,21 @@ async function makeClipThumbnail(full) {
   return run(true).then(ok => ok || run(false)).then(ok => (ok ? fs.readFileSync(cached) : null));
 }
 
+/** The trim bar's film strip, made once (makeStrip from main.js: clipedit.js), null when it cannot be made. */
+const stripping = new Map();
+function clipStrip(full) {
+  const cached = path.join(thumbDir(), thumbKey(full) + '.s.jpg');
+  if (fs.existsSync(cached)) return Promise.resolve(fs.readFileSync(cached));
+  if (!makeStrip) return Promise.resolve(null);
+  if (!stripping.has(full)) {
+    stripping.set(full, (async () => {
+      fs.mkdirSync(thumbDir(), { recursive: true });
+      return (await makeStrip(full, cached)) ? fs.readFileSync(cached) : null;
+    })().catch(() => null).finally(() => stripping.delete(full)));
+  }
+  return stripping.get(full);
+}
+
 /** A file as a response, with byte ranges (a video player asks for parts of it to seek). */
 function serveFile(full, type, req) {
   const size = fs.statSync(full).size;
@@ -93,10 +109,11 @@ function serveFile(full, type, req) {
  * Call once the app is ready. The folders follow the game folder setting; ffmpegPath() is the recorder's ffmpeg
  * (for clip pictures), or null.
  */
-function handle(screenshots, recordings, ffmpegPath) {
+function handle(screenshots, recordings, ffmpegPath, strip) {
   shotsDir = screenshots;
   clipsDir = recordings;
   ffmpeg = ffmpegPath || (() => null);
+  makeStrip = strip || null;
   protocol.handle('fzshot', async req => {
     try {
       const u = new URL(req.url);
@@ -104,12 +121,16 @@ function handle(screenshots, recordings, ffmpegPath) {
         const full = themebg.fileOf(decodeURIComponent(u.pathname.slice(1)));
         return full ? serveFile(full, 'image/jpeg', req) : new Response('not found', { status: 404 });
       }
-      const clip = u.host === 'clip' || u.host === 'cthumb';
+      const clip = u.host === 'clip' || u.host === 'cthumb' || u.host === 'strip';
       const full = fileIn(u.pathname.slice(1), clip ? 'clip' : 'shot');
       if (!full) return new Response('not found', { status: 404 });
       if (u.host === 'thumb') return new Response(thumbnail(full), { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'max-age=31536000' } });
       if (u.host === 'cthumb') {
         const buf = await clipThumbnail(full);
+        return buf ? new Response(buf, { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'max-age=31536000' } }) : new Response('none', { status: 404 });
+      }
+      if (u.host === 'strip') {
+        const buf = await clipStrip(full);
         return buf ? new Response(buf, { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'max-age=31536000' } }) : new Response('none', { status: 404 });
       }
       if (u.host === 'clip') return serveFile(full, 'video/mp4', req);
@@ -162,4 +183,4 @@ async function remove(name, kind) {
   await shell.trashItem(full);
 }
 
-module.exports = { registerScheme, handle, list, thumbFile, copy, reveal, remove };
+module.exports = { registerScheme, handle, list, thumbFile, copy, reveal, remove, fileIn };

@@ -31,7 +31,9 @@ import java.util.regex.Pattern;
  * Party recruit pickup ("募集拾い"): in a Hypixel lobby, someone posting "bw 4s 2/4" or "1/2 duels" in the public
  * chat gets their name sent in all chat ("/ac Name"), for the sizes picked in the settings (Chat → 募集拾い).
  * Off by default. Only the name is ever sent, at most one every 3 s, the same person again only after the set
- * minutes, and at most 20 in 10 minutes (then it pauses until the 10 minutes are up).
+ * minutes, and at most 20 in 10 minutes (then it pauses until the 10 minutes are up). Posts with an exclude word are
+ * never picked; with a delay set, a post waits that long after it was seen and is dropped if, meanwhile, the module
+ * goes off or pauses, the world / lobby changes, the post gets stale, the poster was already sent or left the lobby.
  */
 public class RecruitPickup {
     private static final Logger LOG = LogManager.getLogger("FzClient-Recruit");
@@ -63,10 +65,14 @@ public class RecruitPickup {
     public static long devShift;
     /** When set, gets the name instead of the server getting "/ac name". */
     public static java.util.function.Consumer<String> devSend;
+    /** When set, says who is in the lobby (instead of the tab list). */
+    public static java.util.function.Predicate<String> devPresent;
 
     private static final class Pick {
         final String name, frac, text;
         final long at;
+        /** The poster was in the tab list when the post was seen (only then can "left the lobby" be told). */
+        boolean seen;
 
         Pick(String name, String frac, String text, long at) {
             this.name = name;
@@ -125,12 +131,27 @@ public class RecruitPickup {
         if (last != null && now() - last < waitMs()) return;
         for (Pick q : QUEUE) if (q.name.equalsIgnoreCase(p.name)) return;
         if (paused) return;
-        if (QUEUE.size() >= QUEUE_MAX) QUEUE.pollFirst();
+        p.seen = present(mc, p.name);
+        // full: the new post is not taken (dropping the oldest would drop the one closest to being sent)
+        if (QUEUE.size() >= QUEUE_MAX) return;
         QUEUE.addLast(p);
     }
 
     private static long waitMs() {
         return Math.round(Modules.recruitWait.get()) * 60_000L;
+    }
+
+    /** The set wait before a pick is sent (0 = right away). */
+    private static long delayMs() {
+        return Math.max(0L, Math.round(Modules.recruitDelay.value * 1000.0));
+    }
+
+    /** The player is in this lobby's tab list. */
+    private static boolean present(Minecraft mc, String name) {
+        if (devPresent != null) return devPresent.test(name);
+        if (devLobby) return true;
+        net.minecraft.client.network.NetHandlerPlayClient h = mc.getNetHandler();
+        return h == null || h.getPlayerInfo(name) != null;
     }
 
     /** The recruit post in this chat line (poster and "2/4"), or null. Public so the dev check can try lines. */
@@ -147,7 +168,7 @@ public class RecruitPickup {
         if (me != null && name.equalsIgnoreCase(me)) return null;
         String frac = fraction(text);
         if (frac == null) return null;
-        if (!keywordOk(text)) return null;
+        if (!RecruitFilter.allowed(said, Modules.recruitWords.get(), Modules.recruitExclude.get())) return null;
         return new Pick(name, frac, said, at);
     }
 
@@ -213,19 +234,15 @@ public class RecruitPickup {
         return wanted ? found : null;
     }
 
-    private static boolean sizeOn(int b) {
-        return b == 2 ? Modules.recruit2.get() : b == 3 ? Modules.recruit3.get() : b == 4 && Modules.recruit4.get();
+    /** The waiting pick still passes the words and sizes as they are set now (they may change during the delay). */
+    private static boolean stillWanted(Pick q) {
+        if (!RecruitFilter.allowed(q.text, Modules.recruitWords.get(), Modules.recruitExclude.get())) return false;
+        int slash = q.frac.indexOf('/');
+        return slash < 0 || sizeOn(Integer.parseInt(q.frac.substring(slash + 1)));
     }
 
-    private static boolean keywordOk(String text) {
-        String words = Modules.recruitWords.get();
-        if (words == null || words.trim().isEmpty()) return true;
-        String low = text.toLowerCase(Locale.ROOT);
-        for (String w : words.split("[,、]")) {
-            String k = w.trim().toLowerCase(Locale.ROOT);
-            if (!k.isEmpty() && low.contains(k)) return true;
-        }
-        return false;
+    private static boolean sizeOn(int b) {
+        return b == 2 ? Modules.recruit2.get() : b == 3 ? Modules.recruit3.get() : b == 4 && Modules.recruit4.get();
     }
 
     @SubscribeEvent
@@ -250,6 +267,7 @@ public class RecruitPickup {
         if (h != handler) {   // a new connection: the nick may be different
             handler = h;
             MINE.clear();
+            QUEUE.clear();
         }
         if (mc.thePlayer != null) pollSent(mc);
         boolean on = Modules.recruitEnabled();
@@ -266,17 +284,31 @@ public class RecruitPickup {
             SENT.clear();
             notice(mc, "§7" + Lang.t("募集拾いを再開しました"));
         }
-        if (paused) return;
-        for (Iterator<Pick> it = QUEUE.iterator(); it.hasNext(); ) if (now - it.next().at > STALE_MS) it.remove();
-        if (QUEUE.isEmpty() || now - lastSend < GAP_MS) return;
-        if (!inLobby()) {
+        if (paused) {
             QUEUE.clear();
             return;
         }
+        if (QUEUE.isEmpty()) return;
+        if (!inLobby()) {   // not (or no longer) in a lobby while a pick was waiting
+            QUEUE.clear();
+            return;
+        }
+        long delay = delayMs();
+        for (Iterator<Pick> it = QUEUE.iterator(); it.hasNext(); ) {
+            Pick q = it.next();
+            Long sentAt = LAST.get(q.name.toLowerCase(Locale.ROOT));
+            String why = RecruitFilter.stale(now, q.at, delay, STALE_MS) ? "stale"
+                    : !stillWanted(q) ? "settings changed"
+                    : sentAt != null && now - sentAt < waitMs() ? "already sent"
+                    : q.seen && !present(mc, q.name) ? "left the lobby" : null;
+            if (why == null) continue;
+            it.remove();
+            if (delay > 0) LOG.info("recruit pickup dropped " + q.name + " (" + why + ")");
+        }
+        // oldest first: every pick waits the same delay, so the queue order is the order they get ready in
+        if (QUEUE.isEmpty() || !RecruitFilter.ready(now, QUEUE.peekFirst().at, delay) || now - lastSend < GAP_MS) return;
         Pick p = QUEUE.pollFirst();
         String key = p.name.toLowerCase(Locale.ROOT);
-        Long last = LAST.get(key);
-        if (last != null && now - last < waitMs()) return;
         if (!NAME.matcher(p.name).matches() || isMe(mc, p.name)) return;
         if (devSend != null) devSend.accept(p.name);
         else mc.thePlayer.sendChatMessage("/ac " + p.name);   // all chat, whatever /chat channel is set; only the name
@@ -312,4 +344,13 @@ public class RecruitPickup {
     }
 
     public static boolean devPaused() { return paused; }
+
+    /** Dev check: how many picks are waiting. */
+    public static int devQueued() { return QUEUE.size(); }
+
+    /** Dev check: the next tick sees a different world (as after a lobby change). */
+    public static void devWorldChange() { world = new Object(); }
+
+    /** Dev check: notes this name as sent just now (as if picked from another post). */
+    public static void devMarkSent(String name) { LAST.put(name.toLowerCase(Locale.ROOT), now()); }
 }

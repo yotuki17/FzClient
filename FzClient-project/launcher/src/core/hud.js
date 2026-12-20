@@ -17,6 +17,7 @@
   const MARGIN = 6;          // the gap to the screen's edge that a dragged part snaps to
   const SNAP = 9;            // how near (px) it must be for that
   const TOAST_MS = 4000;
+  const TALK_HOLD = 2500;    // ms someone who stopped talking stays among the talkers on top (no jumping between words)
   const MAX_TOASTS = 4;
 
   const num = (v, lo, hi, def) => {
@@ -129,8 +130,11 @@
 
   // ---------------------------------------------------------------- Discord VC's options (the launcher's settings: dvcOpts)
 
-  /** avatar: small / medium / large, names: always / while talking / never, users: everyone / only who talks, max (0 = no limit). */
-  const DVC_OPTS = { avatar: 2, names: 0, users: 0, max: 8, self: true, header: true, live: true, camera: true, opacity: 1, pill: 0.88 };
+  /**
+   * avatar: small / medium / large, names: always / while talking / never, users: everyone / only who talks, max (0 = no
+   * limit), top: who talks is moved to the top (see talkKeeper).
+   */
+  const DVC_OPTS = { avatar: 2, names: 0, users: 0, max: 8, self: true, header: true, live: true, camera: true, opacity: 1, pill: 0.88, top: true };
 
   /** Saved or sent options, every value checked; anything missing or odd is the default. */
   function cleanDvcOpts(v) {
@@ -139,7 +143,7 @@
     return {
       avatar: int(o.avatar, 0, 2, DVC_OPTS.avatar), names: int(o.names, 0, 2, DVC_OPTS.names), users: int(o.users, 0, 1, DVC_OPTS.users),
       max: int(o.max, 0, 25, DVC_OPTS.max), self: bool(o.self, true), header: bool(o.header, true), live: bool(o.live, true),
-      camera: bool(o.camera, true), opacity: r2(num(o.opacity, 0.1, 1, 1)), pill: r2(num(o.pill, 0, 1, DVC_OPTS.pill)),
+      camera: bool(o.camera, true), opacity: r2(num(o.opacity, 0.1, 1, 1)), pill: r2(num(o.pill, 0, 1, DVC_OPTS.pill)), top: bool(o.top, true),
     };
   }
 
@@ -241,13 +245,97 @@
     return !!active && !(hud >= 1 && excl);
   }
 
+  // ---------------------------------------------------------------- who talks goes on top
+
+  /** Whether a VC widget moves who talks to the top: Discord VC by its options, FzClient VC by hudVcTop (unset = on). */
+  function talkTop(s, id) {
+    s = obj(s);
+    return id === 'dvc' ? cleanDvcOpts(s.dvcOpts).top : s.hudVcTop !== false;
+  }
+
+  /** list with the people of top (ids, in that order) first, everyone else after them as they were. */
+  function talkFirst(list, top) {
+    if (!Array.isArray(top) || !top.length) return list;
+    const at = new Map(top.map((id, i) => [id, i])), first = [], rest = [];
+    for (const m of list) (at.has(m.id) ? first : rest).push(m);
+    first.sort((a, b) => at.get(a.id) - at.get(b.id));
+    return first.concat(rest);
+  }
+
+  /**
+   * One step of "who is on top". mem: id -> { since, until } from the last step (since: when they began talking, until:
+   * Infinity while they talk, else when their hold ends). members: [{ id, talking }] in their usual order. Someone
+   * who begins to talk comes up at once; who stops stays up for hold ms (talking again in that time keeps the old
+   * place: no jumping between words). Among them: who began first is higher, then the usual order. Returns the new
+   * mem, top (the ids to put first, in order) and next (when the next hold ends, null = none: nothing to wait for).
+   */
+  function talkHold(mem, members, now, hold = TALK_HOLD) {
+    mem = obj(mem);
+    const out = {}, up = [];
+    let next = null;
+    (Array.isArray(members) ? members : []).forEach((m, i) => {
+      const id = m && typeof m.id === 'string' ? m.id : '';
+      if (!id || out[id]) return;
+      const was = Object.prototype.hasOwnProperty.call(mem, id) ? mem[id] : null;
+      const held = was && was.until > now;   // (Infinity: was talking at the last step)
+      let e = null;
+      if (m.talking) e = { since: held ? was.since : now, until: Infinity };
+      else if (held) e = { since: was.since, until: was.until === Infinity ? now + hold : was.until };
+      if (!e) return;
+      out[id] = e;
+      up.push({ id, since: e.since, i });
+      if (e.until !== Infinity && (next == null || e.until < next)) next = e.until;
+    });
+    up.sort((a, b) => a.since - b.since || a.i - b.i);
+    return { mem: out, top: up.map(x => x.id), next };
+  }
+
+  /**
+   * The launcher's "who is on top" for both VC widgets, kept between updates (main.js). update({ dvc, vc }): each
+   * [{ id, talking }], or null when that widget shows nothing or has it switched off (forgotten then). Returns the
+   * ids to put first for each (null = none). While a hold is running there is exactly one timer, for the first hold
+   * to end: redraw() is called then (once), and the next update finds that person back in their place. No timer
+   * otherwise. now / setTimer / clearTimer: for tests.
+   */
+  function talkKeeper({ redraw, hold = TALK_HOLD, now = () => Date.now(), setTimer = (f, ms) => setTimeout(f, ms), clearTimer = t => clearTimeout(t) }) {
+    let mem = { dvc: {}, vc: {} }, timer = null, at = null;
+    const stop = () => { if (timer != null) clearTimer(timer); timer = null; at = null; };
+    return {
+      update(lists) {
+        const t = now(), top = {};
+        let next = null;
+        for (const id of ['dvc', 'vc']) {
+          const l = obj(lists)[id];
+          if (!Array.isArray(l)) { mem[id] = {}; top[id] = null; continue; }
+          const r = talkHold(mem[id], l, t, hold);
+          mem[id] = r.mem;
+          top[id] = r.top;
+          if (r.next != null && (next == null || r.next < next)) next = r.next;
+        }
+        if (next !== at) {
+          stop();
+          // (a little late on purpose: a timer may fire a millisecond early, and the hold must be over by then)
+          if (next != null) { at = next; timer = setTimer(() => { timer = null; at = null; redraw(); }, Math.max(0, next - t) + 15); }
+        }
+        return top;
+      },
+      /** The game has gone: nothing held, no timer. */
+      reset() { stop(); mem = { dvc: {}, vc: {} }; },
+      get waiting() { return timer != null; },
+    };
+  }
+
   // ---------------------------------------------------------------- what the widgets show (null = nothing: no window)
 
-  /** Discord VC: the people to list, with the launcher's options (cleanDvcOpts). */
-  function dvcView(d, opts) {
+  /**
+   * Discord VC: the people to list, with the launcher's options (cleanDvcOpts). top: who goes first (talkKeeper; not
+   * given: who talks now), only with the option on. Before the cut to max, so who talks is never cut off.
+   */
+  function dvcView(d, opts, top) {
     if (!d) return null;
     const o = cleanDvcOpts(opts);
-    const list = d.members.filter(m => (o.self || m.id !== d.me) && (o.users !== 1 || m.talking));
+    let list = d.members.filter(m => (o.self || m.id !== d.me) && (o.users !== 1 || m.talking));
+    if (o.top) list = talkFirst(list, Array.isArray(top) ? top : list.filter(m => m.talking).map(m => m.id));
     if (!list.length) return null;
     const n = o.max > 0 ? Math.min(o.max, list.length) : list.length;
     return {
@@ -274,11 +362,22 @@
     return view.rows.length <= n ? view : { ...view, rows: view.rows.slice(0, n), more: (view.more || 0) + view.rows.length - n };
   }
 
-  /** FzClient VC: the people of my room. st: main.js vcState(). */
-  function vcView(st) {
+  /** FzClient VC's people as talkKeeper takes them: [{ id, talking }]. */
+  function vcTalk(st) {
+    if (!st || !st.room || !Array.isArray(st.room.members)) return null;
+    const talking = st.talking || [];
+    return st.room.members.map(m => ({ id: String(m.uuid), talking: talking.includes(m.uuid) }));
+  }
+
+  /**
+   * FzClient VC: the people of my room. st: main.js vcState(). top: the ids to put first (talkKeeper), none = the
+   * room's order (the overlay's voice panel: its rows have buttons, which must not move away under the mouse).
+   */
+  function vcView(st, top) {
     if (!st || !st.room || !Array.isArray(st.room.members)) return null;
     const me = st.me ? st.me.uuid : '', talking = st.talking || [], peers = st.peers || {};
-    const rows = st.room.members.slice(0, 8).map(m => {
+    const members = Array.isArray(top) ? talkFirst(st.room.members.map(m => ({ ...m, id: String(m.uuid) })), top) : st.room.members;
+    const rows = members.slice(0, 8).map(m => {
       const mine = m.uuid === me, name = text(String(m.name || ''), 32) || '?';
       const uuid = /^[0-9a-f-]{32,36}$/.test(m.uuid) ? m.uuid : '';
       return { id: String(m.uuid), name, initial: [...name][0], avatar: uuid ? 'https://mc-heads.net/avatar/' + uuid + '/64' : '',
@@ -312,21 +411,24 @@
 
   // ---------------------------------------------------------------- samples (while placing a widget that is empty)
 
-  /** dvcOpts: Discord VC's options (the sample shows what they change; Alice is "me"). */
-  function samples(lang, dvcOpts) {
+  /**
+   * dvcOpts: Discord VC's options (the sample shows what they change; Alice is "me"). vcTop: FzClient VC's "who talks
+   * on top" (unset = on). Charlie talks too, so that switch shows what it does.
+   */
+  function samples(lang, dvcOpts, vcTop = true) {
     const en = lang === 'en';
     const row = (id, name, more) => ({ id, name, initial: name[0], avatar: '', talking: false, icon: '', camera: false, live: false, ...more });
     const dvc = dvcView({ channel: en ? 'Voice channel' : 'ボイスチャンネル', me: '1', members: [
       { id: '1', name: 'Alice', avatar: '', talking: true, mute: false, deaf: false, live: false, camera: false },
       { id: '2', name: 'Bob', avatar: '', talking: false, mute: true, deaf: false, live: false, camera: false },
-      { id: '3', name: 'Charlie', avatar: '', talking: false, mute: false, deaf: false, live: true, camera: true },
+      { id: '3', name: 'Charlie', avatar: '', talking: true, mute: false, deaf: false, live: true, camera: true },
       { id: '4', name: 'Dave', avatar: '', talking: false, mute: true, deaf: true, live: false, camera: false },
     ] }, dvcOpts);
     return {
       // (null when the options leave nobody: "only who talks" without "me")
       dvc: dvc || { size: 2, opacity: 1, pill: 0.88, head: true, title: en ? 'Voice channel' : 'ボイスチャンネル', more: 0, rows: [] },
       vc: { size: 1, opacity: 1, pill: 0.88, head: true, title: en ? "Alice's room" : 'Alice の部屋', talkOn: null, more: 0,
-        rows: [row('1', 'Alice', { talking: true }), row('2', 'Bob'), row('3', 'Charlie', { icon: 'mute' })] },
+        rows: talkFirst([row('1', 'Alice', { talking: true }), row('2', 'Bob', { icon: 'mute' }), row('3', 'Charlie', { talking: true })], vcTop !== false ? ['1', '3'] : []) },
       toast: [{ id: -1, kind: 'start', text: '録画を始めました', arg: '' }, { id: -2, kind: 'saved', text: '録画を保存しました', arg: 'FzClient_2026-01-01_12.00.00.mp4' }],
       rec: { recording: true, dim: false },
     };
@@ -343,7 +445,7 @@
       : 'Discord VC・FzClient VC の表示は、排他フルスクリーンの上では見えません。設定 →「Borderless」をオンにして、F11 で全画面にし直してください';
   }
 
-  const api = { WIDGETS, SETTING, PANELS, MARGIN, TOAST_MS, DEFAULTS, DVC_OPTS, cleanWidget, cleanLayout, cleanPanels, place, anchor, snap, text, avatar,
+  const api = { WIDGETS, SETTING, PANELS, MARGIN, TOAST_MS, TALK_HOLD, DEFAULTS, DVC_OPTS, talkTop, talkFirst, talkHold, talkKeeper, vcTalk, cleanWidget, cleanLayout, cleanPanels, place, anchor, snap, text, avatar,
     cleanDvcOpts, sentOpts, migrateLegacy, cleanDvc, cleanState, widgetOn, owner, hudMessage, visible, dvcView, fit, vcView, recView, addToast,
     failNotice, exclNotice, samples };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

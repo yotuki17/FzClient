@@ -91,6 +91,24 @@ contextBridge.exposeInMainWorld('fz', {
     reveal: (file, kind) => ipcRenderer.invoke('shots:reveal', file, kind),
     remove: (file, kind) => ipcRenderer.invoke('shots:remove', file, kind),
   },
+  /** Trimming a clip and sending to Discord (src/core/clipsend.js): the page makes the job id, progress comes in onJob. */
+  clip: {
+    trim: (job, file, start, end, mode) => ipcRenderer.invoke('cedit:trim', String(job), String(file), Number(start), Number(end), String(mode)),
+    send: (job, o) => ipcRenderer.invoke('cedit:send', String(job), o && typeof o === 'object' ? o : {}),
+    cancel: job => ipcRenderer.invoke('cedit:cancel', String(job)),
+    onJob: cb => ipcRenderer.on('cedit:job', (e, p) => cb(p)),
+    /** { trimMode, sendCopyLink, sendLastDest }: the choices the trim bar and the send dialog remember */
+    choices: () => ipcRenderer.invoke('cedit:choices'),
+    setChoices: p => ipcRenderer.invoke('cedit:setChoices', p && typeof p === 'object' ? p : {}),
+  },
+  /** Discord destinations (webhooks): only masked here; adding / changing / removing only from this page. */
+  dest: {
+    list: () => ipcRenderer.invoke('dest:list'),
+    add: (name, url, limitMb) => ipcRenderer.invoke('dest:add', String(name), String(url), Number(limitMb)),
+    update: (id, patch) => ipcRenderer.invoke('dest:update', String(id), patch && typeof patch === 'object' ? patch : {}),
+    remove: id => ipcRenderer.invoke('dest:remove', String(id)),
+    test: id => ipcRenderer.invoke('dest:test', String(id)),
+  },
   accounts: {
     list: () => ipcRenderer.invoke('accounts:list'),
     select: uuid => ipcRenderer.invoke('accounts:select', uuid),

@@ -25,6 +25,7 @@ function toast(text, err) {
 /** Messages with a part that changes ("{0} のダウンロードが見つかりませんでした"): the pattern and its i18n key. */
 const ERR_FORMS = [
   [/^(.+) のダウンロードが見つかりませんでした$/, '{0} のダウンロードが見つかりませんでした'],
+  [/^ffmpeg が失敗しました（コード (-?\d+)）$/, 'ffmpeg が失敗しました（コード {0}）'],
 ];
 const rawErr = e => String((e && e.message) || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 /**
@@ -245,7 +246,7 @@ document.querySelectorAll('.nav').forEach(b => b.onclick = () => {
   if (b.dataset.page === 'settings' && !IS_MAC) loadRecorder();
   if (b.dataset.page === 'skins') loadSkins();
   if (b.dataset.page === 'opt') { if (!IS_MAC) loadOpt(); loadOptiFine(); }
-  if (b.dataset.page !== 'shots') closeShot();
+  if (b.dataset.page !== 'shots') closeShot(true);
   if (b.dataset.page !== 'mods' && $('modModal').classList.contains('on')) $('mdClose').onclick();
 });
 
@@ -1333,6 +1334,7 @@ async function loadShots() {
       : t('まだスクリーンショットがありません。ゲーム中に F2 で撮れます。')));
   }
   shotList.forEach((s, i) => {
+    const w = el('div', 'shotw');
     const b = el('button', 'shot' + (s.kind === 'clip' ? ' clip' : ''));
     const img = el('img');
     img.loading = 'lazy';
@@ -1343,9 +1345,52 @@ async function loadShots() {
     if (s.kind === 'clip') b.appendChild(el('i', 'tag', /_replay_/.test(s.file) ? t('直前') : t('クリップ')));
     b.appendChild(el('span', null, esc(new Date(s.time).toLocaleString())));
     b.onclick = () => openShot(i);
-    g.appendChild(b);
+    const more = el('button', 'shot-more', '⋯');
+    more.title = t('メニュー');
+    more.onclick = e => { e.stopPropagation(); shotMenu(more, i); };
+    w.append(b, more);
+    g.appendChild(w);
   });
 }
+/** A card's menu: open, trim (clips), send to Discord, show in folder. */
+function shotMenu(anchor, i) {
+  closeShotMenu();
+  const s = shotList[i];
+  const m = el('div', 'shot-menu');
+  const item = (label, fn) => { const b = el('button', null); b.textContent = label; b.onclick = () => { closeShotMenu(); fn(); }; m.appendChild(b); };
+  item(t('開く'), () => openShot(i));
+  if (s.kind === 'clip' && !IS_MAC) item(t('トリミング'), () => { openShot(i); trimBar.open(s); });
+  item(t('Discord に送る'), () => sendShot(s));
+  item(t('フォルダで表示'), () => fz.shots.reveal(s.file, s.kind));
+  anchor.parentElement.appendChild(m);
+  setTimeout(() => document.addEventListener('pointerdown', shotMenuAway, true));
+}
+function shotMenuAway(e) { if (!e.target.closest('.shot-menu')) closeShotMenu(); }
+function closeShotMenu() {
+  document.querySelectorAll('.shot-menu').forEach(m => m.remove());
+  document.removeEventListener('pointerdown', shotMenuAway, true);
+}
+/** "Discord に送る": the trim bar's part of the clip goes along when it is open on this clip. */
+function sendShot(s) {
+  const here = shotIdx >= 0 && shotList[shotIdx] === s;
+  ClipEdit.sendDialog({
+    api: fz, item: s, primary: 'primary', toast, errText,
+    range: here ? trimBar.range() : null, mode: trimBar.mode(),
+    duration: here ? (trimBar.duration() || $('vVid').duration || 0) : 0,
+    openSettings: () => { closeShot(); document.querySelector('.nav[data-page="settings"]').click(); setTimeout(() => $('destSet').scrollIntoView({ block: 'start' }), 50); },
+  });
+}
+// the trim bar under a clip in the viewer (clipedit.js)
+const trimBar = ClipEdit.trimBar({
+  api: fz, video: $('vVid'), mount: $('vTrimBox'), primary: 'primary', toast, errText,
+  onToggle: on => { $('viewer').classList.toggle('trimming', on); $('vTrim').classList.toggle('on', on); },
+  onSaved: async file => {
+    await loadShots();
+    if (document.body.dataset.page !== 'shots' || shotIdx < 0) return;   // the viewer was closed meanwhile
+    const i = shotList.findIndex(x => x.file === file);
+    if (i >= 0) openShot(i);
+  },
+});
 document.querySelectorAll('#galKind button').forEach(b => {
   b.onclick = () => {
     galKind = b.dataset.k;
@@ -1356,6 +1401,8 @@ document.querySelectorAll('#galKind button').forEach(b => {
 });
 function openShot(i) {
   if (!shotList.length) { closeShot(); return; }
+  if (trimBar.busy()) return;   // a cut is being saved from this clip
+  trimBar.close();
   shotIdx = (i + shotList.length) % shotList.length;
   const s = shotList[shotIdx], clip = s.kind === 'clip', v = $('vVid');
   $('viewer').classList.toggle('vid', clip);
@@ -1370,13 +1417,17 @@ function openShot(i) {
     $('vImg').src = 'fzshot://img/' + encodeURIComponent(s.file);
   }
   $('vCopy').style.display = clip ? 'none' : '';
+  $('vTrim').style.display = clip && !IS_MAC ? '' : 'none';
   $('vCap').textContent = `${s.file}  ·  ${shotIdx + 1} / ${shotList.length}`;
   $('vDel').textContent = t('削除');
   $('vDel').classList.remove('sure');
   $('viewer').classList.add('on');
   document.querySelectorAll('#shotGrid .shot').forEach((b, j) => b.classList.toggle('sel', j === shotIdx));
 }
-function closeShot() {
+/** force: another page was opened (a cut being saved goes on, its notice comes when it is done). */
+function closeShot(force) {
+  if (trimBar.busy() && !force) return;
+  trimBar.close();
   const v = $('vVid');
   v.pause();
   v.removeAttribute('src');
@@ -1393,6 +1444,8 @@ $('vClose').onclick = closeShot;
 $('viewer').onclick = e => { if (e.target === $('viewer') && !docked()) closeShot(); };
 $('vCopy').onclick = async () => { try { await fz.shots.copy(shotList[shotIdx].file); toast(t('画像をコピーしました')); } catch (e) { toast(errText(e), true); } };
 $('vReveal').onclick = () => fz.shots.reveal(shotList[shotIdx].file, shotList[shotIdx].kind);
+$('vTrim').onclick = () => { const s = shotList[shotIdx]; if (!s || s.kind !== 'clip') return; if (trimBar.isOpen()) trimBar.close(); else trimBar.open(s); };
+$('vSend').onclick = () => { const s = shotList[shotIdx]; if (s) sendShot(s); };
 $('vDel').onclick = async () => {
   const b = $('vDel');
   if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = t('もう一度押すと削除'); return; }
@@ -1406,6 +1459,7 @@ $('vDel').onclick = async () => {
 };
 document.addEventListener('keydown', e => {
   if (shotIdx < 0 || e.target.tagName === 'VIDEO') return;   // the player uses the arrows to seek
+  if (e.target.closest && e.target.closest('.ce-trim')) return;   // the trim bar's handles use them too
   if (e.key === 'ArrowLeft') openShot(shotIdx - 1);
   else if (e.key === 'ArrowRight') openShot(shotIdx + 1);
   else if (e.key === 'Escape') closeShot();
@@ -1427,7 +1481,61 @@ async function loadSettings() {
   $('lang').value = s.lang || 'auto';
   $('gameDir').textContent = s.gameDir || info.dirs.root + t('（初期）');
   showRecSettings(s);
+  loadDests();
 }
+
+// ---------------------------------------------------------------- "Discord に送る": the channel webhooks
+// The launcher keeps the URLs encrypted and only gives them back masked (src/core/webhooks.js).
+async function loadDests() {
+  let list = [];
+  try { list = await fz.dest.list() || []; } catch { list = []; }
+  const box = $('destList');
+  box.innerHTML = '';
+  if (!list.length) box.appendChild(el('div', 'note', esc(t('まだ送り先がありません'))));
+  for (const d of list) {
+    const row = el('div', 'dest');
+    const txt = el('div');
+    txt.appendChild(el('b')).textContent = d.name;
+    txt.appendChild(el('small')).textContent = d.masked;
+    const lim = el('select');
+    for (const n of [10, 25, 50, 100]) { const o = el('option'); o.value = n; o.textContent = t('上限 {0} MB', n); lim.appendChild(o); }
+    lim.value = String(d.limitMb);
+    lim.title = t('サーバーのアップロード上限（ブーストで増えます）');
+    lim.onchange = () => fz.dest.update(d.id, { limitMb: +lim.value }).catch(e => toast(errText(e), true));
+    const test = el('button', 'btn');
+    test.textContent = t('テスト');
+    test.title = t('ウェブフックが使えるか確かめます（チャンネルには何も送りません）');
+    test.onclick = async () => {
+      test.disabled = true;
+      try { const r = await fz.dest.test(d.id); toast(t('使えます: {0}', r && r.name ? r.name : d.name)); } catch (e) { toast(errText(e), true); }
+      test.disabled = false;
+    };
+    const del = el('button', 'btn danger');
+    del.textContent = t('削除');
+    del.onclick = async () => {
+      if (!del.classList.contains('sure')) { del.classList.add('sure'); del.textContent = t('もう一度押すと削除'); return; }
+      try { await fz.dest.remove(d.id); loadDests(); } catch (e) { toast(errText(e), true); }
+    };
+    row.append(txt, lim, test, del);
+    box.appendChild(row);
+  }
+}
+$('destAdd').onclick = async () => {
+  $('destErr').textContent = '';
+  const url = $('destUrl').value.trim();
+  const name = $('destName').value.trim() || t('Discord');
+  if (!url) { $('destErr').textContent = t('ウェブフック URL を貼り付けてください'); return; }
+  $('destAdd').disabled = true;
+  try {
+    await fz.dest.add(name, url, +$('destLimit').value);
+    $('destUrl').value = '';
+    $('destName').value = '';
+    toast(t('送り先を追加しました'));
+    loadDests();
+  } catch (e) { $('destErr').textContent = errText(e); }
+  $('destAdd').disabled = false;
+};
+$('destUrl').onkeydown = e => { if (e.key === 'Enter') $('destAdd').click(); };
 const save = patch => fz.settings.set(patch);
 /** The slider's own value (already within 1 GB … 3/4 of the PC's memory): what the game really gets. */
 function memLabel() { $('memVal').textContent = (+$('mem').value / 1024).toFixed(2).replace(/\.?0+$/, '') + ' GB'; }
@@ -1503,7 +1611,7 @@ async function dcCheck() {
   dcView(r.linked ? 'linked' : 'form');
 }
 function openDiscord() {
-  closeShot();   // the screenshot viewer sits above the dialogs and takes the arrow keys and Esc
+  closeShot(true);   // the screenshot viewer sits above the dialogs and takes the arrow keys and Esc
   dcRefresh();
   $('dcModal').classList.add('on');
   dcCheck();

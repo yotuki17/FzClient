@@ -11,7 +11,7 @@ const ABOUT = {
   rec: '録画中に小さな印を出します',
 };
 let panels = null;                                  // id -> { shown, lock, place } (null until main.js sent them)
-let hud = { views: {}, layout: HUD.cleanLayout({}), on: {}, old: false, oldDvc: false, excl: false, dvcOpts: HUD.cleanDvcOpts(null) };
+let hud = { views: {}, layout: HUD.cleanLayout({}), on: {}, old: false, oldDvc: false, excl: false, dvcOpts: HUD.cleanDvcOpts(null), vcTop: true };
 let editing = false, picked = null, dragging = null;
 let sliding = null;                                 // a widget whose size / opacity slider is held (not saved yet)
 let voice = null;                                   // the FzClient VC state (main.js vcState)
@@ -223,7 +223,7 @@ for (const id of HUD.WIDGETS) {
 function viewOf(id) {
   if (!hud.on[id]) return null;
   const v = hud.views[id];
-  const out = v && (id !== 'toast' || v.length) ? v : editing ? HUD.samples(state.lang, hud.dvcOpts)[id] : null;
+  const out = v && (id !== 'toast' || v.length) ? v : editing ? HUD.samples(state.lang, hud.dvcOpts, hud.vcTop)[id] : null;
   return id === 'dvc' || id === 'vc' ? HUD.fit(out, hud.layout[id].s, innerHeight) : out;   // as in the HUD's windows
 }
 
@@ -304,7 +304,24 @@ function pick(id) {
         : '排他フルスクリーンでは見えません。FzClient の設定で「Borderless」をオンにしてください') : '';
   popValues();
   popDvc();
+  popTop();
   putPop();
+}
+
+/** Both VC widgets: who talks on top (Discord VC keeps it with its options, FzClient VC in a setting of its own). */
+function popTop() {
+  const vcw = picked === 'dvc' || picked === 'vc';
+  $('popTopRow').hidden = !vcw;
+  if (vcw) $('popTop').checked = picked === 'dvc' ? hud.dvcOpts.top : hud.vcTop !== false;
+}
+$('popTop').onchange = () => {
+  const on = $('popTop').checked;
+  if (picked === 'dvc') setDvc({ top: on });
+  else if (picked === 'vc') {
+    hud.vcTop = on;
+    fzo.setVcTop(on);
+    if (!hud.views.vc) drawWidgets();   // the sample follows at once (the real list comes back from the launcher)
+  }
 }
 
 // ---------------------------------------------------------------- Discord VC's options (saved by the launcher: dvcOpts)
@@ -329,6 +346,7 @@ function setDvc(patch, save = true) {
   hud.dvcOpts = HUD.cleanDvcOpts({ ...hud.dvcOpts, ...patch });
   dvcSliding = !save;
   popDvc();
+  popTop();
   if (save) fzo.setDvcOpts(hud.dvcOpts);
   if (!hud.views.dvc) drawWidgets();   // the sample follows at once (the real list comes back from the launcher)
 }
@@ -378,6 +396,7 @@ for (const r of [$('popSize'), $('popAlpha')]) r.addEventListener('pointerup', (
 $('popReset').onclick = () => {
   hud.layout[picked] = HUD.cleanWidget(picked, null);
   if (picked === 'dvc') setDvc(HUD.DVC_OPTS);   // its options too
+  if (picked === 'vc' && hud.vcTop === false) { hud.vcTop = true; fzo.setVcTop(true); popTop(); }
   setLook({}, true);
 };
 $('popOn').onclick = () => switchWidget(picked, false);
@@ -408,6 +427,7 @@ fzo.onHud(h => {
   drawWidgets();
   applyPanels();
   if (picked === 'dvc' && !dvcSliding) popDvc();
+  if (picked) popTop();
 });
 
 // ---------------------------------------------------------------- the bar

@@ -6,6 +6,7 @@
 <title>FzClient Overlay</title>
 <link rel="stylesheet" href="hud.css">
 <link rel="stylesheet" href="overlay.css">
+<link rel="stylesheet" href="../clipedit.css">
 </head>
 <body>
 <div class="veil" id="veil"></div>
@@ -131,6 +132,8 @@
       <label><input type="checkbox" data-o="camera"> カメラ（自分だけ）</label>
     </div>
   </div>
+  <!-- both VC widgets: who talks goes on top (Discord VC: dvcOpts.top, FzClient VC: hudVcTop) -->
+  <div class="pchk one" id="popTopRow" hidden><label><input type="checkbox" id="popTop"> 話している人を上に</label></div>
   <p class="note small" id="popNote"></p>
   <button class="link" id="popReset">初期設定に戻す</button>
 </div>
@@ -142,14 +145,15 @@
 
 <div class="ovview" id="ovView">
   <button class="vnav prev" id="ovPrev">‹</button>
-  <figure><img id="ovImg" alt=""><video id="ovVid" controls></video><figcaption id="ovCap"></figcaption></figure>
+  <figure><img id="ovImg" alt=""><video id="ovVid" controls></video><div id="ovTrimBox" class="ce-mount"></div><figcaption id="ovCap"></figcaption></figure>
   <button class="vnav next" id="ovNext">›</button>
-  <div class="vbar"><button class="btn" id="ovReveal">フォルダで表示</button><button class="btn" id="ovClose">閉じる</button></div>
+  <div class="vbar"><button class="btn" id="ovTrim">トリミング</button><button class="btn" id="ovSend">Discord に送る</button><button class="btn" id="ovReveal">フォルダで表示</button><button class="btn" id="ovClose">閉じる</button></div>
 </div>
 <div class="hint" id="closeHint">Alt+X / Esc で閉じる</div>
 <script src="../i18n.js"></script>
 <script src="../../src/core/hud.js"></script>
 <script src="hudview.js"></script>
+<script src="../clipedit.js"></script>
 <script src="overlay.js"></script>
 <script src="layout.js"></script>
 </body>

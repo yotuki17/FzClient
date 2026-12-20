@@ -32,6 +32,7 @@ const DEFAULTS = {
   dvcOpts: null,          // Discord VC's options (hud.js cleanDvcOpts; null = the defaults, or the game's old ones once)
   hudMigrated: false,     // the game's old VC HUD settings were taken over once (hud.js migrateLegacy)
   hudVc: true,            // FzClient VC
+  hudVcTop: true,         // FzClient VC: who talks on top (Discord VC has its own in dvcOpts.top)
   hudToast: true,         // notices: recording started / saved...
   hudRecord: false,       // the overlay and the HUD can be seen in recordings and streams
   hud: {},                // widget -> place, size, opacity (hud.js cleanLayout)
@@ -50,6 +51,10 @@ const DEFAULTS = {
   vcAutoSens: true,       // custom: voice activation finds its own threshold (above the background)
   vcVolumes: {},          // uuid -> 0-200 (%), this PC only
   vcMutes: {},            // uuid -> true: not heard here
+  // the gallery's trim bar and "Discord に送る" (the webhooks themselves are in webhooks.dat, encrypted)
+  trimMode: 'copy',       // copy (fast, starts at the 2-second mark before) | exact (encoded again)
+  sendCopyLink: true,     // after sending, copy the message's link
+  sendLastDest: '',       // the destination picked last time
   // the launcher's own themes (renderer/theme-custom.js): up to 20; launcherTheme stays the built-in one each is based on
   customThemes: [],
   launcherCustomId: '',   // the own theme in use ('' = the built-in launcherTheme)

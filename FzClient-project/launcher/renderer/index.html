@@ -6,6 +6,7 @@
       content="default-src 'self'; img-src 'self' data: https://mc-heads.net https://cdn.modrinth.com https://media.forgecdn.net fzshot:; media-src fzshot:; style-src 'self' 'unsafe-inline'; script-src 'self'">
 <title>FzClient Launcher</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="clipedit.css">
 </head>
 <body style="visibility:hidden">
 <!-- the Discord mark, used by the title bar button and the Discord dialog -->
@@ -93,13 +94,14 @@
     </div>
     <div class="news glass" data-hb="news">
       <b class="news-l">お知らせ</b>
-      <div class="news-h">FzClient 2.0.4</div>
+      <div class="news-h">FzClient 2.0.5</div>
       <ul>
-        <li>変更：ゲーム内の VC 表示を削除。VC はランチャーのオーバーレイだけに表示</li>
-        <li>変更：Discord VC の表示設定は Alt+X の配置メニューへ（今の設定を引き継ぎ）</li>
-        <li>NEW：Mac でも FzClient VC をオーバーレイに表示</li>
-        <li>修正：試合開始の一覧に自分のチームしか出ないことがある</li>
-        <li>修正：統計が取れない人にもタグ（⚠）を表示</li>
+        <li>NEW：ギャラリーでクリップをトリミング（元のファイルは残る）</li>
+        <li>NEW：クリップやスクショを Discord のチャンネルに送信（ウェブフック）</li>
+        <li>NEW：大きすぎるクリップは圧縮して送れる</li>
+        <li>NEW：VC 表示で話している人を上に表示（切り替え可）</li>
+        <li>NEW：募集拾いに除外ワードを追加</li>
+        <li>NEW：募集拾いに拾うまでの待ち時間を追加</li>
       </ul>
     </div>
   </section>
@@ -370,6 +372,19 @@
       <label>録画・配信に映す<small>オフなら、オーバーレイと上の表示は画面の録画や配信に映りません（見えるのは自分だけ）</small></label>
       <div class="ctl"><label class="chk"><input type="checkbox" id="hudRecord"> 映す</label></div>
     </div>
+    <div class="set" id="destSet">
+      <label>Discord に送る<small>ギャラリーのクリップやスクショを Discord のチャンネルに送れます。チャンネルの「設定」→「連携サービス」→「ウェブフック」で作った URL を貼り付けてください。URL は暗号化して保存し、ここには一部だけ表示します</small></label>
+      <div class="ctl col">
+        <div class="dest-list" id="destList"></div>
+        <div class="dest-add">
+          <input type="text" id="destName" maxlength="40" placeholder="名前（例: クリップ用）" autocomplete="off" spellcheck="false">
+          <input type="text" id="destUrl" maxlength="300" placeholder="https://discord.com/api/webhooks/…" autocomplete="off" spellcheck="false" aria-label="ウェブフック URL">
+          <select id="destLimit" title="サーバーのアップロード上限（ブーストで増えます）"><option value="10">上限 10 MB</option><option value="25">上限 25 MB</option><option value="50">上限 50 MB</option><option value="100">上限 100 MB</option></select>
+          <button class="btn primary" id="destAdd">追加</button>
+        </div>
+        <div class="dest-err" id="destErr"></div>
+      </div>
+    </div>
     <div class="set">
       <label>ログ<small>ゲームの出力を別のウィンドウで見られます（トークンなどは *** で隠します）</small></label>
       <div class="ctl"><button class="btn primary" id="logsView">ログを見る</button><button class="btn" id="logsOpen">ログフォルダを開く</button></div>
@@ -486,9 +501,11 @@
 
 <div class="viewer" id="viewer">
   <button class="vnav prev" id="vPrev">‹</button>
-  <figure><img id="vImg" alt=""><video id="vVid" controls preload="metadata"></video><figcaption id="vCap"></figcaption></figure>
+  <figure><img id="vImg" alt=""><video id="vVid" controls preload="metadata"></video><div id="vTrimBox" class="ce-mount"></div><figcaption id="vCap"></figcaption></figure>
   <button class="vnav next" id="vNext">›</button>
   <div class="vbar">
+    <button class="btn" id="vTrim">トリミング</button>
+    <button class="btn" id="vSend">Discord に送る</button>
     <button class="btn" id="vCopy">コピー</button>
     <button class="btn" id="vReveal">フォルダで表示</button>
     <button class="btn danger" id="vDel">削除</button>
@@ -562,6 +579,7 @@
 <script src="vendor/skinview3d.bundle.js"></script>
 <script src="i18n.js"></script>
 <script src="theme-custom.js"></script>
+<script src="clipedit.js"></script>
 <script src="app.js"></script>
 <script src="theme-editor.js"></script>
 </body>

@@ -69,10 +69,34 @@ const HudView = (() => {
     p.hidden = !m.name && !m.icon && !m.camera && !m.live;
   }
 
+  /** from: id -> where a row was (px under the list's top): it starts there and slides to where it is now (CSS transition). */
+  function glide(list, from) {
+    const go = [], top0 = list.getBoundingClientRect().top;
+    for (const r of list.children) {
+      const top = from.get(r.dataset.id);
+      if (top == null) continue;
+      r.style.transition = 'none';
+      r.style.transform = '';
+      const b = r.getBoundingClientRect(), k = b.height > 0 ? r.offsetHeight / b.height : 1;   // (the widget's size: zoom)
+      const dy = Math.round((top - (b.top - top0)) * k);
+      if (dy) { r.style.transform = 'translateY(' + dy + 'px)'; go.push(r); }
+    }
+    if (!go.length) return;
+    void list.offsetHeight;   // (the start is laid out before the transition begins)
+    for (const r of go) { r.style.transition = 'transform .2s ease-out'; r.style.transform = ''; }
+  }
+
   function drawPeople(w, v) {
     if (!w.firstChild) { el('list', w); el('pill more', w); el('pill title', w); }
     const list = w.children[0], more = w.children[1], title = w.children[2];
     const have = new Map([...list.children].map(r => [r.dataset.id, r]));
+    // who talks went up (hud.js talkFirst): the rows that stay glide to their new place. Only measured when the order
+    // of the people who were already there changed; nothing runs otherwise
+    const was = [...list.children].map(r => r.dataset.id), ids = new Set(v.rows.map(m => m.id));
+    const kept = was.filter(id => ids.has(id)), next = v.rows.map(m => m.id).filter(id => have.has(id));
+    const moved = kept.some((id, i) => id !== next[i]);
+    const top0 = moved ? list.getBoundingClientRect().top : 0;   // (from the list's top: the widget itself may move too)
+    const from = moved ? new Map(kept.map(id => [id, have.get(id).getBoundingClientRect().top - top0])) : null;
     v.rows.forEach((m, i) => {
       let r = have.get(m.id);
       have.delete(m.id);
@@ -81,6 +105,7 @@ const HudView = (() => {
       drawPerson(r, m, AVATAR[v.size] || 32);
     });
     for (const r of have.values()) r.remove();
+    if (from) glide(list, from);
     more.hidden = !v.more;
     setText(more, '+' + v.more);
     title.hidden = !v.head;

@@ -730,6 +730,8 @@ public final class Modules {
     public static final BoolSetting recruit3 = chat.add(new BoolSetting("recruit3", "○/3 の募集を拾う", false));
     public static final BoolSetting recruit4 = chat.add(new BoolSetting("recruit4", "○/4 の募集を拾う", false));
     public static final TextSetting recruitWords = chat.add(new TextSetting("recruitwords", "キーワード（空 = 全部・, 区切りでどれか1つを含む募集だけ）", "", 60));
+    public static final TextSetting recruitExclude = chat.add(new TextSetting("recruitexclude", "除外ワード（, 区切り・どれか1つでも入っていたら拾わない）", "", 60));
+    public static final SliderSetting recruitDelay = chat.add(new SliderSetting("recruitdelay", "拾うまでの待ち時間", 0, 10, 0.5, 0, "秒"));
     public static final SliderSetting recruitWait = chat.add(new SliderSetting("recruitwait", "同じ人には何分あける", 1, 30, 1, 5, "分"));
     public static final BoolSetting recruitNotice = chat.add(new BoolSetting("recruitnotice", "送った時にチャットで知らせる", true));
 

@@ -25,6 +25,7 @@ public class DevTest {
     @SubscribeEvent
     public void onRender(TickEvent.RenderTickEvent event) {
         if (event.phase == TickEvent.Phase.START && "chunks".equals(MODE)) ChunkBench.frame();
+        if (event.phase == TickEvent.Phase.START && "perfprof".equals(MODE)) PerfScene.frame(event.renderTickTime);
     }
 
     @SubscribeEvent
@@ -114,6 +115,7 @@ public class DevTest {
         else if ("romaji".equals(MODE)) romaji(mc, w);
         else if ("romajiin".equals(MODE)) romajiIn(mc, w);
         else if ("chunks".equals(MODE)) ChunkBench.tick(mc, w);
+        else if ("perfprof".equals(MODE)) PerfScene.tick(mc, w);   // the Bed Wars-like frame-time scene (-Dfzclient.perfvar)
         else if ("vc".equals(MODE)) vc(mc, w);
         else if ("badge".equals(MODE)) badge(mc, w);
         else if ("cmds".equals(MODE)) cmds(mc, w);
@@ -134,6 +136,7 @@ public class DevTest {
         else if ("tagalert".equals(MODE)) tagAlert(mc, w);
         else if ("bwteam".equals(MODE)) bwTeam(mc, w);
         else if ("recruit".equals(MODE)) recruit(mc, w);
+        else if ("recruit2".equals(MODE)) recruit2(mc, w);
         else if ("hychat".equals(MODE)) HyChatTest.tick(mc, w);
         else if ("hudlink".equals(MODE)) HudLinkTest.tick(mc, w);   // the launcher drawing the VC HUDs (fake launcher)
         else if ("mellowgap".equals(MODE)) MellowGapTest.tick(mc, w);   // the features added after comparing with Mellow
@@ -259,6 +262,8 @@ public class DevTest {
             Modules.recruit3.value = false;
             Modules.recruit4.value = true;
             Modules.recruitWords.value = "";
+            Modules.recruitExclude.value = "";
+            Modules.recruitDelay.value = 0;
             Modules.recruitWait.value = 5;
             Modules.recruitNotice.value = true;
             final Runnable none = null;
@@ -376,6 +381,174 @@ public class DevTest {
         }
         if (s == 60) {
             LOG.info("recruit done");
+            mc.shutdown();
+        }
+    }
+
+    /** One step of the recruit2 check: before, the chat lines, right after them, the names sent, the picks left waiting (-1 = any). */
+    private static final class Rc2Case {
+        final String label;
+        final Runnable pre, post;
+        final String[] lines, expect;
+        final int queued;
+
+        Rc2Case(String label, Runnable pre, String[] lines, Runnable post, int queued, String... expect) {
+            this.label = label;
+            this.pre = pre;
+            this.lines = lines;
+            this.post = post;
+            this.queued = queued;
+            this.expect = expect;
+        }
+    }
+
+    private java.util.List<Rc2Case> rc2Cases;
+    private final java.util.Set<String> rc2Gone = new java.util.HashSet<String>();
+
+    private static Runnable rcRun(final Runnable r) { return r; }
+
+    /**
+     * -Dfzclient.uitest=recruit2: the exclude words and the delay of the recruit pickup in a made-up lobby (names go to a
+     * list, not the server). Each step: before, chat lines, right after; 5 ticks later the names sent and the picks still
+     * waiting are checked, then the clock moves 4 s ahead. Delay steps use 2 s, so a pick is not sent in the step that
+     * feeds it and is sent (or must not be) in the next one.
+     */
+    private void recruit2(final Minecraft mc, int w) {
+        if (w == 30) {
+            dev.fzkc.fzhud.chat.RecruitPickup.devLobby = true;
+            dev.fzkc.fzhud.chat.RecruitPickup.devShift = 0;
+            dev.fzkc.fzhud.chat.RecruitPickup.devReset();
+            dev.fzkc.fzhud.chat.RecruitPickup.devSend = new java.util.function.Consumer<String>() {
+                @Override public void accept(String name) { rcSent.add(name); }
+            };
+            dev.fzkc.fzhud.chat.RecruitPickup.devPresent = new java.util.function.Predicate<String>() {
+                @Override public boolean test(String name) { return !rc2Gone.contains(name); }
+            };
+            Modules.chat.enabled = true;
+            Modules.recruitOn.value = true;
+            Modules.recruit2.value = true;
+            Modules.recruit3.value = false;
+            Modules.recruit4.value = true;
+            Modules.recruitWords.value = "";
+            Modules.recruitExclude.value = "";
+            Modules.recruitDelay.value = 0;
+            Modules.recruitWait.value = 5;
+            Modules.recruitNotice.value = true;
+            final Runnable none = null;
+            java.util.List<Rc2Case> c = new java.util.ArrayList<Rc2Case>();
+            // ---- exclude words
+            c.add(new Rc2Case("exclude word", rcRun(new Runnable() { public void run() { Modules.recruitExclude.value = "duels, solo"; } }),
+                    L("§7ExA§7: 1/2 duels", "§7ExB§7: bw 2/4"), none, 0, "ExB"));
+            c.add(new Rc2Case("exclude full-width word, any case", rcRun(new Runnable() { public void run() { Modules.recruitExclude.value = "ＤＵＥＬＳ"; } }),
+                    L("§7ExC§7: 1/2 Duels", "§7ExD§7: ＳＯＬＯ 1/2"), none, 0, "ExD"));
+            c.add(new Rc2Case("exclude looks at the post, not the name", rcRun(new Runnable() { public void run() { Modules.recruitExclude.value = "duels"; } }),
+                    L("§7DuelsFan§7: 1/2 bw"), none, 0, "DuelsFan"));
+            c.add(new Rc2Case("exclude wins over a keyword", rcRun(new Runnable() { public void run() {
+                        Modules.recruitWords.value = "bw";
+                        Modules.recruitExclude.value = "solo";
+                    } }), L("§7ExE§7: bw solo 1/2", "§7ExF§7: BW 1/2"), none, 0, "ExF"));
+            c.add(new Rc2Case("blank exclude entries ignored", rcRun(new Runnable() { public void run() {
+                        Modules.recruitWords.value = "";
+                        Modules.recruitExclude.value = " , 、 ,";
+                    } }), L("§7ExG§7: 1/2 duels"), none, 0, "ExG"));
+            // ---- delay
+            c.add(new Rc2Case("delay 2 s: waits", rcRun(new Runnable() { public void run() {
+                        Modules.recruitExclude.value = "";
+                        Modules.recruitDelay.value = 2;
+                    } }), L("§7DlA§7: 1/2 bw"), none, 1));
+            c.add(new Rc2Case("delay 2 s: sent after it", none, L(), none, 0, "DlA"));
+            c.add(new Rc2Case("delay: world change drops it", none, L("§7DlB§7: 1/2 bw"),
+                    rcRun(new Runnable() { public void run() { dev.fzkc.fzhud.chat.RecruitPickup.devWorldChange(); } }), 0));
+            c.add(new Rc2Case("delay: not sent after the world change", none, L(), none, 0));
+            c.add(new Rc2Case("delay: switched off drops it", none, L("§7DlC§7: 1/2 bw"),
+                    rcRun(new Runnable() { public void run() { Modules.recruitOn.value = false; } }), 0));
+            c.add(new Rc2Case("delay: not sent when on again", rcRun(new Runnable() { public void run() { Modules.recruitOn.value = true; } }), L(), none, 0));
+            c.add(new Rc2Case("delay: lobby left drops it", none, L("§7DlD§7: 1/2 bw"),
+                    rcRun(new Runnable() { public void run() { dev.fzkc.fzhud.chat.RecruitPickup.devLobby = false; } }), 0));
+            c.add(new Rc2Case("delay: not sent back in a lobby", rcRun(new Runnable() { public void run() { dev.fzkc.fzhud.chat.RecruitPickup.devLobby = true; } }), L(), none, 0));
+            c.add(new Rc2Case("delay: stale post dropped", none, L("§7DlE§7: 1/2 bw"),
+                    rcRun(new Runnable() { public void run() { dev.fzkc.fzhud.chat.RecruitPickup.devShift += 20_000L; } }), 0));
+            c.add(new Rc2Case("delay: poster already sent", none, L("§7DlF§7: 1/2 bw"),
+                    rcRun(new Runnable() { public void run() { dev.fzkc.fzhud.chat.RecruitPickup.devMarkSent("DlF"); } }), 0));
+            c.add(new Rc2Case("delay: poster left the lobby", none, L("§7DlG§7: 1/2 bw"),
+                    rcRun(new Runnable() { public void run() { rc2Gone.add("DlG"); } }), 0));
+            c.add(new Rc2Case("delay: poster stays", none, L("§7DlH§7: 1/2 bw"), none, 1));
+            c.add(new Rc2Case("delay: poster stays, sent", none, L(), none, 0, "DlH"));
+            c.add(new Rc2Case("delay: two posts wait", none, L("§7OrdA§7: 1/2 bw", "§7OrdB§7: 2/4 bw"), none, 2));
+            c.add(new Rc2Case("delay: first in order", none, L(), none, 1, "OrdA"));
+            c.add(new Rc2Case("delay: second after the 3 s gap", none, L(), none, 0, "OrdB"));
+            c.add(new Rc2Case("delay: excluded never waits", rcRun(new Runnable() { public void run() { Modules.recruitExclude.value = "duels"; } }),
+                    L("§7ExH§7: 1/2 duels"), none, 0));
+            c.add(new Rc2Case("delay: settings changed while waiting drops it", none,
+                    L("§7FcA§7: bw solo 1/2", "§7FcB§7: 1/2 bw"), rcRun(new Runnable() { public void run() {
+                        Modules.recruitExclude.value = "solo";   // FcA is now excluded
+                        Modules.recruit2.value = false;          // FcB's size is now off
+                    } }), 0));
+            c.add(new Rc2Case("delay: not sent after the settings change", rcRun(new Runnable() { public void run() {
+                        Modules.recruitExclude.value = "";
+                        Modules.recruit2.value = true;
+                    } }), L(), none, 0));
+            c.add(new Rc2Case("delay: queue full, the newest is not taken", none,
+                    L("§7QfA§7: 1/2 bw", "§7QfB§7: 1/2 bw", "§7QfC§7: 1/2 bw", "§7QfD§7: 1/2 bw", "§7QfE§7: 1/2 bw", "§7QfF§7: 1/2 bw"), none, 5));
+            c.add(new Rc2Case("delay: queue full, the oldest is sent first", none, L(),
+                    rcRun(new Runnable() { public void run() { dev.fzkc.fzhud.chat.RecruitPickup.devWorldChange(); } }), 0, "QfA"));
+            c.add(new Rc2Case("delay 0: right away", rcRun(new Runnable() { public void run() {
+                        Modules.recruitExclude.value = "";
+                        Modules.recruitDelay.value = 0;
+                    } }), L("§7NowA§7: 1/2"), none, 0, "NowA"));
+            // ---- the burst pause drops a waiting pick (11 minutes on, so the sends above no longer count)
+            for (int i = 1; i <= 19; i++) {
+                String n = String.format("Burst%02d", i);
+                Runnable pre = i > 1 ? none : rcRun(new Runnable() { public void run() { dev.fzkc.fzhud.chat.RecruitPickup.devShift += 11 * 60_000L; } });
+                c.add(new Rc2Case("burst " + i, pre, L("§7" + n + "§7: 1/2 bw"), none, 0, n));
+            }
+            c.add(new Rc2Case("burst 20 and one more wait", rcRun(new Runnable() { public void run() { Modules.recruitDelay.value = 2; } }),
+                    L("§7Burst20§7: 1/2 bw", "§7Waiter§7: 2/4 bw"), none, 2));
+            c.add(new Rc2Case("burst 20 sent, pause drops the waiting one", none, L(), none, 0, "Burst20"));
+            c.add(new Rc2Case("paused: not sent", none, L(), none, 0));
+            rc2Cases = c;
+        }
+        if (rc2Cases == null || w < 40) return;
+        int i = (w - 40) / 8, r = (w - 40) % 8;
+        if (i < rc2Cases.size()) {
+            Rc2Case c = rc2Cases.get(i);
+            if (r == 0) {
+                if (c.pre != null) c.pre.run();
+                for (String s : c.lines) serverChat(mc, s);
+                if (c.post != null) c.post.run();
+            }
+            if (r == 5) {
+                int q = dev.fzkc.fzhud.chat.RecruitPickup.devQueued();
+                boolean ok = rcSent.equals(java.util.Arrays.asList(c.expect)) && (c.queued < 0 || q == c.queued);
+                if (ok) rcPass++; else rcFail++;
+                LOG.info("recruit2 " + (ok ? "PASS" : "FAIL") + " [" + c.label + "] sent=" + rcSent + " want=" + java.util.Arrays.asList(c.expect)
+                        + " waiting=" + q + " want=" + c.queued);
+                rcSent.clear();
+                if (c.label.startsWith("burst 20 sent")) {
+                    boolean p = dev.fzkc.fzhud.chat.RecruitPickup.devPaused();
+                    if (p) rcPass++; else rcFail++;
+                    LOG.info("recruit2 " + (p ? "PASS" : "FAIL") + " [paused after 20] paused=" + p + " (want true)");
+                }
+                dev.fzkc.fzhud.chat.RecruitPickup.devShift += 4000;
+            }
+            return;
+        }
+        int s = w - 40 - rc2Cases.size() * 8;
+        if (s == 0) {
+            LOG.info("recruit2 result: " + rcPass + " pass, " + rcFail + " fail");
+            dev.fzkc.fzhud.chat.RecruitPickup.devSend = null;
+            dev.fzkc.fzhud.chat.RecruitPickup.devPresent = null;
+            dev.fzkc.fzhud.chat.RecruitPickup.devLobby = false;
+            Modules.recruitOn.value = false;
+            Modules.recruit2.value = Modules.recruit3.value = Modules.recruit4.value = false;
+            Modules.recruitWords.value = "";
+            Modules.recruitExclude.value = "";
+            Modules.recruitDelay.value = 0;
+            dev.fzkc.fzhud.chat.RecruitPickup.devShift = 0;
+            dev.fzkc.fzhud.chat.RecruitPickup.devReset();
+        }
+        if (s == 10) {
+            LOG.info("recruit2 done");
             mc.shutdown();
         }
     }

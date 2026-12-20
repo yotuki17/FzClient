@@ -255,6 +255,8 @@ body:not(.edit) .wdg[data-w="toast"] { pointer-events: none; }
 .pop .pchk { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; margin-top: 4px; }
 .pop .pchk label { display: flex; height: 24px; gap: 6px; grid-template-columns: none; white-space: nowrap; cursor: pointer; }
 .pop .pchk input { margin: 0; accent-color: #27b7bd; }
+.pop .pchk.one { grid-template-columns: 1fr; }
+.pop .pchk[hidden] { display: none; }
 input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 4px; margin: 0; border-radius: 2px; background: rgba(255, 255, 255, .18); cursor: pointer; }
 input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%; background: var(--cyan); border: 2px solid var(--head); box-shadow: 0 0 0 1px var(--cyan); }
 .menu { min-width: 190px; padding: 6px; }
@@ -262,3 +264,10 @@ input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 15p
 .menu button:hover { background: rgba(255, 255, 255, .09); }
 /* while something is moved, what lies under the bars can be seen */
 .dragging .bar, .dragging .editbar { opacity: .25 !important; pointer-events: none; }
+
+/* ---------- the trim bar under a clip shown big (../clipedit.css) */
+.ovview .ce-mount { width: min(860px, 100%); }
+.ovview.trimming video { max-height: calc(100% - 150px); }
+.ovview figcaption.bad { color: #ff8a8a; }
+.ovview .vbar .btn.on { box-shadow: inset 0 0 0 1.5px var(--cyan); color: var(--cyan); }
+.ce-modal { z-index: 60; }

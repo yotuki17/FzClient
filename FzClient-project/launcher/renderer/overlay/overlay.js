@@ -27,7 +27,7 @@ fzo.onShow(async open => {
 document.addEventListener('keydown', e => {
   if (waiting) return;   // choosing a key: see keyCapture
   if (e.key === 'Escape' && viewIdx >= 0) { e.preventDefault(); closeView(); return; }   // the big picture first
-  if (viewIdx >= 0 && e.target.tagName !== 'VIDEO' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { openView(viewIdx + (e.key === 'ArrowLeft' ? -1 : 1)); return; }
+  if (viewIdx >= 0 && e.target.tagName !== 'VIDEO' && !(e.target.closest && e.target.closest('.ce-trim')) && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { openView(viewIdx + (e.key === 'ArrowLeft' ? -1 : 1)); return; }
   if (e.key === 'Escape' && stepBack()) { e.preventDefault(); return; }
   if (e.key === 'Escape' || isOverlayKey(e)) { e.preventDefault(); close(); }
 });
@@ -324,7 +324,8 @@ async function loadGallery() {
 }
 
 function openView(i) {
-  if (!gallery.length) return;
+  if (!gallery.length || trimBar.busy()) return;
+  trimBar.close();
   viewIdx = (i + gallery.length) % gallery.length;
   const s = gallery[viewIdx], clip = s.kind === 'clip', v = $('ovVid');
   $('ovView').classList.toggle('vid', clip);
@@ -337,6 +338,8 @@ function openView(i) {
     $('ovImg').src = src(s, true);
   }
   $('ovCap').textContent = `${s.file}  ·  ${viewIdx + 1} / ${gallery.length}`;
+  $('ovTrim').style.display = clip ? '' : 'none';
+  $('ovCap').classList.remove('bad');
   $('ovView').classList.add('on');
 }
 function stopVideo() {
@@ -346,6 +349,8 @@ function stopVideo() {
   v.load();
 }
 function closeView() {
+  if (trimBar.busy()) return;   // a cut is being saved: it stays until that is done
+  trimBar.close();
   stopVideo();
   $('ovView').classList.remove('on');
   viewIdx = -1;
@@ -355,10 +360,37 @@ $('ovNext').onclick = () => openView(viewIdx + 1);
 $('ovClose').onclick = closeView;
 $('ovReveal').onclick = () => { const s = gallery[viewIdx]; if (s) { closeView(); fzo.reveal(s.file, s.kind); } };
 $('galFolder').onclick = () => fzo.openFolder();
+// trimming a clip and sending to Discord (../clipedit.js; the destinations are added in the launcher's settings)
+const ovToast = (text, err) => {
+  const c = $('ovCap');
+  c.textContent = text;
+  c.classList.toggle('bad', !!err);
+};
+const ovErr = e => ClipEdit.errText(e);
+const trimBar = ClipEdit.trimBar({
+  api: fzo, video: $('ovVid'), mount: $('ovTrimBox'), primary: 'main', toast: ovToast, errText: ovErr,
+  onToggle: on => { $('ovView').classList.toggle('trimming', on); $('ovTrim').classList.toggle('on', on); },
+  onSaved: async file => {
+    await loadGallery();
+    const i = gallery.findIndex(x => x.file === file);
+    if (i >= 0) openView(i);
+    ovToast(t('保存しました: {0}', file));
+  },
+});
+$('ovTrim').onclick = () => { const s = gallery[viewIdx]; if (!s || s.kind !== 'clip') return; if (trimBar.isOpen()) trimBar.close(); else trimBar.open(s); };
+$('ovSend').onclick = () => {
+  const s = gallery[viewIdx];
+  if (!s) return;
+  ClipEdit.sendDialog({
+    api: fzo, item: s, primary: 'main', toast: ovToast, errText: ovErr,
+    range: trimBar.range(), mode: trimBar.mode(), duration: trimBar.duration() || $('ovVid').duration || 0,
+  });
+};
 // a new clip was saved while the overlay is open: show it
 fzo.onState(s => {
   const st = (s.rec && s.rec.status) || '';
   if (st !== lastStatus && /^保存しました/.test(st)) loadGallery();
   lastStatus = st;
 });
+// (a send keeps going while the overlay is away: its dialog is still there when it comes back)
 window.addEventListener('blur', closeView);

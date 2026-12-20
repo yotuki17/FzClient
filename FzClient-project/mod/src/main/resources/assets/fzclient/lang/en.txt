@@ -1525,6 +1525,8 @@ Hypixel のロビーで「2/4」みたいな募集をした人の名前を全体
 ○/3 の募集を拾う	Pick up ○/3 posts
 ○/4 の募集を拾う	Pick up ○/4 posts
 キーワード（空 = 全部・, 区切りでどれか1つを含む募集だけ）	Keywords (empty = any; comma separated, the post must contain one)
+除外ワード（, 区切り・どれか1つでも入っていたら拾わない）	Exclude words (comma separated; a post with any of them is skipped)
+拾うまでの待ち時間	Delay before picking up
 同じ人には何分あける	Wait before picking the same player again
 分	 min
 送った時にチャットで知らせる	Show a chat notice when sent

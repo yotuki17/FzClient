@@ -825,3 +825,23 @@ body.hb-editing .te { translate: 100% 0; }
 :root[data-light] .te-err { color: #c0262d; }
 /* while the editor is open the picker on the home screen shows, but the editor's own choice is the one that counts */
 body.te-open #themes button:not(.th-edit) { pointer-events: none; }
+
+/* ---------- a card's menu (trim, send to Discord...) and the trim bar under a clip (clipedit.css) */
+.shotw { position: relative; min-width: 0; }
+.shotw .shot { width: 100%; display: block; }
+.shot-more { position: absolute; top: 6px; right: 6px; z-index: 2; width: 28px; height: 24px; padding: 0; border-radius: 7px; border: 1px solid rgba(255,255,255,.2);
+  background: rgba(0,0,0,.55); color: #fff; font-size: 16px; line-height: 1; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.shotw:hover .shot-more, .shot-more:focus-visible, .shotw:has(.shot-menu) .shot-more { opacity: 1; }
+.shot-more:hover { border-color: var(--cyan); }
+.shot-menu { position: absolute; top: 34px; right: 6px; z-index: 5; min-width: 170px; padding: 5px; border-radius: calc(10px * var(--rk, 1));
+  background: var(--dialog); border: 1px solid var(--line); box-shadow: 0 12px 30px rgba(0,0,0,.5); }
+.shot-menu button { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 7px; background: none; text-align: left; cursor: pointer; font-size: 12.5px; }
+.shot-menu button:hover { background: var(--hover); color: var(--cyan); }
+.viewer .ce-mount { width: 100%; min-width: min(640px, calc(100vw - 220px)); }
+.viewer.trimming video { max-height: calc(100vh - var(--tb) - 290px); }
+.btn.on { border-color: var(--cyan); color: var(--cyan); }
+@media (min-width: 1200px) {
+  .viewer .ce-mount { min-width: 0; }
+  .viewer.trimming video { max-height: 40vh; }
+}
+.vbar .btn { white-space: nowrap; }
