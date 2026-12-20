@@ -61,6 +61,11 @@ public final class Utilities {
     // ============================================================ Reconnect
 
     private static ServerData lastServer;
+
+    /** A switch from the Esc menu: Reconnect retries where the player was going, not the server they left. */
+    public static void connectingTo(ServerData sd) {
+        if (sd != null) lastServer = sd;
+    }
     private static long reconnectAt;
     private static GuiButton reconnectButton;
 

@@ -26,6 +26,8 @@ public class FzMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        // a dev-check helper: only in the item cache check (-Dfzclient.uitest=itemcache), never in normal play
+        if (mixinClassName.endsWith(".MixinTestClock")) return LaunchGuard.ok() && "itemcache".equals(System.getProperty("fzclient.uitest"));
         return LaunchGuard.ok();
     }
 

@@ -553,6 +553,14 @@ public final class Modules {
     public static final SliderSetting autoGGDelay2 = autoGG.add(new SliderSetting("delay2", "1つ目から2つ目までの時間", 0, 5, 0.05, 0.5, "秒"));
     public static final BoolSetting autoGGHypixelOnly = autoGG.add(new BoolSetting("hypixel", "Hypixelでだけ動かす", true));
 
+    // ---- Auto GL (Hypixel: the pregame countdown "The game starts in 5 seconds!")
+    public static final Module autoGL = new Module("autogl", "Auto GL", Category.HYPIXEL,
+            "試合開始のカウントダウンで自動でgl", false);
+    public static final TextSetting autoGLText = autoGL.add(new TextSetting("text", "送る言葉", "gl", 40));
+    public static final SliderSetting autoGLAt = autoGL.add(new SliderSetting("at", "カウントダウンの残り何秒で送る", 1, 5, 1, 5, "秒"));
+    public static final SliderSetting autoGLDelay = autoGL.add(new SliderSetting("delay", "送るまでの時間", 0, 5, 0.05, 0.5, "秒"));
+    public static final BoolSetting autoGLHypixelOnly = autoGL.add(new BoolSetting("hypixel", "Hypixelでだけ動かす", true));
+
     // ---- Background FPS limit
     public static final Module bgFps = new Module("bgfps", "Unfocused FPS", Category.UTILITY,
             "非アクティブ時にFPSを下げる", true);
@@ -587,6 +595,8 @@ public final class Modules {
     public static final SliderSetting optParticles = optimize.add(new SliderSetting("maxparticles", "パーティクルの上限（4000 = いつも通り）", 200, 4000, 200, 4000, ""));
     public static final BoolSetting optNoParticles = optimize.add(new BoolSetting("noparticles", "パーティクルを完全に消す", false));
     public static final BoolSetting optNoGlint = optimize.add(new BoolSetting("noglint", "エンチャントの光沢を描かない", false));
+    /** Item model vertices kept after the first time (ItemCache): the same picture, fewer vertices sent each frame. */
+    public static final BoolSetting optItemCache = optimize.add(new BoolSetting("itemcache", "アイテムの描画をキャッシュ（戦闘中の FPS アップ）", true));
 
     // ---- Bug fixes in the style of Patcher
     public static final Module fixes = new Module("fixes", "Bug Fixes", Category.UTILITY,
@@ -851,6 +861,6 @@ public final class Modules {
     }
 
     public static final List<Module> FEATURES = new ArrayList<Module>(Arrays.asList(
-            sprint, fullbright, tnt, animations, itemPhysics, nametags, saturation, debugScreen, motionBlur, guiScale, borderless, winKey, noLoading, timeChanger, hotbar, zoom, snaplook, itemPos, rawInput, dropLock, partyDetect, partyWarp, requeue, hypixel, billiards, watchlist, stats, cosmetics, skinLayers, hitbox, hitDelayFix, blockOutline, launcherKeys, overlays, heightLimit, autoGG, bgFps, performance, optimize, fixes, chat, discord, reconnect, screenshot, lowHp, particles, deathCoords, nameHider, branding, menuSound, language, glassUi, theme));
+            sprint, fullbright, tnt, animations, itemPhysics, nametags, saturation, debugScreen, motionBlur, guiScale, borderless, winKey, noLoading, timeChanger, hotbar, zoom, snaplook, itemPos, rawInput, dropLock, partyDetect, partyWarp, requeue, hypixel, billiards, watchlist, stats, cosmetics, skinLayers, hitbox, hitDelayFix, blockOutline, launcherKeys, overlays, heightLimit, autoGG, autoGL, bgFps, performance, optimize, fixes, chat, discord, reconnect, screenshot, lowHp, particles, deathCoords, nameHider, branding, menuSound, language, glassUi, theme));
 
 }

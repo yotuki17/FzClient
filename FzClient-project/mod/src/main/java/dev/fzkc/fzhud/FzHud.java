@@ -579,6 +579,7 @@ public class FzHud {
             dev.fzkc.fzhud.util.Perf.frame();
             dev.fzkc.fzhud.util.Win32Window.update(org.lwjgl.opengl.Display.isActive());
             dev.fzkc.fzhud.feature.LauncherLink.frame();
+            dev.fzkc.fzhud.feature.ItemCache.frame();
             return;
         }
         if (event.phase != TickEvent.Phase.START) return;

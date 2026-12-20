@@ -14,6 +14,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(TextureMap.class)
 public abstract class MixinTextureMap {
 
+    /** The atlas is stitched again: kept item vertices hold texture coordinates of the old one. */
+    @Inject(require = 0, method = "loadTextureAtlas", at = @At("HEAD"))
+    private void fzhud$atlasItemCache(net.minecraft.client.resources.IResourceManager manager, CallbackInfo ci) {
+        dev.fzkc.fzhud.feature.ItemCache.clear();
+    }
+
     @Inject(require = 0, method = "updateAnimations", at = @At("HEAD"), cancellable = true)
     private void fzhud$noAnimations(CallbackInfo ci) {
         if (Modules.performance.enabled && Modules.perfNoAnim.get()) ci.cancel();

@@ -255,6 +255,7 @@ public final class Extras {
         if (event.isCanceled() || event.type == 2 || event.message == null) return;
         String plain = event.message.getUnformattedText();
         autoGG(plain);
+        autoGL(plain);
         if (!Modules.chatTweaksEnabled()) return;
 
         IChatComponent msg = event.message;
@@ -387,6 +388,46 @@ public final class Extras {
         if (mc.thePlayer != null && !text.isEmpty()) mc.thePlayer.sendChatMessage("/ac " + text);
     }
 
+    // ============================================================ Auto GL
+
+    /** Hypixel's pregame countdown, a whole system line (a player's chat line starts with their name). */
+    private static final java.util.regex.Pattern GL_COUNT =
+            java.util.regex.Pattern.compile("^The (?:game|match) starts in (\\d+) seconds?!?(?:\\s|$)");   // a suffix like the translator's button may follow
+    private static long glAt;
+    /** How many times gl was sent (developer check). */
+    static int glSent;
+    /** The world (pregame lobby) gl was already sent in: once per game, even if the countdown starts again. */
+    private static Object glWorld;
+
+    private static void autoGL(String plain) {
+        if (!Modules.autoGL.enabled || glAt != 0) return;
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.theWorld == null || mc.theWorld == glWorld) return;
+        if (Modules.autoGLHypixelOnly.get()) {
+            ServerData sd = mc.getCurrentServerData();
+            if (sd == null || sd.serverIP == null || !sd.serverIP.toLowerCase().contains("hypixel")) return;
+        }
+        String s = EnumChatFormatting.getTextWithoutFormattingCodes(plain);
+        if (s == null) return;
+        java.util.regex.Matcher mt = GL_COUNT.matcher(s.trim());
+        if (!mt.find()) return;
+        int left;
+        try { left = Integer.parseInt(mt.group(1)); } catch (NumberFormatException e) { return; }
+        if (left != Math.round(Modules.autoGLAt.get())) return;
+        glWorld = mc.theWorld;
+        glAt = System.currentTimeMillis() + Math.max(50L, (long) (Modules.autoGLDelay.get() * 1000f));
+    }
+
+    private static void glTick(Minecraft mc) {
+        if (glWorld != null && mc.theWorld != glWorld) glWorld = null;   // do not keep an old world (and its chunks) alive
+        if (glAt == 0 || System.currentTimeMillis() < glAt) return;
+        glAt = 0;
+        // left the pregame lobby while waiting: do not send it into the next world
+        if (mc.thePlayer == null || mc.theWorld == null || mc.theWorld != glWorld || !Modules.autoGL.enabled) return;
+        String text = Modules.autoGLText.get().trim();
+        if (!text.isEmpty()) { glSent++; mc.thePlayer.sendChatMessage("/ac " + text); }
+    }
+
     // ============================================================ ticks
 
     @SubscribeEvent
@@ -395,6 +436,7 @@ public final class Extras {
         Minecraft mc = Minecraft.getMinecraft();
         combatTick(mc);
         ggTick(mc);
+        glTick(mc);
         gg2Tick(mc);
     }
 

@@ -53,7 +53,7 @@ import java.util.*;
  *   pan (fight + the camera turning 360 degrees).
  * Each phase logs frames, average / median / 1% / 0.1% frame times, GC pauses and the main thread's allocations.
  * -Dfzclient.perfvar=<comma list>: def (all FzClient settings back to defaults), hudoff (all HUD elements off),
- * optoff (Optimization module off), perfon (Performance module on), perfcull (Performance on + occlusion culling),
+ * optoff (Optimization module off), noitemcache (only the item vertex cache off), perfon (Performance module on), perfcull (Performance on + occlusion culling),
  * alloff (every FzClient module off), cap240 / cap144 (frame limiter), prof (Minecraft profiler, section breakdown).
  * Nothing is saved: the settings changed here are only in memory.
  */
@@ -148,6 +148,7 @@ public final class PerfScene {
         if (has("optoff")) Modules.optimize.enabled = false;
         if (has("perfon") || has("perfcull")) Modules.performance.enabled = true;
         if (has("perfcull")) Modules.perfCull.value = true;
+        if (has("noitemcache")) Modules.optItemCache.value = false;   // Optimization "アイテムの描画をキャッシュ" off
         // off-<module id>: that one module off (e.g. off-motionblur, off-skinlayers)
         for (String v : VAR.split(",")) {
             if (!v.startsWith("off-")) continue;

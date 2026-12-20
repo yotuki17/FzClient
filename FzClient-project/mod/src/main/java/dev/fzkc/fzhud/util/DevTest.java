@@ -26,6 +26,7 @@ public class DevTest {
     public void onRender(TickEvent.RenderTickEvent event) {
         if (event.phase == TickEvent.Phase.START && "chunks".equals(MODE)) ChunkBench.frame();
         if (event.phase == TickEvent.Phase.START && "perfprof".equals(MODE)) PerfScene.frame(event.renderTickTime);
+        if ("itemcache".equals(MODE)) ItemCacheTest.frame(event);
     }
 
     @SubscribeEvent
@@ -79,6 +80,7 @@ public class DevTest {
             return;
         }
         if (dev.fzkc.fzhud.billiards.BilliardDevTest.noWorld(mc, t, MODE)) return;   // bilsim, bilnet
+        if ("srvswitch".equals(MODE) && ServerSwitchTest.noWorld(mc)) return;   // after leaving for another server
         if (t == 200 && mc.theWorld == null) {
             java.io.File[] dirs = new java.io.File(mc.mcDataDir, "saves").listFiles();
             if (dirs != null) {
@@ -116,6 +118,7 @@ public class DevTest {
         else if ("romajiin".equals(MODE)) romajiIn(mc, w);
         else if ("chunks".equals(MODE)) ChunkBench.tick(mc, w);
         else if ("perfprof".equals(MODE)) PerfScene.tick(mc, w);   // the Bed Wars-like frame-time scene (-Dfzclient.perfvar)
+        else if ("itemcache".equals(MODE)) ItemCacheTest.tick(mc, w);   // item vertex cache: the same picture with and without
         else if ("vc".equals(MODE)) vc(mc, w);
         else if ("badge".equals(MODE)) badge(mc, w);
         else if ("cmds".equals(MODE)) cmds(mc, w);
@@ -137,6 +140,8 @@ public class DevTest {
         else if ("bwteam".equals(MODE)) bwTeam(mc, w);
         else if ("recruit".equals(MODE)) recruit(mc, w);
         else if ("recruit2".equals(MODE)) recruit2(mc, w);
+        else if ("autogl".equals(MODE)) AutoGlTest.tick(mc, w);
+        else if ("srvswitch".equals(MODE)) ServerSwitchTest.tick(mc, w);   // Esc menu: switch server
         else if ("hychat".equals(MODE)) HyChatTest.tick(mc, w);
         else if ("hudlink".equals(MODE)) HudLinkTest.tick(mc, w);   // the launcher drawing the VC HUDs (fake launcher)
         else if ("mellowgap".equals(MODE)) MellowGapTest.tick(mc, w);   // the features added after comparing with Mellow

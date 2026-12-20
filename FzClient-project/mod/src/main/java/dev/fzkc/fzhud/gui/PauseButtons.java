@@ -16,9 +16,9 @@ import java.util.List;
 
 /**
  * The game menu (Esc) keeps the game's own buttons as they are. FzClient sits in the free space on the right:
- * a "FzClient" heading, a row each for Settings & mods, Cosmetics, Voice chat and Gallery (an icon and a colour
+ * a "FzClient" heading, a row each for Settings & mods, Cosmetics, Voice chat, Gallery and Switch server (an icon and a colour
  * each, a short note on the right), and the three newest screenshots under them (a click opens it in the
- * gallery). In a window too narrow for that, the four are small square icon buttons instead.
+ * gallery). In a window too narrow for that, the five are small square icon buttons instead.
  * <p>
  * Drawn after the menu in the FzClient screens' own scale (like {@link FzScreen}), clicks taken before the game
  * sees them.
@@ -30,16 +30,17 @@ public class PauseButtons {
             {"cosmetics", "コスメ", "マントやオーラ"},
             {"fzvc", "ボイスチャット", "部屋で話す"},
             {"screenshot", "ギャラリー", "スクリーンショット"},
+            {"server", "サーバーを移動", "別のサーバーへ"},
     };
-    private static final int[] COLORS = {0xFF4FD1C5, 0xFFE05CC8, 0xFF4CC870, 0xFFE8C04A};
+    private static final int[] COLORS = {0xFF4FD1C5, 0xFFE05CC8, 0xFF4CC870, 0xFFE8C04A, 0xFF5B9BF0};
     /** Sizes in the game's menu units (a game button is 200 x 20, 24 apart), turned into FzClient units below. */
     private static final float G_ROW = 20, G_STEP = 24, G_MAX_W = 200, G_MIN_W = 130, HEAD = 14;
     private static float rowH() { return G_ROW / k; }
     private static float step() { return G_STEP / k; }
     private static float gap() { return (G_STEP - G_ROW) / k; }
 
-    /** Hover animation per row (and thumbnails 4..6). */
-    private final float[] hover = new float[7];
+    /** Hover animation per row (and the thumbnails after them). */
+    private final float[] hover = new float[ROWS.length + 3];
     private long lastFrame;
 
     // ------------------------------------------------------------------ layout (FzClient scale)
@@ -139,7 +140,7 @@ public class PauseButtons {
             float[] t = thumb(gui, i);
             if (t[1] + t[3] > vh - 4) break;
             boolean has = i < shots.size();
-            float h = ease(4 + i, has && Ui.within(mx, my, t[0], t[1], t[2], t[3]), dt);
+            float h = ease(ROWS.length + i, has && Ui.within(mx, my, t[0], t[1], t[2], t[3]), dt);
             R.rounded(t[0], t[1], t[2], t[3], Ui.rad(5f), Ui.panelShade(.04f, 0xB0));
             if (!has) continue;
             Shots.Pic p = Shots.get(shots.get(i), Shots.THUMB);
@@ -194,7 +195,7 @@ public class PauseButtons {
             if (t[1] + t[3] > vh - 4) break;   // not drawn (no room), so not clickable either
             if (Ui.inside(mx, my, t[0], t[1], t[2], t[3])) {
                 UiSound.click();
-                open(gui, 3, shots.get(i));
+                open(gui, 3, shots.get(i));   // the gallery
                 event.setCanceled(true);
                 return;
             }
@@ -206,6 +207,7 @@ public class PauseButtons {
         if (i == 0) mc.displayGuiScreen(new ModsScreen(gui));
         else if (i == 1) mc.displayGuiScreen(new CosmeticsScreen(gui));
         else if (i == 2) mc.displayGuiScreen(new VcScreen(gui));
-        else mc.displayGuiScreen(new GalleryScreen(gui, shot));
+        else if (i == 3) mc.displayGuiScreen(new GalleryScreen(gui, shot));
+        else mc.displayGuiScreen(new ServerSwitchScreen(gui));
     }
 }

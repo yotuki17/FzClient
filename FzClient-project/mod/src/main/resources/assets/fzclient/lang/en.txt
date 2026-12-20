@@ -775,6 +775,7 @@ GL エラーの確認を省く（毎フレームの待ちが減る）	Skip GL er
 チェスト・看板・頭などの描画距離（64 = いつも通り）	Chest / sign / skull render distance (64 = normal)
 パーティクルの上限（4000 = いつも通り）	Particle limit (4000 = normal)
 エンチャントの光沢を描かない	Hide the enchantment glint
+アイテムの描画をキャッシュ（戦闘中の FPS アップ）	Cache item drawing (more FPS in fights)
 1.8.9 のバグを直す	Fixes for 1.8.9 bugs
 ポーション効果中にインベントリが右にずれるのを直す	Keep the inventory centred while a potion is active
 マウスの遅れを直す（狙った所にちゃんと当たる）	Fix mouse delay (hits land where you aim)
@@ -1742,3 +1743,14 @@ Bed Wars で連勝を隠している人は Aurora の推定を ~12 のように�
 <add|remove|list> [名前]	<add|remove|list> [name]
 Discord VC・FzClient VC の表示は、排他フルスクリーンの上では見えません。設定 →「Borderless」をオンにして、F11 で全画面にし直してください	Discord VC and FzClient VC cannot be seen over exclusive fullscreen. Turn on Borderless in the settings, then go fullscreen again with F11
 FzClient VC の表示は、全画面（F11）の上では見えません。F11 でウィンドウに戻すと表示されます	FzClient VC cannot be seen over fullscreen (F11). Press F11 again to go back to a window and it shows
+試合開始のカウントダウンで自動でgl	Auto gl at the game start countdown
+カウントダウンの残り何秒で送る	Send when the countdown is at
+サーバーを移動	Switch server
+別のサーバーへ	To another server
+今のサーバー	Current server
+保存したサーバーか、アドレスを選んでね	Pick a saved server or type an address
+保存したサーバーはありません	No saved servers
+接続中	Connected
+もう一度クリックで移動	Click again to join
+アドレスを入力 (例: mc.hypixel.net)	Server address (e.g. mc.hypixel.net)
+移動する	Join
