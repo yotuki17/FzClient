@@ -164,6 +164,56 @@ public final class Modules {
     public static final SliderSetting timeSpeed = timeChanger.add(new SliderSetting("speed", "進む速さ（速く・遅くモード）", 0, 20, 0.25, 2, "x"));
     public static final BoolSetting timeNoRain = timeChanger.add(new BoolSetting("norain", "雨・雷を止める", false));
 
+    // ---- Color Grading (feature/ColorGrading): one light full-screen pass after the world, before the HUD
+    public static final Module colorGrade = new Module("colorgrade", "Color Grading", Category.VISUAL,
+            "画面の明るさ・コントラスト・色合いを調整（影MODなしでも軽い）", false);
+    public static final dev.fzkc.fzhud.config.PageSetting gradePageMain = colorGrade.add(new dev.fzkc.fzhud.config.PageSetting("p_main", "基本"));
+    public static final ChoiceSetting gradePreset = colorGrade.add(new ChoiceSetting("preset", "プリセット", 1,
+            "標準", "くっきり", "鮮やか", "映画風", "暖かい", "寒い", "カスタム"));
+    public static final HeaderSetting gradeNote = colorGrade.add(new HeaderSetting("h_note", "シェーダー使用中は自動でオフ"));
+    public static final dev.fzkc.fzhud.config.PageSetting gradePageCustom = colorGrade.add(new dev.fzkc.fzhud.config.PageSetting("p_custom", "カスタム"));
+    public static final HeaderSetting gradeCustomHead = colorGrade.add(new HeaderSetting("h_custom", "プリセットが「カスタム」の時の値"));
+    public static final SliderSetting gradeExposure = colorGrade.add(new SliderSetting("exposure", "露出", -2, 2, 0.05, 0, "EV"));
+    public static final SliderSetting gradeBright = colorGrade.add(new SliderSetting("bright", "明るさ", -50, 50, 1, 0, ""));
+    public static final SliderSetting gradeContrast = colorGrade.add(new SliderSetting("contrast", "コントラスト", 50, 150, 1, 100, "%"));
+    public static final SliderSetting gradeGamma = colorGrade.add(new SliderSetting("gamma", "ガンマ（中間の明るさ）", 0.5, 2.0, 0.05, 1.0, "x"));
+    public static final SliderSetting gradeSat = colorGrade.add(new SliderSetting("sat", "彩度", 0, 200, 1, 100, "%"));
+    public static final SliderSetting gradeVib = colorGrade.add(new SliderSetting("vib", "自然な彩度（くすんだ色だけ強める）", -100, 100, 1, 0, "%"));
+    public static final SliderSetting gradeTemp = colorGrade.add(new SliderSetting("temp", "色温度（＋で暖かい）", -100, 100, 1, 0, ""));
+    public static final SliderSetting gradeTint = colorGrade.add(new SliderSetting("tint", "色かぶり（＋でマゼンタ）", -100, 100, 1, 0, ""));
+    public static final SliderSetting gradeVignette = colorGrade.add(new SliderSetting("vignette", "周辺減光", 0, 100, 1, 0, "%"));
+    public static final SliderSetting gradeSharpen = colorGrade.add(new SliderSetting("sharpen", "シャープ", 0, 100, 1, 0, "%"));
+
+    // ---- Custom Sky (feature/CustomSky): colours of the sky, horizon, sunset, clouds and stars
+    public static final Module customSky = new Module("customsky", "Custom Sky", Category.VISUAL,
+            "空・地平線・夕焼け・雲・星の色を変える（軽い・クラッシュしない）", false);
+    public static final dev.fzkc.fzhud.config.PageSetting skyPageMain = customSky.add(new dev.fzkc.fzhud.config.PageSetting("p_sky", "空"));
+    public static final ChoiceSetting skyPreset = customSky.add(new ChoiceSetting("preset", "プリセット", 1,
+            "バニラ（色は変えない）", "晴天", "夕焼け", "夜空", "紫", "カスタム"));
+    public static final SliderSetting skyStrength = customSky.add(new SliderSetting("strength", "強さ（バニラとの混ぜ具合）", 0, 100, 5, 100, "%"));
+    public static final HeaderSetting skyNote = customSky.add(new HeaderSetting("h_note", "シェーダー使用中は自動でオフ"));
+    public static final dev.fzkc.fzhud.config.PageSetting skyPageCustom = customSky.add(new dev.fzkc.fzhud.config.PageSetting("p_custom", "カスタム"));
+    public static final HeaderSetting skyCustomHead = customSky.add(new HeaderSetting("h_custom", "プリセットが「カスタム」の時の値"));
+    public static final ColorSetting skyDayTop = customSky.add(new ColorSetting("daytop", "昼の空の色", 0xFF4C8DFF));
+    public static final ColorSetting skyDayHor = customSky.add(new ColorSetting("dayhor", "昼の地平線の色", 0xFFBFD9FF));
+    public static final ColorSetting skyNightTop = customSky.add(new ColorSetting("nighttop", "夜の空の色", 0xFF070B1C));
+    public static final ColorSetting skyNightHor = customSky.add(new ColorSetting("nighthor", "夜の地平線の色", 0xFF1A2440));
+    public static final ColorSetting skySunset = customSky.add(new ColorSetting("sunset", "朝焼け・夕焼けの色", 0xFFFF8A40));
+    public static final SliderSetting skySunsetPow = customSky.add(new SliderSetting("sunsetpow", "朝焼け・夕焼けの強さ", 0, 150, 5, 100, "%"));
+    public static final ColorSetting skyCloudDay = customSky.add(new ColorSetting("cloudday", "昼の雲の色", 0xFFFFFFFF));
+    public static final ColorSetting skyCloudNight = customSky.add(new ColorSetting("cloudnight", "夜の雲の色", 0xFF2A3040));
+    public static final SliderSetting skyStarBright = customSky.add(new SliderSetting("starbright", "星の明るさ", 0, 300, 10, 100, "%"));
+    public static final SliderSetting skyStarCount = customSky.add(new SliderSetting("starcount", "星の数", 500, 6000, 250, 1500, ""));
+    public static final SliderSetting skyStarSize = customSky.add(new SliderSetting("starsize", "星の大きさ", 50, 200, 10, 100, "%"));
+    public static final SliderSetting skySunSize = customSky.add(new SliderSetting("sunsize", "太陽の大きさ", 50, 300, 10, 100, "%"));
+    public static final SliderSetting skyMoonSize = customSky.add(new SliderSetting("moonsize", "月の大きさ", 50, 300, 10, 100, "%"));
+    public static final dev.fzkc.fzhud.config.PageSetting skyPageOpt = customSky.add(new dev.fzkc.fzhud.config.PageSetting("p_opt", "動作"));
+    public static final BoolSetting skyFog = customSky.add(new BoolSetting("fog", "地平線（霧）の色も変える（遠くの景色の色も変わる）", true));
+    public static final BoolSetting skyClouds = customSky.add(new BoolSetting("clouds", "雲の色を変える", true));
+    public static final BoolSetting skyOverworld = customSky.add(new BoolSetting("overworld", "通常の世界（オーバーワールド）だけ", true));
+    public static final BoolSetting skyPackWins = customSky.add(new BoolSetting("packwins", "リソースパックのカスタムスカイがある時はそちらを優先", true));
+    public static final BoolSetting skyWeather = customSky.add(new BoolSetting("weather", "雨・雷の時は暗くする", true));
+
     // ---- Borderless fullscreen (F11)
     public static final Module borderless = new Module("borderless", "Borderless", Category.UTILITY,
             "F11を枠なし全画面に", true);
@@ -900,6 +950,6 @@ public final class Modules {
     }
 
     public static final List<Module> FEATURES = new ArrayList<Module>(Arrays.asList(
-            sprint, fullbright, tnt, animations, itemPhysics, nametags, saturation, debugScreen, motionBlur, guiScale, borderless, winKey, noLoading, timeChanger, hotbar, zoom, snaplook, itemPos, rawInput, dropLock, partyDetect, partyWarp, requeue, hypixel, billiards, watchlist, stats, cheatDetect, recruit, cosmetics, skinLayers, hitbox, hitDelayFix, blockOutline, launcherKeys, overlays, heightLimit, autoGG, autoGL, partyCallout, bgFps, performance, optimize, fixes, chat, translate, chatAlerts, relay, discord, reconnect, screenshot, lowHp, particles, deathCoords, nameHider, branding, menuSound, language, glassUi, theme));
+            sprint, fullbright, tnt, animations, itemPhysics, nametags, saturation, debugScreen, motionBlur, guiScale, borderless, winKey, noLoading, timeChanger, colorGrade, customSky, hotbar, zoom, snaplook, itemPos, rawInput, dropLock, partyDetect, partyWarp, requeue, hypixel, billiards, watchlist, stats, cheatDetect, recruit, cosmetics, skinLayers, hitbox, hitDelayFix, blockOutline, launcherKeys, overlays, heightLimit, autoGG, autoGL, partyCallout, bgFps, performance, optimize, fixes, chat, translate, chatAlerts, relay, discord, reconnect, screenshot, lowHp, particles, deathCoords, nameHider, branding, menuSound, language, glassUi, theme));
 
 }

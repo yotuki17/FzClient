@@ -391,6 +391,8 @@ public class FzHud {
             tabToggled = false;
         }
         MotionBlur.tick();
+        dev.fzkc.fzhud.feature.ColorGrading.tick();
+        dev.fzkc.fzhud.feature.CustomSky.tick();
         Performance.tick();
         dev.fzkc.fzhud.feature.LauncherLink.tick(mc);
         RawInput.tick();
@@ -587,6 +589,8 @@ public class FzHud {
         }
         if (event.phase != TickEvent.Phase.START) return;
         NativeIme.frame();
+        dev.fzkc.fzhud.util.OptiFineInfo.frame();   // shaders on or off, asked once per frame for the sky and colour hooks
+        dev.fzkc.fzhud.feature.ColorGrading.frameStart();
         Minecraft mc = Minecraft.getMinecraft();
         long now = System.nanoTime();
         double dt = lastTimeNanos == 0 ? 0 : Math.min(0.25, (now - lastTimeNanos) / 1.0e9);

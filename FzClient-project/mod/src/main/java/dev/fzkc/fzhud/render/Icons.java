@@ -128,6 +128,8 @@ public final class Icons {
         if ("recruit".equals(key)) return "menu_multi";
         if ("relay".equals(key)) return "discord";
         if ("cheatdetect".equals(key)) return "hitbox";
+        if ("colorgrade".equals(key)) return "fullbright";
+        if ("customsky".equals(key)) return "timechanger";
         return key;
     }
 

@@ -132,4 +132,18 @@ public abstract class MixinEntityRenderer {
         GlStateManager.rotate(-f * 14.0F * strength, 0.0F, 0.0F, 1.0F);
         GlStateManager.rotate(yaw, 0.0F, 1.0F, 0.0F);
     }
+
+    // ---- Color Grading: the world and the hand are finished, the HUD comes next (profiler section "gui")
+    @Inject(require = 0, method = "updateCameraAndRender",
+            at = @At(value = "INVOKE_STRING", target = "Lnet/minecraft/profiler/Profiler;endStartSection(Ljava/lang/String;)V", args = "ldc=gui"))
+    private void fzhud$grade(float partialTicks, long nanoTime, CallbackInfo ci) {
+        dev.fzkc.fzhud.feature.ColorGrading.afterWorld();
+    }
+
+    // ---- Custom Sky: the sunrise / sunset tint of the fog when looking towards the sun (same colours as the sky)
+    @Redirect(require = 0, method = "updateFogColor",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/WorldProvider;calcSunriseSunsetColors(FF)[F"))
+    private float[] fzhud$fogSunset(net.minecraft.world.WorldProvider provider, float angle, float pt) {
+        return dev.fzkc.fzhud.feature.CustomSky.sunset(provider, provider.calcSunriseSunsetColors(angle, pt));
+    }
 }

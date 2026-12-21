@@ -52,6 +52,9 @@
     "MixinTextureMap",
     "MixinFontRenderer",
     "MixinNetworkPlayerInfo",
-    "MixinGuiPlayerTabOverlay"
+    "MixinGuiPlayerTabOverlay",
+    "MixinWorldSky",
+    "MixinRenderGlobalSky",
+    "AccessorRenderGlobal"
   ]
 }

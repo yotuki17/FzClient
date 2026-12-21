@@ -1793,3 +1793,49 @@ sweat のチーム	Sweat team
 ほかの人のチートっぽい動きを検知（Mellow と同じ判定）	Flags players who move like cheaters (same checks as Mellow)
 ポップアップ	Popups
 （設定の「Recruit Pickup」自体がOFFなので動きません）	(the Recruit Pickup module itself is off in the settings, so it will not work)
+画面の明るさ・コントラスト・色合いを調整（影MODなしでも軽い）	Adjusts screen brightness, contrast and colours (light, no shader pack needed)
+標準	Standard
+くっきり	Crisp
+鮮やか	Vivid
+映画風	Cinematic
+暖かい	Warm
+寒い	Cool
+基本	Basic
+シェーダー使用中は自動でオフ	Off by itself while shaders are on
+プリセットが「カスタム」の時の値	Values used when the preset is Custom
+露出	Exposure
+コントラスト	Contrast
+ガンマ（中間の明るさ）	Gamma (mid tones)
+彩度	Saturation
+自然な彩度（くすんだ色だけ強める）	Vibrance (boosts dull colours only)
+色温度（＋で暖かい）	Temperature (+ is warmer)
+色かぶり（＋でマゼンタ）	Tint (+ is magenta)
+周辺減光	Vignette
+シャープ	Sharpen
+空・地平線・夕焼け・雲・星の色を変える（軽い・クラッシュしない）	Changes the colours of the sky, horizon, sunset, clouds and stars (light, no crashes)
+バニラ（色は変えない）	Vanilla (colours unchanged)
+晴天	Clear sky
+夕焼け	Sunset
+夜空	Night sky
+紫	Purple
+強さ（バニラとの混ぜ具合）	Strength (mix with vanilla)
+空	Sky
+昼の空の色	Day sky colour
+昼の地平線の色	Day horizon colour
+夜の空の色	Night sky colour
+夜の地平線の色	Night horizon colour
+朝焼け・夕焼けの色	Sunrise and sunset colour
+朝焼け・夕焼けの強さ	Sunrise and sunset strength
+昼の雲の色	Day cloud colour
+夜の雲の色	Night cloud colour
+星の明るさ	Star brightness
+星の数	Number of stars
+星の大きさ	Star size
+太陽の大きさ	Sun size
+月の大きさ	Moon size
+動作	Behaviour
+地平線（霧）の色も変える（遠くの景色の色も変わる）	Also change the horizon (fog) colour (tints distant terrain too)
+雲の色を変える	Change cloud colour
+通常の世界（オーバーワールド）だけ	Overworld only
+リソースパックのカスタムスカイがある時はそちらを優先	Let a resource pack custom sky win when there is one
+雨・雷の時は暗くする	Darken in rain and thunder

@@ -28,6 +28,7 @@ public class DevTest {
         if (event.phase == TickEvent.Phase.START && "perfprof".equals(MODE)) PerfScene.frame(event.renderTickTime);
         if ("itemcache".equals(MODE)) ItemCacheTest.frame(event);
         if ("worldhitch".equals(MODE)) WorldHitchTest.frame(event);
+        if ("looktune".equals(MODE)) LookTuneTest.frame(event);
     }
 
     @SubscribeEvent
@@ -144,6 +145,7 @@ public class DevTest {
         else if ("autogl".equals(MODE)) AutoGlTest.tick(mc, w);
         else if ("srvswitch".equals(MODE)) ServerSwitchTest.tick(mc, w);   // Esc menu: switch server
         else if ("worldhitch".equals(MODE)) WorldHitchTest.tick(mc, w);   // stalls when the server moves you to another world
+        else if ("looktune".equals(MODE)) LookTuneTest.tick(mc, w);   // Color Grading and Custom Sky: pictures of every preset, hooks, FPS (-Dfzclient.lookphase)
         else if ("romajidict".equals(MODE)) RomajiDictTest.tick(mc, w);   // the romaji conversion's own dictionary (Google stubbed)
         else if ("hychat".equals(MODE)) HyChatTest.tick(mc, w);
         else if ("hudlink".equals(MODE)) HudLinkTest.tick(mc, w);   // the launcher drawing the VC HUDs (fake launcher)
