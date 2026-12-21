@@ -272,7 +272,7 @@ public final class NativeIme {
      */
     private static void onScreenOpened(GuiScreen screen) {
         if (!(screen instanceof GuiChat)) return;
-        boolean romaji = Modules.chat.enabled && Modules.romajiOn.get() && Modules.romajiAscii.get();
+        boolean romaji = Modules.translate.enabled && Modules.romajiOn.get() && Modules.romajiAscii.get();
         if (!romaji) {
             if (!Modules.imeCommandAscii.get()) return;
             GuiTextField tf = JapaneseInput.chatField((GuiChat) screen);

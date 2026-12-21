@@ -108,7 +108,7 @@ public final class RequestPopup {
 
     @SubscribeEvent(priority = EventPriority.LOW)
     public void onChat(ClientChatReceivedEvent event) {
-        if (event.isCanceled() || event.type == 2 || !Modules.chat.enabled || !Modules.chatPopupFriend.get()) return;
+        if (event.isCanceled() || event.type == 2 || !Modules.chatAlerts.enabled || !Modules.chatPopupFriend.get()) return;
         String plain = EnumChatFormatting.getTextWithoutFormattingCodes(event.message.getUnformattedText());
         if (plain == null || !plain.contains("Friend request from")) return;
         Matcher m = FRIEND.matcher(plain);

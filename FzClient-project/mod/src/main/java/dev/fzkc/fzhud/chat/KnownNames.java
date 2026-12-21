@@ -161,6 +161,7 @@ public final class KnownNames {
         }
         if ((m = PARTY_GONE.matcher(line)).find()) { remove(party, m.group(1), false); return; }
         if (line.startsWith("You left the party") || line.contains("party has been disbanded")
+                || line.contains("has disbanded the party") || line.startsWith("You have been kicked from the party")
                 || line.startsWith("You are not currently in a party")) {
             party.clear();
             return;

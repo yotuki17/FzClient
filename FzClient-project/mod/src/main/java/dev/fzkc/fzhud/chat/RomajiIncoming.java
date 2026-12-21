@@ -43,7 +43,7 @@ public class RomajiIncoming {
     private int waiting;
 
     private static boolean on() {
-        return Modules.chat.enabled && Modules.romajiIncoming.get();
+        return Modules.translate.enabled && Modules.romajiIncoming.get();
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -56,7 +56,8 @@ public class RomajiIncoming {
         if (h.parts == null && queue.isEmpty()) return;   // nothing to change, nothing held: as it is
 
         if (h.parts != null) {
-            String ready = Modules.romajiKanji.get() ? Romaji.cached(h.key) : join(h.parts);
+            // only words from your dictionary: nothing to ask Google, shown at once
+            String ready = Modules.romajiKanji.get() && Romaji.needsGoogle(h.parts) ? Romaji.cached(h.key) : join(h.parts);
             if (ready == null && waiting >= MAX_WAITING) ready = join(h.parts);
             if (ready != null) {
                 if (queue.isEmpty()) {

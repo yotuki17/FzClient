@@ -2414,24 +2414,30 @@ $('optMeasure').onclick = async () => {
 
 // ---------------------------------------------------------------- recording sounds (played here, so they are never recorded)
 // start: two notes going up, stop: two going down, "saved the last seconds": one short chime.
-let soundCtx = null;
-fz.rec.onSound(kind => {
+// A new AudioContext for every sound, closed right after: one kept for hours could end up suspended (the window is
+// minimized while the game runs) or tied to an output device Windows no longer uses, and then nothing was heard.
+fz.rec.onSound(async kind => {
+  const notes = { start: [660, 990], stop: [990, 660], save: [1320] }[kind];
+  if (!notes) return;
+  let ctx = null;
   try {
-    soundCtx = soundCtx || new AudioContext();
-    const notes = { start: [660, 990], stop: [990, 660], save: [1320] }[kind];
-    if (!notes) return;
-    const now = soundCtx.currentTime;
+    ctx = new AudioContext();
+    if (ctx.state !== 'running') await ctx.resume();
+    const now = ctx.currentTime + 0.02;
     notes.forEach((f, i) => {
-      const o = soundCtx.createOscillator(), g = soundCtx.createGain();
+      const o = ctx.createOscillator(), g = ctx.createGain();
       o.type = 'sine';
       o.frequency.value = f;
       const at = now + i * 0.11;
       g.gain.setValueAtTime(0.0001, at);
       g.gain.exponentialRampToValueAtTime(0.18, at + 0.015);
       g.gain.exponentialRampToValueAtTime(0.0001, at + (kind === 'save' ? 0.35 : 0.16));
-      o.connect(g).connect(soundCtx.destination);
+      o.connect(g).connect(ctx.destination);
       o.start(at);
       o.stop(at + 0.4);
     });
-  } catch { /* no sound device */ }
+    setTimeout(() => { ctx.close().catch(() => {}); }, 900);
+  } catch {
+    if (ctx) ctx.close().catch(() => {});   // no sound device
+  }
 });

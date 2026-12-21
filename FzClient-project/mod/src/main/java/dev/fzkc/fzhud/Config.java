@@ -67,6 +67,7 @@ public final class Config {
             JsonObject modules = root.has("modules") ? root.getAsJsonObject("modules") : new JsonObject();
             if (!modules.has("chat")) migrateChat(modules);
             migrateGlass(modules);
+            migrateSplit(modules);
             for (Module m : allModules()) {
                 if (!modules.has(m.id)) continue;
                 JsonObject o = modules.getAsJsonObject(m.id);
@@ -156,6 +157,53 @@ public final class Config {
     private static boolean flag(JsonObject module, boolean def) {
         JsonElement e = module.get("enabled");
         return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isBoolean() ? e.getAsBoolean() : def;
+    }
+
+    /**
+     * Modules split out of Chat and Overlay in 2.0.7: new id, old id, then the setting keys that moved (same key in
+     * both). A fixed list, not the modules' current settings, so a later setting with the same key is never pulled in.
+     */
+    public static final String[][] SPLIT = {
+            {"translate", "chat", "translate", "trmode", "trscope", "trtarget", "trsendlang", "trprovider", "deeplkey",
+                    "romaji", "romajiin", "romajikanji", "romajiascii", "romajidict"},
+            {"chatalerts", "chat", "partysound", "mentionsound", "mentionwords", "mentionmark", "soundtype", "soundvolume",
+                    "invitesound", "popupparty", "popupfriend", "popuppos", "popuptime", "voidsound", "voidparty", "voidtext", "voidpartyself"},
+            {"recruit", "chat", "recruit", "recruit2", "recruit3", "recruit4", "recruitwords", "recruitexclude", "recruitdelay",
+                    "recruitwait", "recruitnotice"},
+            {"relay", "chat", "relay", "relayurl", "relayself"},
+            {"cheatdetect", "playerstats", "cheat", "cheatns", "cheatab", "cheateg", "cheatsc", "cheatthreshold", "cheatcooldown",
+                    "cheattab", "cheatnametag", "cheatchat", "cheatsound", "cheatkeep"},
+    };
+
+    /**
+     * Once, for a file saved before the split: the moved settings and the old module's ON/OFF go to the new module
+     * (Chat OFF keeps Translate, Chat Alerts, Recruit Pickup and Discord Relay OFF too). A file that already has the new
+     * module is left alone, so this only ever runs once. The old keys stay in the old module until the next save.
+     */
+    public static void migrateSplit(JsonObject modules) {
+        for (String[] row : SPLIT) {
+            try {
+                if (modules.has(row[0])) continue;
+                JsonElement oldEl = modules.get(row[1]);
+                if (oldEl == null || !oldEl.isJsonObject()) continue;
+                JsonObject old = oldEl.getAsJsonObject();
+                JsonObject moved = new JsonObject();
+                JsonElement en = old.get("enabled");
+                if (en != null && en.isJsonPrimitive() && en.getAsJsonPrimitive().isBoolean()) moved.add("enabled", en);
+                JsonObject st = new JsonObject();
+                JsonElement os = old.get("settings");
+                if (os != null && os.isJsonObject()) {
+                    for (int i = 2; i < row.length; i++) {
+                        JsonElement v = os.getAsJsonObject().get(row[i]);
+                        if (v != null) st.add(row[i], v);
+                    }
+                }
+                moved.add("settings", st);
+                modules.add(row[0], moved);
+            } catch (Exception e) {
+                System.err.println("[FzClient] Could not move " + row[0] + " settings: " + e);
+            }
+        }
     }
 
     /** The five chat modules became one "chat" module: carry their on/off states and settings over. */

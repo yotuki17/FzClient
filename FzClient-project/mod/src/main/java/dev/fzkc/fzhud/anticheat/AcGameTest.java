@@ -199,7 +199,7 @@ public final class AcGameTest {
     public static void tick(Minecraft mc, int w) {
         if (w == 10) {
             AntiCheat.devForce = true;
-            Modules.stats.enabled = true;
+            Modules.stats.enabled = Modules.cheatDetect.enabled = true;
             Modules.cheatOn.value = true;
             Modules.cheatTab.value = true;
             Modules.cheatNametag.value = true;
@@ -391,7 +391,7 @@ public final class AcGameTest {
     public static void replayTick(Minecraft mc, int w) {
         if (w == 10) {
             AntiCheat.devForce = true;
-            Modules.stats.enabled = true;
+            Modules.stats.enabled = Modules.cheatDetect.enabled = true;
             Modules.cheatOn.value = true;
             Modules.cheatTab.value = true;
             Modules.cheatNametag.value = true;

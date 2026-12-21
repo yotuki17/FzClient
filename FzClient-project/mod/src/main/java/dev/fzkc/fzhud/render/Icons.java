@@ -119,10 +119,22 @@ public final class Icons {
     /** Stamp.resources when the smooth filter was last set (a resource reload makes a new texture). */
     private static int filteredStamp = -1;
 
+    /** Modules that share another one's picture (the ones split out of Chat and Overlay use the closest one). */
+    private static String alias(String key) {
+        if ("debugscreen".equals(key)) return "coords";
+        if ("fzvc".equals(key)) return "discordvc";
+        if ("translate".equals(key)) return "translator";
+        if ("chatalerts".equals(key)) return "chattweaks";
+        if ("recruit".equals(key)) return "menu_multi";
+        if ("relay".equals(key)) return "discord";
+        if ("cheatdetect".equals(key)) return "hitbox";
+        return key;
+    }
+
     /** Draws the icon for a module id (or "cat_xxx"); unknown ids get a plain circle. */
     public static void draw(String key, float x, float y, float size, int argb) {
         // modules that share another one's picture (FzClient VC uses the voice chat icon of Discord VC)
-        Integer i = INDEX.get("debugscreen".equals(key) ? "coords" : "fzvc".equals(key) ? "discordvc" : key);
+        Integer i = INDEX.get(alias(key));
         if (i == null) i = INDEX.get("fallback");
         if (((argb >>> 24) & 0xFF) == 0) return;
         int c = R.solid(argb);
@@ -162,6 +174,7 @@ public final class Icons {
             case 4: return "cat_server";
             case 5: return "menu_hypixel";
             case 6: return "cat_utility";
+            case 7: return "cat_chat";
             default: return "cat_all";
         }
     }

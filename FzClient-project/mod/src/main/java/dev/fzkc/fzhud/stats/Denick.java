@@ -567,6 +567,8 @@ public final class Denick {
                 return true;
             }
             if (s.startsWith("Party Members (") || s.startsWith("You are not currently in a party")) {
+                // the hidden answer never reaches KnownNames: no party means its old list is gone too
+                if (s.startsWith("You are not")) dev.fzkc.fzhud.chat.KnownNames.setParty(java.util.Collections.<String>emptyList());
                 partyStarted = true;
                 return true;
             }

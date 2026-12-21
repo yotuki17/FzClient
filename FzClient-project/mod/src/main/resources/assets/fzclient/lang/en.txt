@@ -46,6 +46,7 @@ F5で自分の名前も表示	Show your own name in F5
 ロビーやゲームを移る時のロード画面を出さない	Skip loading screens when switching lobbies / games
 「地形をダウンロード中」の画面を出さない	Skip the "Downloading terrain" screen
 切り替え時の一瞬の暗転を出さない	Skip the brief dark flash when switching
+シェーダー使用時、移動途中の仮のワールドを描かない（シェーダーの読み込み直しを減らす）	With shaders, do not draw the stand-in world during a server move (fewer shader reloads)
 自分の画面だけ時間・天気を変える	Change time / weather on your screen only
 モード	Mode
 時刻を固定	Fixed time
@@ -182,7 +183,7 @@ DeepLが使えないのでGoogleで翻訳します: 	DeepL is not working, trans
 翻訳の回数が多すぎます。少し待ってください	Too many translations, please wait a moment
 古いメッセージなので翻訳できません	That message is too old to translate
 /tr [en|ja|ko|zh|...] メッセージ	/tr [en|ja|ko|zh|...] message
-Chat の「翻訳」がOFFです（右シフト → チャット → Chat）	Translation is off (Right Shift > Chat)
+「Translate」がOFFです（右シフト → Chat → Translate）	Translate is off (Right Shift > Chat > Translate)
 使い方: /tr [言語] メッセージ   例: /tr en こんにちは	Usage: /tr [language] message   e.g. /tr ja hello
 再接続	Reconnect
 再接続 (	Reconnect (
@@ -1133,6 +1134,7 @@ Bordic のデータが30分より古い時は Hypixel API / Urchin のキーで�
 灰色のオウム	Grey parrot
 インベントリでマウスボタンのホットバーキーでも入れ替えできるようにする	Hotbar keys on mouse buttons also swap items in inventories
 マウスのサイドボタン（Button 4 / 5）がクリックや Shift と同時押しでも正しく反応するようにする	Mouse side buttons (Button 4 / 5) work right while a click or Shift is held
+ワールド移動時のスコアボードのエラーでログがあふれるのを防ぐ	Stop the scoreboard error flood in the log when changing worlds
 キューで入れなかったパーティメンバーを、数秒後に /p warp で入れ直す（リーダーの時だけ）	A few seconds after queueing, /p warp party members who did not get in (leader only)
 入ってから確認するまでの時間	Check this long after joining
 {0} が入れなかったので /p warp しました	{0} did not get in: used /p warp
@@ -1754,3 +1756,40 @@ FzClient VC の表示は、全画面（F11）の上では見えません。F11 �
 もう一度クリックで移動	Click again to join
 アドレスを入力 (例: mc.hypixel.net)	Server address (e.g. mc.hypixel.net)
 移動する	Join
+Bed Wars の試合開始時に、狙うべきチームを1つだけパーティチャットに送る（パーティの時だけ・Overlay の統計を使う）	At the Bed Wars start, send the one team to go for in party chat (only in a party, uses the Overlay stats)
+強さの基準（FKDR・自分のチームは見ない）	How strong (FKDR, your own team is skipped)
+sweat と言う FKDR（チームの誰か1人がこれ以上）	FKDR for sweat (anyone on the team at or above)
+チーム名だけ言う FKDR（誰か1人がこれ以上）	FKDR for just the team name (anyone at or above)
+敵が全員この FKDR 以下なら Free	Free when every enemy is at or below this FKDR
+タグ付き・ウォッチリストの人がいるチームを一番に言う（/tagignore の人は除く）	Name a team with a tagged or Watchlist player first (not /tagignore players)
+送る文（{team} = チーム名・空なら送らない）	Messages ({team} = team name, empty = do not send)
+タグ付きがいるチーム	Team with a tagged player
+sweat のチーム	Sweat team
+チーム名だけの時	Team name only
+全員弱い時	Everyone is weak
+ローマ字の辞書（/jdict add kusa 草 で追加・/jdict keep sore で変換しない・/jdict open でメモ帳で編集）	Romaji dictionary (/jdict add kusa 草 adds, /jdict keep sore never converts, /jdict open edits it in Notepad)
+辞書の言葉はそのまま使う（漢字変換にも送らない）	Use dictionary words as written (not sent to kanji conversion)
+辞書に追加しました	Added to the dictionary
+変換しない言葉に追加しました	Will never be converted
+辞書から外しました	Removed from the dictionary
+辞書にありません	Not in the dictionary
+辞書は空です	The dictionary is empty
+ローマ字の辞書	Romaji dictionary
+変換しない	not converted
+打つ字は英数字だけ（スペースなし）	The typed word must be letters and numbers only (no spaces)
+変換後の文字が長すぎます	The output is too long
+辞書がいっぱいです	The dictionary is full
+辞書を読み込み直しました	Dictionary reloaded
+辞書のファイルを開きました	Opened the dictionary file
+打つ字	typed word
+変換後	output
+<add|keep|remove|list|open> [打つ字] [変換後]	<add|keep|remove|list|open> [typed word] [output]
+ローマ字変換の辞書（例: /jdict add kusa 草）	Romaji conversion dictionary (e.g. /jdict add kusa 草)
+チャットの表示・略語・履歴・入力	Chat display, shortcuts, history and input
+外国語チャットの翻訳と、ローマ字を日本語に変換	Translate foreign chat and turn romaji into Japanese
+通知音・招待のポップアップ・Bed Wars の落下通知	Sounds, invite popups and Bed Wars void alerts
+ロビーで「2/4」みたいな募集をした人の名前を自動で送る	Sends the name of lobby players looking for teammates (like 2/4)
+パーティチャットを Discord の Webhook に転送	Forwards party chat to a Discord webhook
+ほかの人のチートっぽい動きを検知（Mellow と同じ判定）	Flags players who move like cheaters (same checks as Mellow)
+ポップアップ	Popups
+（設定の「Recruit Pickup」自体がOFFなので動きません）	(the Recruit Pickup module itself is off in the settings, so it will not work)

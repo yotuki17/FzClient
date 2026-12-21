@@ -26,7 +26,8 @@ import java.util.Map;
 
 /** One module's settings, with a module list on the left for quick switching. */
 public class SettingsScreen extends FzScreen {
-    private static final float SW = 140, ROW = 28;
+    /** Module list width, the height of a one-line row and the space between rows. */
+    private static final float SW = 140, ROW = 20, GAP = 2;
     private static final int[] PRESETS = {0x5CE1E6, 0xFFFFFF, 0xFF5555, 0x22C55E, 0xFFD84A, 0xFF6AD5,
             0xA78BFA, 0xFF9F43, 0x3B82F6, 0x111111, 0x9CA3AF};
 
@@ -70,8 +71,15 @@ public class SettingsScreen extends FzScreen {
      * The virtual screen is only about 640 wide at 1080p, so the panel may use almost all of it to make room for
      * the preview (the controls in each row get narrower to fit).
      */
-    private float W() { return Math.min(vw - 16, (640 + PV) * dev.fzkc.fzhud.Modules.uiSize.get() / 100f); }
-    private float pvW() { return (top() ? W() - 28 : W() - SW - 28) >= 430 ? PV : 0; }
+    private float W() {
+        float w = Math.min(vw - 16, (640 + PV) * dev.fzkc.fzhud.Modules.uiSize.get() / 100f);
+        return devMaxW > 0 ? Math.min(w, devMaxW) : w;
+    }
+
+    /** Dev check only: makes the window at most this wide (0 = normal), to see the layout of a small screen. */
+    public static float devMaxW;
+    /** Modules without a real picture (only a list of values) give the room to the settings instead. */
+    private float pvW() { return ModulePreview.visual(module) && (top() ? W() - 28 : W() - SW - 28) >= 430 ? PV : 0; }
     /** Width of a slider and of a text box in a row (narrower when the preview takes space). */
     private float sliderW() { return Math.min(140, cw() * .38f); }
     private float textW() { return Math.min(210, cw() * .56f); }
@@ -92,12 +100,14 @@ public class SettingsScreen extends FzScreen {
     private float hx() { return top() ? x0() + backW() + 10 : x0(); }
     private float x0() { return top() || Ui.sidebarRight() ? px() + 14 : px() + SW + 14; }
     private float cw() { return (top() ? W() - 28 : W() - SW - 28) - (pvW() > 0 ? pvW() + 14 : 0); }
-    private float y0() { return py() + 62 + (pages().isEmpty() ? 0 : PAGE_BAR); }
-    private float ch() { return H() - 70 - (pages().isEmpty() ? 0 : PAGE_BAR); }
+    /** Top of the page tabs (just under the header line). */
+    private float tabsY() { return py() + 49; }
+    private float y0() { return tabsY() + 1 + pageBarH(); }
+    private float ch() { return py() + H() - 8 - y0(); }
 
     // ---------------------------------------------------------------- pages (modules with many settings)
 
-    private static final float PAGE_BAR = 24;
+    private static final float TAB_H = 16, TAB_STEP = 19;
     private int page;
 
     /** The page tabs of this module (empty for a module without pages). */
@@ -107,33 +117,52 @@ public class SettingsScreen extends FzScreen {
         return out;
     }
 
-    /** The settings shown right now: all of them, or only the current page's. */
+    /**
+     * The settings shown right now: all of them, or only the current page's. A section title at the top of a page
+     * that only repeats the tab's name (通知音 under the 通知音 tab) is left out.
+     */
     private java.util.List<Setting> visible() {
         if (pages().isEmpty()) return module.settings;
         java.util.List<Setting> out = new java.util.ArrayList<>();
         int p = -1;
+        String pageLabel = "";
         for (Setting s : module.settings) {
             if (s instanceof dev.fzkc.fzhud.config.PageSetting) {
                 p++;
+                pageLabel = Lang.t(s.label);
                 continue;
             }
-            if (p == page) out.add(s);
+            if (p != page) continue;
+            if (out.isEmpty() && s instanceof HeaderSetting && !(s instanceof ModuleHeaderSetting) && Lang.t(s.label).equals(pageLabel)) continue;
+            out.add(s);
         }
         return out;
     }
 
-    /** x, width of each page tab. */
+    /** x, y, width of each page tab: they go on to a second line instead of running under the preview. */
     private float[][] pageTabs() {
         java.util.List<dev.fzkc.fzhud.config.PageSetting> ps = pages();
-        float[][] r = new float[ps.size()][2];
-        float x = x0();
+        float[][] r = new float[ps.size()][3];
+        float x = x0(), y = tabsY(), right = x0() + cw();
         for (int i = 0; i < ps.size(); i++) {
-            float w = R.width(Lang.t(ps.get(i).label)) + 18;
+            float w = R.width(Lang.t(ps.get(i).label)) + 16;
+            if (x > x0() && x + w > right) {
+                x = x0();
+                y += TAB_STEP;
+            }
             r[i][0] = x;
-            r[i][1] = w;
-            x += w + 4;
+            r[i][1] = y;
+            r[i][2] = w;
+            x += w + 3;
         }
         return r;
+    }
+
+    /** Height of the tab rows (0 without pages). */
+    private float pageBarH() {
+        float[][] t = pageTabs();
+        if (t.length == 0) return 0;
+        return t[t.length - 1][1] + TAB_H - tabsY() + 5;
     }
 
     private void drawPages(int mx, int my, float o) {
@@ -141,13 +170,13 @@ public class SettingsScreen extends FzScreen {
         if (ps.isEmpty()) return;
         if (page >= ps.size()) page = 0;
         float[][] tabs = pageTabs();
-        float y = py() + 56;
         for (int i = 0; i < ps.size(); i++) {
             boolean sel = i == page;
-            float hv = anim("page" + i, 0).update(Ui.inside(mx, my, tabs[i][0], y, tabs[i][1], 18) ? 1 : 0);
-            R.rounded(tabs[i][0], y, tabs[i][1], 18, 4f, R.alpha(sel ? Ui.accentA(0x40) : (hv > 0.01f ? 0x22FFFFFF : 0x10FFFFFF), o));
-            if (sel) R.rect(tabs[i][0] + 4, y + 17, tabs[i][1] - 8, 1, R.alpha(Ui.accent, o));
-            R.textCentered(Lang.t(ps.get(i).label), tabs[i][0] + tabs[i][1] / 2f, y + 5, R.alpha(sel ? Ui.text : Ui.textA(0xB0), o));
+            float tx = tabs[i][0], ty = tabs[i][1], tw = tabs[i][2];
+            float hv = anim("page" + i, 0).update(Ui.inside(mx, my, tx, ty, tw, TAB_H) ? 1 : 0);
+            R.rounded(tx, ty, tw, TAB_H, 4f, R.alpha(sel ? Ui.accentA(0x40) : (hv > 0.01f ? 0x22FFFFFF : 0x10FFFFFF), o));
+            if (sel) R.rect(tx + 4, ty + TAB_H - 1, tw - 8, 1, R.alpha(Ui.accent, o));
+            R.textCentered(Lang.t(ps.get(i).label), tx + tw / 2f, ty + 4, R.alpha(sel ? Ui.text : Ui.textA(0xB0), o));
         }
     }
     private float right() { return x0() + cw() - 10; }
@@ -174,10 +203,190 @@ public class SettingsScreen extends FzScreen {
         return ModsScreen.all();
     }
 
+    // ---------------------------------------------------------------- row text: never cut, two lines instead
+
+    /** Main text line height, the explanation lines (grey; full size, small Japanese is hard to read) and the space above a section title. */
+    private static final float LH = 10, SH = 10, SUB = 1f, HEAD_TOP = 7;
+
+    /** A row's label broken into lines: the main text, then the part in brackets smaller and grey. */
+    private static final class Lines {
+        String[] main, sub;
+        /** Did not fit even on the lines (the last one ends in "…"): the whole label shows as a tooltip. */
+        boolean cut;
+        String full;
+        float h;
+        float cw;
+        boolean en;
+        int gen;
+    }
+
+    private final Map<Setting, Lines> lineCache = new HashMap<Setting, Lines>();
+
     private float rowH(Setting s) {
-        if (s instanceof ModuleHeaderSetting) return 38;
-        if (s instanceof HeaderSetting) return 16;
-        return ROW;
+        if (s instanceof ModuleHeaderSetting) return 32;
+        return lines(s).h;
+    }
+
+    /** Characters a line may break after (kept at the end of the line, a space is dropped). */
+    private static final String BREAKS = " ・、,，/→=";
+
+    private static boolean wordChar(char c) {
+        return c < 128 && Character.isLetterOrDigit(c);
+    }
+
+    /** How many characters of t fit in maxW (at least 1). */
+    private static int fit(String t, float maxW, float scale) {
+        int n = 1;
+        while (n < t.length() && R.measure(t.substring(0, n + 1)) * scale <= maxW) n++;
+        return n;
+    }
+
+    /**
+     * Breaks text into at most max lines of maxW: after a space or "・"-like mark when there is one near the end of
+     * the line, never inside an English word if that can be helped. The last allowed line ends in "…" when the text
+     * still does not fit (cut[0] is set then).
+     */
+    static java.util.List<String> wrap(String t, float maxW, float scale, int max, boolean[] cut) {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        String rest = t.trim();
+        while (!rest.isEmpty()) {
+            if (R.measure(rest) * scale <= maxW) {
+                out.add(rest);
+                break;
+            }
+            if (out.size() >= max - 1) {
+                String c = rest;
+                while (c.length() > 1 && R.measure(c + "…") * scale > maxW) c = c.substring(0, c.length() - 1);
+                out.add(c.trim() + "…");
+                cut[0] = true;
+                break;
+            }
+            int n = fit(rest, maxW, scale);
+            int at = -1;
+            for (int i = n; i > Math.max(1, n * 0.45f); i--) {
+                if (BREAKS.indexOf(rest.charAt(i - 1)) >= 0) {
+                    at = i;
+                    break;
+                }
+            }
+            if (at < 0 && n < rest.length() && wordChar(rest.charAt(n - 1)) && wordChar(rest.charAt(n))) {
+                // in the middle of an English word: move the whole word to the next line if it is not too long
+                int i = n - 1;
+                while (i > 0 && wordChar(rest.charAt(i - 1))) i--;
+                if (i > n * 0.45f) at = i;
+            }
+            if (at < 0) at = n;
+            // a closing bracket or mark never starts a line
+            while (at < rest.length() && "）)」、。・".indexOf(rest.charAt(at)) >= 0 && at < n + 1) at++;
+            out.add(rest.substring(0, at).trim());
+            rest = rest.substring(at).trim();
+        }
+        if (out.isEmpty()) out.add("");
+        return out;
+    }
+
+    /**
+     * The game font draws nothing after a full-width "（" on the same line (see CosmeticsScreen), so labels are drawn
+     * with half-width brackets: "高さ（開いている時）" becomes "高さ (開いている時)".
+     */
+    static String parens(String t) {
+        if (t == null || t.indexOf('（') < 0 && t.indexOf('）') < 0) return t;
+        StringBuilder b = new StringBuilder(t.length() + 4);
+        for (int i = 0; i < t.length(); i++) {
+            char c = t.charAt(i);
+            if (c == '（') {
+                if (b.length() > 0 && b.charAt(b.length() - 1) != ' ' && b.charAt(b.length() - 1) != '(') b.append(' ');
+                b.append('(');
+            } else if (c == '）') {
+                b.append(')');
+            } else {
+                b.append(c);
+            }
+        }
+        return b.toString();
+    }
+
+    /** Splits "main（explanation）" into the two parts (without the brackets), or null when there are none. */
+    static String[] splitParen(String t) {
+        int i = -1;
+        for (int k = 1; k < t.length(); k++) {
+            char c = t.charAt(k);
+            if (c == '（' || c == '(' && t.charAt(k - 1) == ' ') {
+                i = k;
+                break;
+            }
+        }
+        if (i < 0) return null;
+        String main = t.substring(0, i).trim(), sub = t.substring(i).trim();
+        if (main.isEmpty()) return null;
+        char open = sub.charAt(0), close = open == '（' ? '）' : ')';
+        if (sub.length() > 2 && sub.charAt(sub.length() - 1) == close) sub = sub.substring(1, sub.length() - 1).trim();
+        return new String[]{main, sub};
+    }
+
+    /** The label of a row (or a section title) laid out for the current width, remembered until that changes. */
+    private Lines lines(Setting s) {
+        boolean en = Lang.english();
+        R.measure("");   // lets the width memory refresh itself first if it is due
+        boolean header = s instanceof HeaderSetting;
+        float room = Math.max(60, header ? cw() - 8 : cw() - controlW(s) - 24);
+        Lines l = lineCache.get(s);
+        if (l != null && l.cw == room && l.en == en && l.gen == R.widthGen) return l;
+        l = new Lines();
+        l.cw = room;
+        l.en = en;
+        l.gen = R.widthGen;
+        String t = parens(Lang.t(s.label));
+        l.full = t;
+        boolean[] cut = {false};
+        // a section title always puts its explanation on a grey line of its own; a row only when it is too long
+        String[] parts = header || R.measure(t) > room ? splitParen(t) : null;
+        if (parts == null && R.measure(t) <= room) {
+            l.main = new String[]{t};
+            l.sub = new String[0];
+        } else if (parts != null) {
+            l.main = wrap(parts[0], room, 1f, 2, cut).toArray(new String[0]);
+            l.sub = wrap(parts[1], room, SUB, header ? 3 : 2, cut).toArray(new String[0]);
+        } else {
+            l.main = wrap(t, room, 1f, 3, cut).toArray(new String[0]);
+            l.sub = new String[0];
+        }
+        l.cut = cut[0];
+        float text = l.main.length * LH + l.sub.length * SH;
+        l.h = header ? 4 + text + 3 : Math.max(ROW, text + 10);
+        lineCache.put(s, l);
+        return l;
+    }
+
+    /** Draws the label lines centred in a row of height h (main text, then the explanation in grey). */
+    private void drawLabel(Lines l, float x, float y, float h, int color, int subColor, float o) {
+        float bh = l.main.length * LH + l.sub.length * SH - 2;
+        float ty = y + (h - bh) / 2f;
+        for (String m : l.main) {
+            R.text(m, x, ty, R.alpha(color, o));
+            ty += LH;
+        }
+        for (String m : l.sub) {
+            R.textScaled(m, x, ty, SUB, R.alpha(subColor, o));
+            ty += SH;
+        }
+    }
+
+    /** Full text of the row under the mouse when its label had to be cut (drawn last, over everything). */
+    private String tip;
+
+    private void drawTip(int mx, int my, float o) {
+        if (tip == null) return;
+        boolean[] cut = {false};
+        java.util.List<String> ls = wrap(tip, 220, 1f, 6, cut);
+        float w = 0;
+        for (String s : ls) w = Math.max(w, R.measure(s));
+        w += 12;
+        float h = ls.size() * LH + 8;
+        float x = Math.min(mx + 8, vw - w - 4), y = Math.min(my + 10, vh - h - 4);
+        popBase(x, y, w, h, o);
+        R.roundedOutline(x, y, w, h, Ui.rad(4f), 1f, R.alpha(Ui.accentA(0x60), o));
+        for (int i = 0; i < ls.size(); i++) R.text(ls.get(i), x + 6, y + 5 + i * LH, R.alpha(Ui.text, o));
     }
 
     // ---------------------------------------------------------------- choices: side by side, or a window of tiles
@@ -248,6 +457,23 @@ public class SettingsScreen extends FzScreen {
     public static SettingsScreen devOpen(String id, GuiScreen parent) {
         for (Module m : all()) if (m.id.equals(id)) return new SettingsScreen(m, parent);
         return null;
+    }
+
+    /** A setting to bring into view (from a search in the module grid) and when it was shown, for a short flash. */
+    private Setting focusing, flash;
+    private long flashAt;
+
+    /** Opens on the page with this setting, scrolled to it, and makes it light up for a moment. */
+    public SettingsScreen focus(Setting s) {
+        int p = -1;
+        for (Setting st : module.settings) {
+            if (st instanceof dev.fzkc.fzhud.config.PageSetting) p++;
+            if (st == s) {
+                page = Math.max(0, p);
+                focusing = s;
+            }
+        }
+        return this;
     }
 
     /** Dev check: shows that page of a module with pages. */
@@ -409,11 +635,13 @@ public class SettingsScreen extends FzScreen {
         // with a window open, nothing behind it reacts to the mouse
         boolean popup = popupOpen();
         int bx = popup ? -10000 : mx, by = popup ? -10000 : my;
+        tip = null;
         drawSidebar(bx, by, o);
         drawHeader(bx, by, o);
         drawPages(bx, by, o);
         drawRows(bx, by, o);
-        if (pvW() > 0) ModulePreview.draw(module, x0() + cw() + 14, py() + 58, pvW(), H() - 66, o);
+        if (pvW() > 0) ModulePreview.draw(module, x0() + cw() + 14, tabsY(), pvW(), py() + H() - 8 - tabsY(), o);
+        if (!popup) drawTip(mx, my, o);
         if (popup) {
             float p = pop.update(1f);
             R.rounded(px(), py(), W(), H(), Ui.rad(7f), R.alpha(0x70000000, o * p));
@@ -482,10 +710,19 @@ public class SettingsScreen extends FzScreen {
     private float moveX() { return resetX() - 8 - moveW(); }
 
     private void drawHeader(int mx, int my, float o) {
-        Icons.draw(combined() ? "menu_options" : module.id, hx(), py() + 11, 20, R.alpha(module.enabled ? Ui.accent : 0xFF9DB4B8, o));
-        R.textScaled(module.name, hx() + 26, py() + 14, 1.6f, R.alpha(Ui.text, o));
-        R.text(combined() ? Lang.t(module.description)
-                : Lang.t(ModsScreen.categoryLabel(module)) + "  ·  " + Lang.t(module.description), hx(), py() + 34, R.alpha(Ui.MUTED, o));
+        Icons.draw(combined() ? "menu_options" : module.id, hx(), py() + 9, 20, R.alpha(module.enabled ? Ui.accent : 0xFF9DB4B8, o));
+        // the name gets smaller (and at last cut) when the buttons on the right leave little room
+        float nameRoom = (module instanceof HudElement && ((HudElement) module).movable() ? moveX() : resetX()) - 8 - (hx() + 26);
+        float nameScale = Math.max(1f, Math.min(1.6f, nameRoom / Math.max(1f, R.width(module.name))));
+        if (nameRoom >= 24) R.textScaled(Ui.trim(module.name, nameRoom / nameScale), hx() + 26, py() + 12 + (1.6f - nameScale) * 3f, nameScale, R.alpha(Ui.text, o));
+        // the description under the title: cut at the right edge, the whole text when the mouse is on it
+        String desc = combined() ? Lang.t(module.description)
+                : Lang.t(ModsScreen.categoryLabel(module)) + "  ·  " + Lang.t(module.description);
+        desc = parens(desc);
+        float dw = hRight() + 10 - hx();
+        String shown = Ui.trim(desc, dw);
+        R.text(shown, hx(), py() + 31, R.alpha(Ui.MUTED, o));
+        if (!shown.equals(desc) && Ui.inside(mx, my, hx(), py() + 29, dw, 11)) tip = desc;
 
         if (module.toggleable) {
             Ui.toggle(hRight() - 24, py() + 16, anim("enabled", module.enabled ? 1 : 0).update(module.enabled ? 1 : 0), o);
@@ -499,22 +736,45 @@ public class SettingsScreen extends FzScreen {
             Ui.button(moveX(), py() + 13, moveW(), 18, inWorld ? "位置を動かす" : "ワールド内で",
                     inWorld ? anim("move", 0).update(Ui.inside(mx, my, moveX(), py() + 13, moveW(), 18) ? 1 : 0) : 0f, inWorld ? o : o * 0.5f);
         }
-        R.rect(x0(), py() + 50, hRight() + 10 - x0(), 1, R.alpha(Ui.LINE, o));
+        R.rect(x0(), py() + 44, hRight() + 10 - x0(), 1, R.alpha(Ui.LINE, o));
+    }
+
+    /** Space above a row: a section title gets some room from the rows before it. */
+    private static float gapBefore(Setting s, int i) {
+        return i > 0 && s instanceof HeaderSetting && !(s instanceof ModuleHeaderSetting) ? HEAD_TOP : 0;
     }
 
     private void drawRows(int mx, int my, float o) {
+        java.util.List<Setting> vis = visible();
         float total = 0;
-        for (Setting s : visible()) total += rowH(s) + 4;
+        float focusAt = -1;
+        for (int i = 0; i < vis.size(); i++) {
+            total += gapBefore(vis.get(i), i);
+            if (vis.get(i) == focusing) focusAt = total;
+            total += rowH(vis.get(i)) + GAP;
+        }
+        if (focusing != null) {
+            // straight to the searched setting, a little of the row before it still showing
+            if (focusAt >= 0) {
+                scrollTarget = Math.max(0, focusAt - 24);
+                scroll.snap(Math.max(0, Math.min(Math.max(0, total - ch()), scrollTarget)));
+                flash = focusing;
+                flashAt = System.currentTimeMillis();
+            }
+            focusing = null;
+        }
         float maxScroll = Math.max(0, total - ch());
         scrollTarget = Math.max(0, Math.min(maxScroll, scrollTarget));
         float sc = scroll.update(scrollTarget);
 
         Ui.scissor(x0() - 2, y0() - 4, cw() + 4, ch() + 4);
         float y = y0() - sc;
-        for (Setting s : visible()) {
+        for (int i = 0; i < vis.size(); i++) {
+            Setting s = vis.get(i);
+            y += gapBefore(s, i);
             float h = rowH(s);
             if (y + h >= y0() - 4 && y <= y0() + ch()) drawRow(s, y, h, mx, my, o);
-            y += h + 4;
+            y += h + GAP;
         }
         if (visible().isEmpty()) {
             R.textCentered("この機能に設定はありません", x0() + cw() / 2f, y0() + 30, R.alpha(Ui.MUTED, o));
@@ -531,73 +791,90 @@ public class SettingsScreen extends FzScreen {
         if (s instanceof ModuleHeaderSetting) {
             // a module inside the combined page: icon, name, description and its own switch
             Module m = ((ModuleHeaderSetting) s).module;
-            float top = y + 8;
+            float top = y + 6;
             Icons.draw(m.id, x0() + 2, top + 2, 14, R.alpha(m.enabled ? Ui.accent : 0xFF9DB4B8, o));
             R.textScaled(m.name, x0() + 22, top + 2, 1.25f, R.alpha(Ui.text, o));
             float nx = x0() + 22 + R.width(m.name) * 1.25f + 8;
-            R.text(Ui.trim(m.description, Math.max(20, right() - 40 - nx)), nx, top + 4, R.alpha(Ui.MUTED, o));
+            R.text(Ui.trim(parens(Lang.t(m.description)), Math.max(20, right() - 40 - nx)), nx, top + 4, R.alpha(Ui.MUTED, o));
             if (m.toggleable) {
                 Ui.toggle(right() - 24, top + 2, switchAnim(s, m.enabled ? 1 : 0).update(m.enabled ? 1 : 0), o);
             }
             R.rect(x0(), y + h - 3, cw(), 1, R.alpha(Ui.accentA(0x40), o));
             return;
         }
+        boolean over = Ui.inside(mx, my, x0(), y, cw(), h) && my >= y0() && my < y0() + ch();
+        Lines l = lines(s);
+        if (over && l.cut) tip = l.full;
         if (s instanceof HeaderSetting) {
-            // section title: accent text with a thin line after it
-            R.text(s.label, x0() + 2, y + 6, R.alpha(Ui.accent, o));
-            float lx = x0() + 10 + R.width(s.label);
-            if (lx < x0() + cw()) R.rect(lx, y + 10, x0() + cw() - lx, 1, R.alpha(Ui.accentA(0x30), o));
+            // section title: accent text with a thin line after it; the part in brackets on a grey line under it
+            float ty = y + 4;
+            for (String t : l.main) {
+                R.text(t, x0() + 2, ty, R.alpha(Ui.accent, o));
+                ty += LH;
+            }
+            float lx = x0() + 10 + R.measure(l.main[l.main.length - 1]);
+            if (lx < x0() + cw()) R.rect(lx, ty - LH + 4, x0() + cw() - lx, 1, R.alpha(Ui.accentA(0x30), o));
+            for (String t : l.sub) {
+                R.textScaled(t, x0() + 2, ty, SUB, R.alpha(Ui.MUTED, o));
+                ty += SH;
+            }
             return;
         }
-        boolean over = Ui.inside(mx, my, x0(), y, cw(), ROW) && my >= y0() && my < y0() + ch();
         float hv = anim(s, 0).update(over || s == draggingSlider ? 1 : 0);
         Ui.card(x0(), y, cw(), h, hv, -1f, o);
         float rx = right();
-        R.text(Ui.trim(dev.fzkc.fzhud.util.Lang.t(s.label), Math.max(40, rx - controlW(s) - 12 - (x0() + 10))), x0() + 10, y + 10, R.alpha(Ui.text, o));
+        drawLabel(l, x0() + 10, y, h, Ui.text, Ui.MUTED, o);
+        long since = System.currentTimeMillis() - flashAt;
+        if (s == flash && since < 1600) {
+            float f = since < 1000 ? 1f : 1f - (since - 1000) / 600f;
+            R.roundedOutline(x0(), y, cw(), h, Ui.rad(5f), 1.5f, R.alpha(Ui.accent, o * f));
+        }
+        // the controls sit in the middle of the row, however tall it is
+        float cy = y + h / 2f;
 
         if (s instanceof BoolSetting) {
             BoolSetting b = (BoolSetting) s;
-            Ui.toggle(rx - 24, y + 8, switchAnim(s, b.get() ? 1 : 0).update(b.get() ? 1 : 0), o);
+            Ui.toggle(rx - 24, cy - 6, switchAnim(s, b.get() ? 1 : 0).update(b.get() ? 1 : 0), o);
         } else if (s instanceof SliderSetting) {
             SliderSetting sl = (SliderSetting) s;
             float sw = sliderW();
-            Ui.slider(rx - sw, y + 8, sw, (float) sl.fraction(), hv, o);
+            Ui.slider(rx - sw, cy - 6, sw, (float) sl.fraction(), hv, o);
             String v = sl.display();
             float pw = Math.max(40, R.width(v) + 12);
-            R.rounded(rx - sw - 10 - pw, y + 6, pw, 16, 3f, R.alpha(0xFF0A1114, o));
-            R.textCentered(v, rx - sw - 10 - pw / 2f, y + 10, R.alpha(Ui.accent, o));
+            R.rounded(rx - sw - 10 - pw, cy - 8, pw, 16, 3f, R.alpha(0xFF0A1114, o));
+            R.textCentered(v, rx - sw - 10 - pw / 2f, cy - 4, R.alpha(Ui.accent, o));
         } else if (s instanceof ChoiceSetting) {
             ChoiceSetting c = (ChoiceSetting) s;
             if (inline(c)) {
                 // every option side by side: click the one you want
                 float[] ws = segWidths(c);
                 float x = rx - segTotal(c);
-                R.rounded(x, y + 4, segTotal(c), 20, Ui.rad(5f), R.alpha(Ui.light() ? 0x14000000 : 0x40000000, o));
+                R.rounded(x, cy - 9, segTotal(c), 18, Ui.rad(5f), R.alpha(Ui.light() ? 0x14000000 : 0x40000000, o));
                 x += 2;
                 for (int i = 0; i < ws.length; i++) {
                     boolean sel = i == c.index;
-                    boolean on = over && Ui.inside(mx, my, x, y + 6, ws[i], 16);
+                    boolean on = over && Ui.inside(mx, my, x, cy - 7, ws[i], 14);
                     float t = anim(c.options[i] + "#" + c.key, 0).update(on ? 1 : 0);
-                    if (sel) R.rounded(x, y + 6, ws[i], 16, Ui.rad(4f), R.alpha(Ui.accentA(0x55), o));
-                    else if (t > 0.01f) R.rounded(x, y + 6, ws[i], 16, Ui.rad(4f), R.alpha((int) (0x22 * t) << 24 | 0xFFFFFF, o));
-                    if (sel) R.roundedOutline(x, y + 6, ws[i], 16, Ui.rad(4f), 1f, R.alpha(Ui.accent, o));
-                    R.textCentered(c.options[i], x + ws[i] / 2f, y + 10, R.alpha(sel ? Ui.text : Ui.textA(0xA0), o));
+                    if (sel) R.rounded(x, cy - 7, ws[i], 14, Ui.rad(4f), R.alpha(Ui.accentA(0x55), o));
+                    else if (t > 0.01f) R.rounded(x, cy - 7, ws[i], 14, Ui.rad(4f), R.alpha((int) (0x22 * t) << 24 | 0xFFFFFF, o));
+                    if (sel) R.roundedOutline(x, cy - 7, ws[i], 14, Ui.rad(4f), 1f, R.alpha(Ui.accent, o));
+                    R.textCentered(c.options[i], x + ws[i] / 2f, cy - 4, R.alpha(sel ? Ui.text : Ui.textA(0xA0), o));
                     x += ws[i] + SEG_GAP;
                 }
             } else {
                 // the current option; a click shows all of them in a window
                 float bw = dropW(c);
                 boolean on = over && mx >= rx - bw;
-                Ui.button(rx - bw, y + 5, bw, 18, "", Math.max(hv * 0.5f, on ? 1f : 0f) * (choiceOpen == c ? 1f : 0.8f), o);
+                Ui.button(rx - bw, cy - 8, bw, 16, "", Math.max(hv * 0.5f, on ? 1f : 0f) * (choiceOpen == c ? 1f : 0.8f), o);
                 dev.fzkc.fzhud.hud.Crosshair pic = picture(c);
                 float tx = rx - bw + 9;
                 if (pic != null) {
                     // the chosen crosshair next to its name
-                    pic.drawType(c.index, rx - bw + 15, y + 14, 0.65f, o);
+                    pic.drawType(c.index, rx - bw + 15, cy, 0.65f, o);
                     tx += 16;
                 }
-                R.text(Ui.trim(c.display(), bw - 30 - (tx - (rx - bw + 9))), tx, y + 10, R.alpha(Ui.text, o));
-                chevron(rx - 12, y + 12, R.alpha(choiceOpen == c ? Ui.accent : Ui.textA(0xB0), o));
+                R.text(Ui.trim(c.display(), bw - 30 - (tx - (rx - bw + 9))), tx, cy - 4, R.alpha(Ui.text, o));
+                chevron(rx - 12, cy - 1, R.alpha(choiceOpen == c ? Ui.accent : Ui.textA(0xB0), o));
             }
         } else if (s instanceof TextSetting) {
             TextSetting ts = (TextSetting) s;
@@ -610,20 +887,20 @@ public class SettingsScreen extends FzScreen {
             boolean asTyped = ts == dev.fzkc.fzhud.Modules.nameHiderExtra;   // the names to hide, not hidden here
             if (asTyped) dev.fzkc.fzhud.feature.NameHider.raw(true);
             try {
-                Ui.textBox(rx - textW(), y + 5, textW(), 18, text,
+                Ui.textBox(rx - textW(), cy - 8, textW(), 16, text,
                         "クリックして入力（右クリックで消去）", focused, caret, o);
             } finally {
                 if (asTyped) dev.fzkc.fzhud.feature.NameHider.raw(false);
             }
         } else if (s instanceof ColorSetting) {
-            drawColorRow((ColorSetting) s, y, rx, mx, my, o);
+            drawColorRow((ColorSetting) s, cy, rx, mx, my, o);
         } else if (s instanceof dev.fzkc.fzhud.config.PixelGridSetting) {
             // a small picture of the hand-made crosshair and the button that opens the editor
             dev.fzkc.fzhud.config.PixelGridSetting pg = (dev.fzkc.fzhud.config.PixelGridSetting) s;
             float bw = gridBtnW();
-            boolean on = over && Ui.within(mx, my, rx - bw, y + 5, bw, 18);
-            Ui.button(rx - bw, y + 5, bw, 18, "作る・編集", Math.max(hv * 0.5f, on ? 1f : 0f), o);
-            float cell = 18f / pg.size, tx = rx - bw - 8 - 18, ty = y + 5;
+            boolean on = over && Ui.within(mx, my, rx - bw, cy - 9, bw, 18);
+            Ui.button(rx - bw, cy - 9, bw, 18, "作る・編集", Math.max(hv * 0.5f, on ? 1f : 0f), o);
+            float cell = 18f / pg.size, tx = rx - bw - 8 - 18, ty = cy - 9;
             R.rect(tx - 1, ty - 1, 20, 20, R.alpha(0xFF0A1012, o));
             for (int gy = 0; gy < pg.size; gy++) {
                 for (int gx = 0; gx < pg.size; gx++) {
@@ -655,15 +932,15 @@ public class SettingsScreen extends FzScreen {
         return Math.max(R.width(c.hex()), R.width("クロマ")) + 8 + 28 + 8;
     }
 
-    /** The row only shows the colour; a click opens the colour window (picker, HEX, chroma, presets). */
-    private void drawColorRow(ColorSetting c, float y, float rx, int mx, int my, float o) {
+    /** The row only shows the colour (cy = middle of the row); a click opens the colour window (picker, HEX, chroma, presets). */
+    private void drawColorRow(ColorSetting c, float cy, float rx, int mx, int my, float o) {
         float sx = rx - 26;
-        boolean on = colorOpen == c || (Ui.inside(mx, my, rx - colorCtlW(c), y + 4, colorCtlW(c), 20) && my >= y0() && my < y0() + ch());
-        R.rounded(sx - 1, y + 4, 28, 20, 4f, R.alpha(0xFF0A1114, o));
-        R.rounded(sx + 1, y + 6, 24, 16, 3f, R.alpha(c.get(), o));
-        R.roundedOutline(sx + 1, y + 6, 24, 16, 3f, 1f, R.alpha(on ? Ui.accent : 0x80FFFFFF, o));
+        boolean on = colorOpen == c || (Ui.inside(mx, my, rx - colorCtlW(c), cy - 9, colorCtlW(c), 18) && my >= y0() && my < y0() + ch());
+        R.rounded(sx - 1, cy - 9, 28, 18, 4f, R.alpha(0xFF0A1114, o));
+        R.rounded(sx + 1, cy - 7, 24, 14, 3f, R.alpha(c.get(), o));
+        R.roundedOutline(sx + 1, cy - 7, 24, 14, 3f, 1f, R.alpha(on ? Ui.accent : 0x80FFFFFF, o));
         String txt = c.chroma ? "クロマ" : c.hex();
-        R.text(txt, sx - 8 - R.width(txt), y + 10, c.chroma ? R.alpha(R.CHROMA, o) : R.alpha(on ? Ui.text : Ui.textA(0xB0), o));
+        R.text(txt, sx - 8 - R.width(txt), cy - 4, c.chroma ? R.alpha(R.CHROMA, o) : R.alpha(on ? Ui.text : Ui.textA(0xB0), o));
     }
 
     /** The window with every option of a choice as a tile. */
@@ -841,10 +1118,10 @@ public class SettingsScreen extends FzScreen {
             EditScreen.openFrom(mc, this, parent);   // back to the editor it came from, so screens do not pile up
             return;
         }
-        if (!pages().isEmpty() && my >= py() + 56 && my < py() + 74) {
+        if (!pages().isEmpty() && my >= tabsY() && my < tabsY() + pageBarH()) {
             float[][] tabs = pageTabs();
             for (int i = 0; i < tabs.length; i++) {
-                if (mx >= tabs[i][0] && mx < tabs[i][0] + tabs[i][1] && i != page) {
+                if (Ui.within(mx, my, tabs[i][0], tabs[i][1], tabs[i][2], TAB_H) && i != page) {
                     UiSound.hit();
                     page = i;
                     scrollTarget = 0;
@@ -856,20 +1133,24 @@ public class SettingsScreen extends FzScreen {
         if (my < y0() || my >= y0() + ch()) return;
 
         float y = y0() - scroll.value;
-        for (Setting s : visible()) {
+        java.util.List<Setting> vis = visible();
+        for (int i = 0; i < vis.size(); i++) {
+            Setting s = vis.get(i);
+            y += gapBefore(s, i);
             float rh = rowH(s);
             if (my >= y && my < y + rh && mx >= x0() && mx < x0() + cw()) {
-                clickRow(s, y, mx, my, button, wasEditing);
+                clickRow(s, y, rh, mx, my, button, wasEditing);
                 return;
             }
-            y += rh + 4;
+            y += rh + GAP;
         }
     }
 
-    private void clickRow(Setting s, float y, int mx, int my, int button, Setting wasEditing) {
+    private void clickRow(Setting s, float y, float h, int mx, int my, int button, Setting wasEditing) {
+        float cy = y + h / 2f;
         if (s instanceof ModuleHeaderSetting) {
             Module m = ((ModuleHeaderSetting) s).module;
-            if (button == 0 && m.toggleable && Ui.inside(mx, my, right() - 30, y + 6, 34, 20)) {
+            if (button == 0 && m.toggleable && Ui.inside(mx, my, right() - 30, y + 4, 34, 20)) {
                 m.enabled = !m.enabled;
                 if (!m.enabled) UiSound.cancel();
             }
@@ -899,7 +1180,7 @@ public class SettingsScreen extends FzScreen {
                 float[] ws = segWidths(c);
                 float x = rx - segTotal(c) + 2;
                 for (int i = 0; i < ws.length; i++) {
-                    if (Ui.within(mx, my, x, y + 6, ws[i], 16)) {
+                    if (Ui.within(mx, my, x, cy - 7, ws[i], 14)) {
                         if (i != c.index) select(c, i);
                         return;
                     }

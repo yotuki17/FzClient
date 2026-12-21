@@ -41,9 +41,9 @@ public final class Presets {
         if (m == Modules.language) return true;
         // API keys never go into a code someone else could load
         if (s instanceof dev.fzkc.fzhud.config.TextSetting && ((dev.fzkc.fzhud.config.TextSetting) s).secret) return true;
-        // the relay webhook URL (and its switch) only works for its owner and must never be shared
-        return m == Modules.chat && (s.key.equals("deeplkey") || s.key.equals("mentionwords")
-                || s.key.equals("relayurl") || s.key.equals("relay"));
+        // the Discord relay (webhook URL and its switches) only works for its owner and must never be shared
+        if (m == Modules.relay) return true;
+        return m == Modules.translate && s.key.equals("deeplkey") || m == Modules.chatAlerts && s.key.equals("mentionwords");
     }
 
     private static List<Module> all() {
@@ -120,8 +120,11 @@ public final class Presets {
         ByteArrayOutputStream body = new ByteArrayOutputStream();
         int count = 0;
         ByteArrayOutputStream entries = new ByteArrayOutputStream();
+        // marks a code made after Chat and Overlay were split (see parse2): older versions skip the unknown entry
+        header(entries, SPLIT_MARK, T_ON);
+        count++;
         for (Module m : all()) {
-            if (m == Modules.language) continue;
+            if (m == Modules.language || m == Modules.relay) continue;
             if (m.toggleable && m.enabled != m.defaultEnabled) {
                 header(entries, "m:" + m.id, m.enabled ? T_ON : T_OFF);
                 count++;
@@ -208,9 +211,38 @@ public final class Presets {
             byte[] raw = inflate(Base64.getUrlDecoder().decode(code.substring(PREFIX.length())));
             JsonElement e = new JsonParser().parse(new String(raw, UTF8));
             if (!e.isJsonObject() || !e.getAsJsonObject().has("v")) return null;
-            return e.getAsJsonObject();
+            JsonObject root = e.getAsJsonObject();
+            // FZ1 codes are all from before the split
+            if (root.has("m") && root.get("m").isJsonObject()) legacySplit(root.getAsJsonObject("m"), true);
+            return root;
         } catch (Exception ex) {
             return null;
+        }
+    }
+
+    /** Entry in every code made after Chat and Overlay were split into more modules (2.0.7). */
+    static final String SPLIT_MARK = "fmt:split1";
+
+    /**
+     * A code from before the split: Chat OFF (or Overlay OFF) also turned off what is now Translate, Chat Alerts,
+     * Recruit Pickup, Discord Relay (or Cheat Detection), so those get OFF too. With moveSettings (FZ1 JSON codes)
+     * the moved settings are carried from the old module to the new one as well.
+     */
+    static void legacySplit(JsonObject mods, boolean moveSettings) {
+        for (String[] row : Config.SPLIT) {
+            JsonElement oe = mods.get(row[1]);
+            if (oe == null || !oe.isJsonObject()) continue;
+            JsonObject old = oe.getAsJsonObject();
+            JsonObject nw = mods.has(row[0]) && mods.get(row[0]).isJsonObject() ? mods.getAsJsonObject(row[0]) : new JsonObject();
+            JsonElement en = old.get("e");
+            if (en != null && en.isJsonPrimitive() && !en.getAsBoolean() && !nw.has("e")) nw.addProperty("e", false);
+            if (moveSettings && old.has("s") && old.get("s").isJsonObject()) {
+                JsonObject os = old.getAsJsonObject("s");
+                JsonObject ns = nw.has("s") && nw.get("s").isJsonObject() ? nw.getAsJsonObject("s") : new JsonObject();
+                for (int k = 2; k < row.length; k++) if (os.has(row[k]) && !ns.has(row[k])) ns.add(row[k], os.get(row[k]));
+                if (ns.entrySet().size() > 0) nw.add("s", ns);
+            }
+            if (nw.entrySet().size() > 0) mods.add(row[0], nw);
         }
     }
 
@@ -229,6 +261,19 @@ public final class Presets {
             byHash.put(hash21("m:" + m.id), new Object[]{m, null});
             for (Setting st : m.settings) byHash.put(hash21(m.id + "." + st.key), new Object[]{m, st});
         }
+        // codes from before the split name the moved settings by their old module ("chat.trmode"): same setting
+        for (String[] row : Config.SPLIT) {
+            Module nw = null;
+            for (Module m : all()) if (m.id.equals(row[0])) nw = m;
+            if (nw == null) continue;
+            for (int k = 2; k < row.length; k++) {
+                for (Setting st : nw.settings) {
+                    int h = hash21(row[1] + "." + st.key);
+                    if (st.key.equals(row[k]) && !byHash.containsKey(h)) byHash.put(h, new Object[]{nw, st});
+                }
+            }
+        }
+        boolean split = false;
         java.util.Map<Integer, HudElement> posByHash = new java.util.HashMap<>();
         for (HudElement el : FzHud.elements) posByHash.put(hash21("p:" + el.id), el);
 
@@ -270,6 +315,7 @@ public final class Presets {
                 }
                 default: break;
             }
+            if ((h >>> 3) == hash21(SPLIT_MARK)) split = true;
             if (target == null) continue; // a setting this version doesn't have: skipped
             Module m = (Module) target[0];
             JsonObject mo = mods.has(m.id) ? mods.getAsJsonObject(m.id) : new JsonObject();
@@ -282,6 +328,7 @@ public final class Presets {
                 so.add(((Setting) target[1]).key, value);
             }
         }
+        if (!split) legacySplit(mods, false);
         root.add("m", mods);
         JsonObject pos = new JsonObject();
         int pc = at[0] < body.length ? readVarint(body, at) : 0;
@@ -326,7 +373,7 @@ public final class Presets {
     public static void apply(JsonObject root) {
         JsonObject mods = root.has("m") ? root.getAsJsonObject("m") : new JsonObject();
         for (Module m : all()) {
-            if (m == Modules.language) continue;
+            if (m == Modules.language || m == Modules.relay) continue;
             JsonObject o = mods.has(m.id) ? mods.getAsJsonObject(m.id) : new JsonObject();
             if (m.toggleable) m.enabled = o.has("e") ? o.get("e").getAsBoolean() : m.defaultEnabled;
             JsonObject st = o.has("s") ? o.getAsJsonObject("s") : new JsonObject();

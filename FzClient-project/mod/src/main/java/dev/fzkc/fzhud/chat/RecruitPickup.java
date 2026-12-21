@@ -253,7 +253,7 @@ public class RecruitPickup {
             Modules.recruitOn.value = !Modules.recruitOn.value;
             dev.fzkc.fzhud.Config.save();
             boolean any = Modules.recruit2.get() || Modules.recruit3.get() || Modules.recruit4.get();
-            String hint = !Modules.chat.enabled ? " §e" + Lang.t("（Chat がオフなので動きません）")
+            String hint = !Modules.recruit.enabled ? " §e" + Lang.t("（設定の「Recruit Pickup」自体がOFFなので動きません）")
                     : !any ? " §e" + Lang.t("（拾う人数を設定で選んでね）") : "";
             notice(mc, Modules.recruitOn.value
                     ? "§a" + Lang.t("募集拾いをオンにしました") + hint

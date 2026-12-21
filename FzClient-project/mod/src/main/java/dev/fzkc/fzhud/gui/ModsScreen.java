@@ -174,13 +174,34 @@ public class ModsScreen extends FzScreen {
         String q = query.trim().toLowerCase();
         List<Module> out = new ArrayList<Module>();
         visibleCache = out;
+        searchHit.clear();
         for (Module m : all()) {
             if (!inCat(m, cat, !q.isEmpty())) continue;
             if (!q.isEmpty() && !m.name.toLowerCase().contains(q) && !m.description.toLowerCase().contains(q)
-                    && !dev.fzkc.fzhud.util.Lang.t(m.description).toLowerCase().contains(q)) continue;
+                    && !dev.fzkc.fzhud.util.Lang.t(m.description).toLowerCase().contains(q)) {
+                // not in the name or description: maybe one of its settings is meant ("deepl", "翻訳先")
+                dev.fzkc.fzhud.config.Setting hit = settingHit(m, q);
+                if (hit == null) continue;
+                searchHit.put(m, hit);
+            }
             out.add(m);
         }
         return out;
+    }
+
+    /** Cards found through one of their settings, and that setting (shown on the card, opened by 設定). */
+    private final Map<Module, dev.fzkc.fzhud.config.Setting> searchHit = new HashMap<Module, dev.fzkc.fzhud.config.Setting>();
+
+    /** The first setting of a module whose label (in either language) has the search text, or null. */
+    private static dev.fzkc.fzhud.config.Setting settingHit(Module m, String q) {
+        dev.fzkc.fzhud.config.Setting header = null;
+        for (dev.fzkc.fzhud.config.Setting s : m.settings) {
+            if (s instanceof dev.fzkc.fzhud.config.PageSetting || s instanceof dev.fzkc.fzhud.config.ModuleHeaderSetting) continue;
+            if (!s.label.toLowerCase().contains(q) && !dev.fzkc.fzhud.util.Lang.t(s.label).toLowerCase().contains(q)) continue;
+            if (!(s instanceof dev.fzkc.fzhud.config.HeaderSetting)) return s;
+            if (header == null) header = s;
+        }
+        return header;
     }
 
     private static int[] counts;
@@ -350,6 +371,7 @@ public class ModsScreen extends FzScreen {
         scrollTarget = Math.max(0, Math.min(maxScroll, scrollTarget));
         float sc = scroll.update(scrollTarget);
 
+        tip = null;
         Ui.scissor(x0() - 2, y0(), cw() + 4, ch());
         for (int i = 0; i < list.size(); i++) {
             Module m = list.get(i);
@@ -365,7 +387,19 @@ public class ModsScreen extends FzScreen {
 
             Icons.draw(m.id, x + 10, y + 7, 13, R.alpha(R.lerpColor(0xFF9DB4B8, Ui.accent, t), o));
             R.textScaled(m.name, x + 28, y + 9, 1.15f, R.alpha(Ui.text, o));
-            R.text(Ui.trim(m.description, cardW() - 20), x + 10, y + 24, R.alpha(Ui.MUTED, o));
+            dev.fzkc.fzhud.config.Setting hit = searchHit.get(m);
+            if (hit != null) {
+                // found through a setting: show which one instead of the description
+                String hl = Ui.trim("› " + SettingsScreen.parens(dev.fzkc.fzhud.util.Lang.t(hit.label)), cardW() - 20);
+                R.text(hl, x + 10, y + 24, R.alpha(Ui.accentA(0xD0), o));
+                if (over && hl.endsWith("…")) tip = SettingsScreen.parens(dev.fzkc.fzhud.util.Lang.t(hit.label));
+            } else {
+                String full = SettingsScreen.parens(dev.fzkc.fzhud.util.Lang.t(m.description));
+                String d = Ui.trim(full, cardW() - 20);
+                R.text(d, x + 10, y + 24, R.alpha(Ui.MUTED, o));
+                // a cut description shows whole while the mouse is on the card
+                if (over && !d.equals(full)) tip = full;
+            }
             if (m.toggleable) {
                 Ui.toggle(x + 10, y + CARD_H() - 20, t, o);
                 R.text(m.enabled ? "ON" : "OFF", x + 40, y + CARD_H() - 18, R.alpha(m.enabled ? Ui.accent : Ui.MUTED, o));
@@ -386,7 +420,26 @@ public class ModsScreen extends FzScreen {
             float barY = y0() + (ch() - barH) * (sc / maxScroll);
             R.rounded(x0() + cw() + 7, barY, 3, barH, 1.5f, R.alpha(Ui.light() ? 0x50000000 : 0x70FFFFFF, o));
         }
+        drawTip(mx, my, o);
         Decoration.corner(vw, vh, o);
+    }
+
+    /** The whole text of something cut short under the mouse (drawn last, over the cards). */
+    private String tip;
+
+    private void drawTip(int mx, int my, float o) {
+        if (tip == null) return;
+        boolean[] cut = {false};
+        List<String> ls = SettingsScreen.wrap(tip, 220, 1f, 6, cut);
+        float w = 0;
+        for (String s : ls) w = Math.max(w, R.measure(s));
+        w += 12;
+        float h = ls.size() * 10 + 8;
+        float x = Math.min(mx + 8, vw - w - 4), y = Math.min(my + 10, vh - h - 4);
+        int bg = Ui.light() ? Ui.FLAT_BG : Glass.on() ? 0xFF10181B : Ui.panelShade(0f, 0xFF);
+        R.rounded(x, y, w, h, Ui.rad(4f), R.alpha(0xFF000000 | bg, o));
+        R.roundedOutline(x, y, w, h, Ui.rad(4f), 1f, R.alpha(Ui.accentA(0x60), o));
+        for (int i = 0; i < ls.size(); i++) R.text(ls.get(i), x + 6, y + 5 + i * 10, R.alpha(Ui.text, o));
     }
 
     @Override
@@ -434,7 +487,9 @@ public class ModsScreen extends FzScreen {
             float y = y0() + 4 + (i / cols()) * (CARD_H() + GAP()) - scroll.value;
             if (!Ui.inside(mx, my, x, y, cardW(), CARD_H())) continue;
             if (!m.settings.isEmpty() && (!m.toggleable || Ui.inside(mx, my, x + cardW() - 54, y + CARD_H() - 22, 46, 16))) {
-                mc.displayGuiScreen(new SettingsScreen(m, this));
+                SettingsScreen s = new SettingsScreen(m, this);
+                if (searchHit.containsKey(m)) s.focus(searchHit.get(m));   // straight to the setting that was found
+                mc.displayGuiScreen(s);
             } else if (m.toggleable) {
                 m.enabled = !m.enabled;
                 if (!m.enabled) UiSound.cancel();

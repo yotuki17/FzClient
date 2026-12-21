@@ -97,6 +97,8 @@ public final class PartyWarp {
             String s = EnumChatFormatting.getTextWithoutFormattingCodes(flines[i]).trim();
             if (s.startsWith("You are not currently in a party")) {
                 askedAt = 0;   // no party: nothing to do
+                // the answer is hidden, so KnownNames never sees it: forget an old party here (Party Callout trusts the list)
+                KnownNames.setParty(java.util.Collections.<String>emptyList());
                 return true;
             }
             boolean isLeader = s.startsWith("Party Leader:");

@@ -213,6 +213,7 @@ public class FzHud {
         if (dev.fzkc.fzhud.util.DevTest.MODE != null) FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.util.DevTest());
         if (dev.fzkc.fzhud.util.Perf.ON) { Object probe = new dev.fzkc.fzhud.util.PerfProbe(); FMLCommonHandler.instance().bus().register(probe); MinecraftForge.EVENT_BUS.register(probe); }
         FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.feature.Requeue());   // /rq joins the same game again
+        FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.feature.WorldSwapHold());   // with shaders: no shader reload for the stand-in world of a server move
         MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.feature.HypixelCleanup());   // boss bar, lobby lines... (titles: MixinNetHandlerPlayClient)
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.feature.Requeue.Command());
         FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.feature.Watchlist());   // tells you when a player you picked is here
@@ -256,6 +257,7 @@ public class FzHud {
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.billiards.net.BilliardInvites.Command());
         MinecraftForge.EVENT_BUS.register(new CommandSuggest());
         MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.chat.Romaji());   // romaji typed in the chat goes out as Japanese
+        net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.chat.RomajiDict.Command());   // /jdict add|keep|remove|list|open: words the romaji conversion uses as written
         dev.fzkc.fzhud.chat.KnownNames knownNames = new dev.fzkc.fzhud.chat.KnownNames();   // names for the command suggestions
         MinecraftForge.EVENT_BUS.register(knownNames);
         FMLCommonHandler.instance().bus().register(knownNames);   // its tick: saves the names a few seconds after a change
@@ -284,6 +286,7 @@ public class FzHud {
         dev.fzkc.fzhud.stats.ChatStats chatStats = new dev.fzkc.fzhud.stats.ChatStats();   // lobby chat stats, tag warnings, denick by numbers
         MinecraftForge.EVENT_BUS.register(chatStats);
         FMLCommonHandler.instance().bus().register(chatStats);
+        FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.stats.PartyCallout());   // the one team to go for, in party chat at the Bed Wars start
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.stats.StatsCommand());
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.stats.Denick.NameCommand());
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.stats.StatsCommand.RefreshCommand());

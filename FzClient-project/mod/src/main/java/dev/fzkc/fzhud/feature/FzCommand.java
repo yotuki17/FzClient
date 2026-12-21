@@ -31,6 +31,7 @@ public class FzCommand extends CommandBase {
             {"/watch", "<add|remove|note|list|import> [名前] [メモ]", "ウォッチリスト・選んだ人がロビーや試合にいたら知らせる・タブと /pv に [WL]"},
             {"/tagignore", "<add|remove|list> [名前]", "その人のタグ通知を出さない（/pv では出る）"},
             {"/tr", "[en|ja|ko|zh|...] メッセージ", "メッセージを翻訳して送る"},
+            {"/jdict", "<add|keep|remove|list|open> [打つ字] [変換後]", "ローマ字変換の辞書（例: /jdict add kusa 草）"},
             {"/fzlink", "<6桁のコード>", "Discord の FzClient bot と連携する"},
             {"/fzrelay", "test", "Party Relay を試す・Discord の Webhook"},
             {"/fzhistory", "[chat]", "最近使ったコマンド・chat なら送ったメッセージ"},

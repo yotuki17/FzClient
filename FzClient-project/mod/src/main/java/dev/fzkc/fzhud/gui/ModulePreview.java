@@ -46,6 +46,16 @@ final class ModulePreview {
     private static int fxTick;
     private static String fxAura = "";
 
+    /**
+     * Whether the preview shows a real picture of this module (a HUD element, the player, a block, the held item).
+     * Other modules would only get a list of their values there, so the settings screen gives that room to the
+     * settings instead. HUD elements count even while they have nothing to show, so the layout does not jump.
+     */
+    static boolean visual(Module m) {
+        return m instanceof HudElement || m == Modules.cosmetics || m == Modules.skinLayers || m == Modules.hitbox
+                || m == Modules.nametags || m == Modules.blockOutline || m == Modules.itemPos;
+    }
+
     static void draw(Module m, float x, float y, float w, float h, float o) {
         Ui.scissor(x, y, w, h);
         panorama(x, y, w, h, o);

@@ -27,6 +27,7 @@ public class DevTest {
         if (event.phase == TickEvent.Phase.START && "chunks".equals(MODE)) ChunkBench.frame();
         if (event.phase == TickEvent.Phase.START && "perfprof".equals(MODE)) PerfScene.frame(event.renderTickTime);
         if ("itemcache".equals(MODE)) ItemCacheTest.frame(event);
+        if ("worldhitch".equals(MODE)) WorldHitchTest.frame(event);
     }
 
     @SubscribeEvent
@@ -142,10 +143,15 @@ public class DevTest {
         else if ("recruit2".equals(MODE)) recruit2(mc, w);
         else if ("autogl".equals(MODE)) AutoGlTest.tick(mc, w);
         else if ("srvswitch".equals(MODE)) ServerSwitchTest.tick(mc, w);   // Esc menu: switch server
+        else if ("worldhitch".equals(MODE)) WorldHitchTest.tick(mc, w);   // stalls when the server moves you to another world
+        else if ("romajidict".equals(MODE)) RomajiDictTest.tick(mc, w);   // the romaji conversion's own dictionary (Google stubbed)
         else if ("hychat".equals(MODE)) HyChatTest.tick(mc, w);
         else if ("hudlink".equals(MODE)) HudLinkTest.tick(mc, w);   // the launcher drawing the VC HUDs (fake launcher)
         else if ("mellowgap".equals(MODE)) MellowGapTest.tick(mc, w);   // the features added after comparing with Mellow
         else if ("startlist".equals(MODE)) StartListTest.tick(mc, w);   // the game start list: late teams, Duels, no teams, tags without stats
+        else if ("pcallout".equals(MODE)) PartyCalloutTest.tick(mc, w);   // party callout: one team named in party chat at made-up Bed Wars starts
+        else if ("settingslook".equals(MODE)) SettingsLookTest.tick(mc, w);   // pictures of the settings screen and the module grid
+        else if ("splitmig".equals(MODE)) SplitMigrationTest.tick(mc, w);   // Chat / Overlay split: saved values, old preset codes, module switches
         else if ("hudreal".equals(MODE)) HudRealTest.tick(mc, w);   // the same with the real launcher (its link from stdin)
         else if ("levelhead".equals(MODE)) levelhead(mc, w);
         else if (MODE.startsWith("bil")) dev.fzkc.fzhud.billiards.BilliardDevTest.tick(mc, w, MODE);   // billiards, bilgate
@@ -201,7 +207,7 @@ public class DevTest {
         }
     }
 
-    private boolean teamChatBefore, teamBadgeBefore;
+    private boolean teamChatBefore, teamAlertsBefore, teamBadgeBefore;
 
     /** Puts you into a made-up scoreboard team with this prefix (null = no team). */
     private static void myTeam(Minecraft mc, String id, String prefix) {
@@ -261,7 +267,7 @@ public class DevTest {
             dev.fzkc.fzhud.chat.RecruitPickup.devSend = new java.util.function.Consumer<String>() {
                 @Override public void accept(String name) { rcSent.add(name); }
             };
-            Modules.chat.enabled = true;
+            Modules.chat.enabled = Modules.recruit.enabled = true;
             Modules.recruitOn.value = true;
             Modules.recruit2.value = true;
             Modules.recruit3.value = false;
@@ -359,14 +365,7 @@ public class DevTest {
             dev.fzkc.fzhud.chat.RecruitPickup.devLobby = false;
             mc.ingameGUI.getChatGUI().clearChatMessages();   // the notices would show through the settings picture
             Modules.recruitWords.value = "bw";
-            set = dev.fzkc.fzhud.gui.SettingsScreen.devOpen("chat", null);
-            int page = 0;
-            for (dev.fzkc.fzhud.config.Setting st : Modules.chat.settings) {
-                if (!(st instanceof dev.fzkc.fzhud.config.PageSetting)) continue;
-                if (st.key.equals("p_recruit")) break;
-                page++;
-            }
-            set.devPage(page);
+            set = dev.fzkc.fzhud.gui.SettingsScreen.devOpen("recruit", null);   // its own module now (was a page of Chat)
             mc.displayGuiScreen(set);
         }
         if (s == 20) shot(mc, "recruit_settings_ja");
@@ -429,7 +428,7 @@ public class DevTest {
             dev.fzkc.fzhud.chat.RecruitPickup.devPresent = new java.util.function.Predicate<String>() {
                 @Override public boolean test(String name) { return !rc2Gone.contains(name); }
             };
-            Modules.chat.enabled = true;
+            Modules.chat.enabled = Modules.recruit.enabled = true;
             Modules.recruitOn.value = true;
             Modules.recruit2.value = true;
             Modules.recruit3.value = false;
@@ -569,10 +568,11 @@ public class DevTest {
             saveHud();
             badge.resetPosition();   // an earlier run may have saved another place
             teamChatBefore = Modules.chat.enabled;
+            teamAlertsBefore = Modules.chatAlerts.enabled;
             teamBadgeBefore = badge.enabled;
             langBefore = Modules.langChoice.index;
             Modules.langChoice.index = 0;
-            Modules.chat.enabled = true;
+            Modules.chat.enabled = Modules.chatAlerts.enabled = true;
             badge.enabled = true;
             dev.fzkc.fzhud.feature.BedwarsTeam.devOn = true;
             dev.fzkc.fzhud.stats.TagAlert.devPhase(0);   // the waiting lobby
@@ -648,6 +648,7 @@ public class DevTest {
             myTeam(mc, null, null);
             restoreHud();
             Modules.chat.enabled = teamChatBefore;
+            Modules.chatAlerts.enabled = teamAlertsBefore;
             badge.enabled = teamBadgeBefore;
             restoreLang();
             LOG.info("bwteam done");
@@ -1549,7 +1550,7 @@ public class DevTest {
      */
     private void romajiIn(Minecraft mc, int w) {
         if (w == 40) {
-            Modules.chat.enabled = true;
+            Modules.chat.enabled = Modules.translate.enabled = true;
             Modules.romajiOn.value = true;
             Modules.romajiIncoming.value = true;
             Modules.romajiKanji.value = true;
@@ -1581,7 +1582,7 @@ public class DevTest {
      */
     private void romaji(Minecraft mc, int w) {
         if (w == 20) {
-            Modules.chat.enabled = true;
+            Modules.chat.enabled = Modules.translate.enabled = true;
             Modules.romajiOn.value = true;
             Modules.romajiKanji.value = true;
             Modules.romajiAscii.value = true;

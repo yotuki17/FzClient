@@ -6,7 +6,9 @@ import java.util.List;
 /** A toggleable feature with its own settings page. HUD elements are modules too. */
 public class Module {
     public enum Category {
-        HUD("HUD"), PVP("PvP"), VISUAL("Visual"), SERVER("Server"), HYPIXEL("Hypixel"), UTILITY("Utility");
+        HUD("HUD"), PVP("PvP"), VISUAL("Visual"), SERVER("Server"), HYPIXEL("Hypixel"), UTILITY("Utility"),
+        /** Added last so the menu tab numbers of the others stay the same. */
+        CHAT("Chat");
 
         public final String label;
 

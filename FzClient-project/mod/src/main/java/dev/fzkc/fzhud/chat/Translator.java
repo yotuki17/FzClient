@@ -409,7 +409,7 @@ public final class Translator {
         @Override
         public void processCommand(ICommandSender sender, String[] args) {
             if (!Modules.translatorEnabled()) {
-                error(Lang.t("Chat の「翻訳」がOFFです（右シフト → チャット → Chat）"));
+                error(Lang.t("「Translate」がOFFです（右シフト → Chat → Translate）"));
                 return;
             }
             if (args.length == 0) {

@@ -41,6 +41,9 @@ import java.util.concurrent.Executors;
  * ("hi", "no", "game"), text where most of it is not romaji, anything with a capital letter or a character that
  * is not plain ASCII (so typing one capital letter, or already typing Japanese, sends the text as it is), and
  * commands other than the ones that carry a chat message (/pc, /gc, /ac, /r, /msg name ...).
+ * <p>
+ * Words in your own dictionary ({@link RomajiDict}, /jdict) come first: they become exactly what you wrote there
+ * (never sent to Google), or stay as typed when marked "never convert".
  */
 public class Romaji {
     // ------------------------------------------------------------------ romaji -> hiragana
@@ -201,7 +204,23 @@ public class Romaji {
      */
     static List<String[]> parts(String text, boolean incoming) {
         // a line that is Japanese without them: the English-looking words in it are Japanese too ("suru no")
-        return build(text, incoming, false) == null ? null : build(text, incoming, true);
+        List<String[]> r = build(text, incoming, false, false) == null ? null : build(text, incoming, true, false);
+        // mostly English, but with words from your dictionary: only those words change ("fzk is cool" -> "ふづき is cool").
+        // Not for other people's lines: their English stays exactly as they wrote it.
+        if (r == null && !incoming && RomajiDict.active()) r = build(text, false, false, true);
+        return r;
+    }
+
+    /** True when some piece still needs Google for kanji (dictionary words never do). */
+    static boolean needsGoogle(List<String[]> parts) {
+        if (parts == null) return false;
+        for (String[] p : parts) if ("kana".equals(p[1])) return true;
+        return false;
+    }
+
+    private static boolean ascii(String s) {
+        for (int i = 0; i < s.length(); i++) if (s.charAt(i) > 126) return false;
+        return true;
     }
 
     private static boolean letter(char c) { return (c >= 'a' && c <= 'z') || c == '\'' || c == '-'; }
@@ -234,7 +253,12 @@ public class Romaji {
         return out.toString();
     }
 
-    private static List<String[]> build(String text, boolean incoming, boolean englishToo) {
+    /**
+     * Pieces {text, kind}: kind "kana" (romaji turned into hiragana, kanji from Google), "dict" (a word from your
+     * dictionary, used as written) or null (as typed). dictOnly: only dictionary words change and the "is it romaji"
+     * checks are skipped (a mostly English line with a word from your dictionary in it).
+     */
+    private static List<String[]> build(String text, boolean incoming, boolean englishToo, boolean dictOnly) {
         if (text == null || text.trim().isEmpty()) return null;
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
@@ -258,7 +282,7 @@ public class Romaji {
         for (int i = 0; i < body.length(); i++) if (body.charAt(i) >= 'A' && body.charAt(i) <= 'Z') return null;
         List<String[]> out = new ArrayList<>();
         if (!head.isEmpty()) out.add(new String[]{head, null});
-        int letters = 0, converted = 0, longest = 0, neutral = 0;
+        int letters = 0, converted = 0, longest = 0, neutral = 0, dictHits = 0, swaps = 0;
         boolean japanese = false, shortWord = false;
         StringBuilder plain = new StringBuilder();
         for (String tok : body.split("(?<= )|(?= )")) {
@@ -269,7 +293,27 @@ public class Romaji {
             String core = tok.substring(0, end), tail = tok.substring(end);
             int lettersHere = 0;
             for (char c : core.toCharArray()) if (c >= 'a' && c <= 'z') lettersHere++;
+            String dict = RomajiDict.lookup(core);   // null = not in your dictionary (or the dictionary is off)
+            if (dict != null) {
+                if (dict.equalsIgnoreCase(core) || ascii(dict)) {
+                    // "never convert" or a plain-text output ("u" -> "you"): stays text and does not count against the line
+                    if (!dict.equalsIgnoreCase(core)) swaps++;   // "u" -> "you" is a change you asked for
+                    plain.append(dict.equalsIgnoreCase(core) ? tok : dict + tail);
+                    continue;
+                }
+                // Japanese output: used exactly as written, never sent to Google
+                dictHits++;
+                letters += lettersHere;
+                converted += lettersHere;
+                longest = Math.max(longest, 4);   // you asked for this word: never "too short"
+                japanese = true;
+                if (plain.length() > 0) { out.add(new String[]{plain.toString(), null}); plain.setLength(0); }
+                out.add(new String[]{dict, "dict"});
+                if (!tail.isEmpty()) out.add(new String[]{wide(tail), null});
+                continue;
+            }
             letters += lettersHere;
+            if (dictOnly) { plain.append(tok); continue; }
             if (ENGLISH.contains(core)) neutral += lettersHere;
             String kana = lettersHere == 0 || (ENGLISH.contains(core) && !(englishToo && (!incoming || PARTICLES.contains(core)))) ? null : token(core, incoming);
             if (kana == null) {
@@ -286,8 +330,11 @@ public class Romaji {
         }
         if (plain.length() > 0) out.add(new String[]{plain.toString(), null});
         // mostly not romaji ("i am good"), or only a tiny word: leave it
+        if (dictOnly && dictHits == 0 && swaps > 0) return out;   // only plain-text swaps ("u are cool" -> "you are cool")
         if (converted == 0) return null;
-        if (incoming) {
+        if (dictOnly) {
+            if (dictHits == 0) return null;
+        } else if (incoming) {
             // someone else's line: English chat words in it ("no", "lol", "gg") count neither way, so
             // "ore no bed kowasareta" and "lol yabai" read as Japanese; still more than half of all letters are romaji
             if (converted * 10 < (letters - neutral) * 8 || converted * 2 <= letters) return null;
@@ -307,7 +354,8 @@ public class Romaji {
         for (String[] s : out) {
             if (s[0].isEmpty()) continue;
             String[] last = merged.isEmpty() ? null : merged.get(merged.size() - 1);
-            if (last != null && last[1] != null && s[1] != null) last[0] += s[0];
+            // same kind only: a dictionary word never ends up inside a piece sent to Google
+            if (last != null && last[1] != null && last[1].equals(s[1])) last[0] += s[0];
             else merged.add(new String[]{s[0], s[1]});
         }
         return merged;
@@ -360,6 +408,11 @@ public class Romaji {
     private static final long FAIL_PAUSE_MS = 20000;
     private static final Set<String> asking = new HashSet<>();
 
+    /** Your dictionary changed: kanji results made with the old words are thrown away. */
+    static void clearCache() {
+        synchronized (CACHE) { CACHE.clear(); }
+    }
+
     static String cached(String text) {
         synchronized (CACHE) { return CACHE.get(text); }
     }
@@ -371,6 +424,8 @@ public class Romaji {
 
     /** Hiragana -> the first candidate of every piece Google splits it into (numbers stay as typed). */
     private static String google(String hira) throws Exception {
+        java.util.function.Function<String, String> stub = devGoogle;
+        if (stub != null) return stub.apply(hira);
         String url = "https://www.google.com/transliterate?langpair=ja-Hira%7Cja&text=" + URLEncoder.encode(hira, "UTF-8");
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(2500);
@@ -399,7 +454,7 @@ public class Romaji {
         StringBuilder sb = new StringBuilder();
         boolean ok = true;
         for (String[] p : parts) {
-            if (p[1] == null || !ok) { sb.append(p[0]); continue; }
+            if (!"kana".equals(p[1]) || !ok) { sb.append(p[0]); continue; }
             try {
                 sb.append(google(p[0]));
             } catch (Exception e) {
@@ -447,7 +502,7 @@ public class Romaji {
     private GuiChat sendingGui;
     private GuiTextField sendingField;
 
-    private static boolean on() { return Modules.chat.enabled && Modules.romajiOn.get(); }
+    private static boolean on() { return Modules.translate.enabled && Modules.romajiOn.get(); }
 
     @SubscribeEvent
     public void onDraw(GuiScreenEvent.DrawScreenEvent.Post event) {
@@ -463,10 +518,10 @@ public class Romaji {
         }
         String full = ChatExtras.outgoing(text);
         List<String[]> p = parts(full);
-        if (p == null) return;
+        if (p == null) { lastPreview = null; return; }
         String line = null;
         boolean waiting = false;
-        if (Modules.romajiKanji.get()) {
+        if (Modules.romajiKanji.get() && needsGoogle(p)) {
             line = cached(full);
             if (line == null && !googleResting()) {
                 waiting = true;
@@ -474,6 +529,7 @@ public class Romaji {
             }
         }
         if (line == null) line = kana(full);
+        lastPreview = line;
         String show = "→ " + line + (waiting ? "  …" : "");
         String hint = Lang.t("大文字を入れるとそのまま送信");
         float w = R.width(show) + 12f + R.width(hint) + 8f;
@@ -498,8 +554,9 @@ public class Romaji {
         if (sending != null) { event.setCanceled(true); return; }   // already on its way
         final List<String[]> p = parts(text);
         if (p == null) return;
-        String now = !Modules.romajiKanji.get() || googleResting() ? kana(text) : cached(text);
-        if (now == null) now = Modules.romajiKanji.get() ? null : kana(text);
+        boolean g = Modules.romajiKanji.get() && needsGoogle(p);   // only dictionary words: nothing to wait for
+        String now = !g || googleResting() ? kana(text) : cached(text);
+        if (now == null) now = g ? null : kana(text);
         if (now != null) {
             tf.setText(now);   // vanilla Enter sends it
             return;
@@ -558,7 +615,7 @@ public class Romaji {
         flushPending();   // an older one still waiting goes out first, in order
         final List<String[]> p = on() ? parts(text) : null;
         if (p == null) { send(text); return; }
-        if (!Modules.romajiKanji.get() || googleResting()) {
+        if (!Modules.romajiKanji.get() || !needsGoogle(p) || googleResting()) {
             String k = kana(text);
             send(k == null ? text : k);
             return;
@@ -589,5 +646,30 @@ public class Romaji {
         String out = cached(text);
         if (out == null) out = kana(text);
         send(out == null ? text : out);
+    }
+
+    // ------------------------------------------------------------------ DevTest only
+
+    /** DevTest: answers in place of Google, so tests never use the network; null = the real Google. */
+    public static volatile java.util.function.Function<String, String> devGoogle;
+    private static volatile String lastPreview;
+
+    /** DevTest: the line the grey preview above the chat box showed last (null when it showed none). */
+    public static String devPreview() { return lastPreview; }
+
+    /** DevTest: what would be sent (or shown, incoming) for this text, asking Google right here; null = unchanged. */
+    public static String devConvert(String text, boolean incoming) {
+        List<String[]> p = parts(text, incoming);
+        if (p == null) return null;
+        if (Modules.romajiKanji.get() && needsGoogle(p)) return withKanji(text, p);
+        StringBuilder sb = new StringBuilder();
+        for (String[] s : p) sb.append(s[0]);
+        return sb.toString();
+    }
+
+    /** DevTest: forget kanji results and a Google failure. */
+    public static void devReset() {
+        clearCache();
+        failedAt = 0;
     }
 }

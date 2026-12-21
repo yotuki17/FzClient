@@ -153,6 +153,8 @@ public final class Modules {
             "ワールド移動の読込画面を省略", true);
     public static final BoolSetting noLoadingTerrain = noLoading.add(new BoolSetting("terrain", "「地形をダウンロード中」の画面を出さない", true));
     public static final BoolSetting noLoadingFlash = noLoading.add(new BoolSetting("flash", "切り替え時の一瞬の暗転を出さない", true));
+    /** feature/WorldSwapHold: a server move compiles the shaders once instead of twice. */
+    public static final BoolSetting noLoadingShaderHold = noLoading.add(new BoolSetting("shaderhold", "シェーダー使用時、移動途中の仮のワールドを描かない（シェーダーの読み込み直しを減らす）", true));
 
     // ---- Time changer
     public static final Module timeChanger = new Module("timechanger", "Time Changer", Category.VISUAL,
@@ -385,25 +387,28 @@ public final class Modules {
     public static final BoolSetting denickShare = stats.add(new BoolSetting("denickshare", "見破ったニックを共有する（スキン・数字で見つけた人を送り、ほかの人が見つけた人も表示）", true));
     public static final HeaderSetting denickHeadShow = stats.add(new HeaderSetting("h_denickshow", "表示"));
     public static final BoolSetting denickShowReal = stats.add(new BoolSetting("denickshowreal", "見破ったニックはタブとネームタグで本名にする（後ろにニックを小さく）", true));
-    // cheat detection: the Mellow mod's anticheat checks on every other player while on Hypixel (anticheat/AntiCheat)
-    public static final dev.fzkc.fzhud.config.PageSetting statsPageCheat = stats.add(new dev.fzkc.fzhud.config.PageSetting("p_cheat", "チート検知"));
-    public static final HeaderSetting cheatHead = stats.add(new HeaderSetting("h_cheat", "チート検知 (Mellow と同じ判定でほかの人の動きを見る・Hypixel のどこでも)"));
-    public static final BoolSetting cheatOn = stats.add(new BoolSetting("cheat", "チート検知を使う", true));
-    public static final HeaderSetting cheatHeadChecks = stats.add(new HeaderSetting("h_cheatchecks", "調べるチート"));
-    public static final BoolSetting cheatNoSlow = stats.add(new BoolSetting("cheatns", "NoSlow [NS] (剣でガード・食事・弓を引きながらダッシュ)", true));
-    public static final BoolSetting cheatAutoBlock = stats.add(new BoolSetting("cheatab", "AutoBlock [AB] (ガードしたまま攻撃)", true));
-    public static final BoolSetting cheatEagle = stats.add(new BoolSetting("cheateg", "Eagle [EG] (一瞬しゃがんで立った瞬間にブロックを置く)", true));
-    public static final BoolSetting cheatScaffold = stats.add(new BoolSetting("cheatsc", "Scaffold [SC] (下を見て後ろ向きに速く進みながらブロックを置く)", true));
+
+    // ---- Cheat Detection: the Mellow mod's anticheat checks on every other player while on Hypixel (anticheat/AntiCheat).
+    // Was the Overlay's チート検知 page (Config.migrateSplit moves saved values).
+    public static final Module cheatDetect = new Module("cheatdetect", "Cheat Detection", Category.HYPIXEL,
+            "ほかの人のチートっぽい動きを検知（Mellow と同じ判定）", true);
+    public static final HeaderSetting cheatHead = cheatDetect.add(new HeaderSetting("h_cheat", "チート検知 (Mellow と同じ判定でほかの人の動きを見る・Hypixel のどこでも)"));
+    public static final BoolSetting cheatOn = cheatDetect.add(new BoolSetting("cheat", "チート検知を使う", true));
+    public static final HeaderSetting cheatHeadChecks = cheatDetect.add(new HeaderSetting("h_cheatchecks", "調べるチート"));
+    public static final BoolSetting cheatNoSlow = cheatDetect.add(new BoolSetting("cheatns", "NoSlow [NS] (剣でガード・食事・弓を引きながらダッシュ)", true));
+    public static final BoolSetting cheatAutoBlock = cheatDetect.add(new BoolSetting("cheatab", "AutoBlock [AB] (ガードしたまま攻撃)", true));
+    public static final BoolSetting cheatEagle = cheatDetect.add(new BoolSetting("cheateg", "Eagle [EG] (一瞬しゃがんで立った瞬間にブロックを置く)", true));
+    public static final BoolSetting cheatScaffold = cheatDetect.add(new BoolSetting("cheatsc", "Scaffold [SC] (下を見て後ろ向きに速く進みながらブロックを置く)", true));
     /** Violation level at which a player is flagged (Mellow: 10); levels only go up. */
-    public static final SliderSetting cheatThreshold = stats.add(new SliderSetting("cheatthreshold", "VL のしきい値 (ここまで上がったら怪しいと判定)", 1, 100, 1, 10, ""));
+    public static final SliderSetting cheatThreshold = cheatDetect.add(new SliderSetting("cheatthreshold", "VL のしきい値 (ここまで上がったら怪しいと判定)", 1, 100, 1, 10, ""));
     /** Seconds before the same player and check is announced again (while the level keeps going up). */
-    public static final SliderSetting cheatCooldown = stats.add(new SliderSetting("cheatcooldown", "同じ人・同じチートをもう一度知らせるまでの秒数", 0, 60, 1, 5, "秒"));
-    public static final HeaderSetting cheatHeadShow = stats.add(new HeaderSetting("h_cheatshow", "表示"));
-    public static final BoolSetting cheatTab = stats.add(new BoolSetting("cheattab", "タブにチートのタグを表示", true));
-    public static final BoolSetting cheatNametag = stats.add(new BoolSetting("cheatnametag", "ネームタグの上にマークを表示", true));
-    public static final BoolSetting cheatChat = stats.add(new BoolSetting("cheatchat", "チャットで知らせる (/wdr を入れるボタン付き・送信はしない)", true));
-    public static final BoolSetting cheatSound = stats.add(new BoolSetting("cheatsound", "知らせる時に音を鳴らす", false));
-    public static final BoolSetting cheatKeep = stats.add(new BoolSetting("cheatkeep", "ワールドが変わってもタグを残す (ゲームを閉じるまで)", false));
+    public static final SliderSetting cheatCooldown = cheatDetect.add(new SliderSetting("cheatcooldown", "同じ人・同じチートをもう一度知らせるまでの秒数", 0, 60, 1, 5, "秒"));
+    public static final HeaderSetting cheatHeadShow = cheatDetect.add(new HeaderSetting("h_cheatshow", "表示"));
+    public static final BoolSetting cheatTab = cheatDetect.add(new BoolSetting("cheattab", "タブにチートのタグを表示", true));
+    public static final BoolSetting cheatNametag = cheatDetect.add(new BoolSetting("cheatnametag", "ネームタグの上にマークを表示", true));
+    public static final BoolSetting cheatChat = cheatDetect.add(new BoolSetting("cheatchat", "チャットで知らせる (/wdr を入れるボタン付き・送信はしない)", true));
+    public static final BoolSetting cheatSound = cheatDetect.add(new BoolSetting("cheatsound", "知らせる時に音を鳴らす", false));
+    public static final BoolSetting cheatKeep = cheatDetect.add(new BoolSetting("cheatkeep", "ワールドが変わってもタグを残す (ゲームを閉じるまで)", false));
 
     // ---- Drop protection (only resources and blocks can be dropped)
     public static final Module dropLock = new Module("droplock", "Drop Protection", Category.PVP,
@@ -561,6 +566,22 @@ public final class Modules {
     public static final SliderSetting autoGLDelay = autoGL.add(new SliderSetting("delay", "送るまでの時間", 0, 5, 0.05, 0.5, "秒"));
     public static final BoolSetting autoGLHypixelOnly = autoGL.add(new BoolSetting("hypixel", "Hypixelでだけ動かす", true));
 
+    // ---- Party Callout (Bed Wars: at the start, one party chat line naming the one team to go for; uses the
+    // Overlay's game start list, its stats and tags)
+    public static final Module partyCallout = new Module("partycallout", "Party Callout", Category.HYPIXEL,
+            "Bed Wars の試合開始時に、狙うべきチームを1つだけパーティチャットに送る（パーティの時だけ・Overlay の統計を使う）", false);
+    public static final HeaderSetting pcHeadLevel = partyCallout.add(new HeaderSetting("h_level", "強さの基準（FKDR・自分のチームは見ない）"));
+    public static final SliderSetting pcSweat = partyCallout.add(new SliderSetting("sweat", "sweat と言う FKDR（チームの誰か1人がこれ以上）", 2, 15, 0.5, 5, ""));
+    public static final SliderSetting pcWatch = partyCallout.add(new SliderSetting("watch", "チーム名だけ言う FKDR（誰か1人がこれ以上）", 1, 10, 0.5, 2, ""));
+    public static final SliderSetting pcFree = partyCallout.add(new SliderSetting("free", "敵が全員この FKDR 以下なら Free", 0, 5, 0.25, 1, ""));
+    public static final BoolSetting pcTags = partyCallout.add(new BoolSetting("tags", "タグ付き・ウォッチリストの人がいるチームを一番に言う（/tagignore の人は除く）", true));
+    public static final HeaderSetting pcHeadText = partyCallout.add(new HeaderSetting("h_text", "送る文（{team} = チーム名・空なら送らない）"));
+    public static final TextSetting pcCheatText = partyCallout.add(new TextSetting("cheattext", "タグ付きがいるチーム", "{team} is cheating", 60));
+    public static final TextSetting pcSweatText = partyCallout.add(new TextSetting("sweattext", "sweat のチーム", "{team} is sweat", 60));
+    public static final TextSetting pcWatchText = partyCallout.add(new TextSetting("watchtext", "チーム名だけの時", "{team}", 60));
+    public static final TextSetting pcFreeText = partyCallout.add(new TextSetting("freetext", "全員弱い時", "Free", 60));
+    public static final SliderSetting pcDelay = partyCallout.add(new SliderSetting("delay", "送るまでの時間", 0, 5, 0.05, 0.5, "秒"));
+
     // ---- Background FPS limit
     public static final Module bgFps = new Module("bgfps", "Unfocused FPS", Category.UTILITY,
             "非アクティブ時にFPSを下げる", true);
@@ -606,6 +627,8 @@ public final class Modules {
     public static final BoolSetting fixResourcePack = fixes.add(new BoolSetting("resourcepack", "サーバーのリソースパックを使った攻撃を防ぐ", true));
     public static final BoolSetting fixHotbarMouse = fixes.add(new BoolSetting("hotbarmouse", "インベントリでマウスボタンのホットバーキーでも入れ替えできるようにする", true));
     public static final BoolSetting fixSideButtons = fixes.add(new BoolSetting("sidebuttons", "マウスのサイドボタン（Button 4 / 5）がクリックや Shift と同時押しでも正しく反応するようにする", true));
+    /** MixinNetHandlerPlayClient: Hypixel removes scoreboards the client never had; vanilla throws and logs each one. */
+    public static final BoolSetting fixScoreboard = fixes.add(new BoolSetting("scoreboard", "ワールド移動時のスコアボードのエラーでログがあふれるのを防ぐ", true));
 
     // ---- Branding (window title, icon, loading logo, main menu)
     public static final Module branding = new Module("branding", "FzClient Branding", Category.UTILITY,
@@ -664,9 +687,10 @@ public final class Modules {
     public static final BoolSetting discordServer = discord.add(new BoolSetting("server", "サーバーのアドレスを表示", true));
     public static final BoolSetting discordMode = discord.add(new BoolSetting("mode", "スコアボードの題名（BED WARSなど）を表示", true));
 
-    // ---- Chat (everything chat related in one place)
-    public static final Module chat = new Module("chat", "Chat", Category.VISUAL,
-            "チャットの便利機能", true);
+    // ---- Chat: how chat looks, shortcuts, history and typing. Translation, alerts, recruit pickup and the Discord
+    // relay used to be pages of this module and are modules of their own now (Config.migrateSplit moves saved values).
+    public static final Module chat = new Module("chat", "Chat", Category.CHAT,
+            "チャットの表示・略語・履歴・入力", true);
 
     public static final dev.fzkc.fzhud.config.PageSetting chatPage_look = chat.add(new dev.fzkc.fzhud.config.PageSetting("p_look", "表示"));
     public static final HeaderSetting chatHead1 = chat.add(new HeaderSetting("h_smooth", "なめらか表示"));
@@ -679,6 +703,7 @@ public final class Modules {
     public static final BoolSetting chatCompact = chat.add(new BoolSetting("compact", "同じメッセージが続いたら1行にまとめる (x2)", true));
     public static final BoolSetting chatCopy = chat.add(new BoolSetting("copy", "Ctrl+クリックでメッセージをコピー", true));
 
+    public static final dev.fzkc.fzhud.config.PageSetting chatPage_style = chat.add(new dev.fzkc.fzhud.config.PageSetting("p_style", "見た目"));
     public static final HeaderSetting chatHeadLook = chat.add(new HeaderSetting("h_look", "見た目・タブ・チャットヘッド"));
     public static final BoolSetting chatCustom = chat.add(new BoolSetting("custom", "FzClient のチャット表示を使う（OFF = いつもの表示）", true));
     public static final BoolSetting chatTabs = chat.add(new BoolSetting("tabs", "チャットを開いた時にタブを出す（すべて / パーティ / ギルド / 個人）", true));
@@ -710,57 +735,6 @@ public final class Modules {
             chat.add(new TextSetting("short6", "ショートカット 6", "", 120)),
     };
 
-    public static final dev.fzkc.fzhud.config.PageSetting chatPage_sound = chat.add(new dev.fzkc.fzhud.config.PageSetting("p_sound", "通知"));
-    public static final HeaderSetting chatHeadSound = chat.add(new HeaderSetting("h_sound", "通知音"));
-    public static final BoolSetting chatPartySound = chat.add(new BoolSetting("partysound", "パーティチャットで音を鳴らす", true));
-    public static final BoolSetting chatMentionSound = chat.add(new BoolSetting("mentionsound", "自分の名前が呼ばれたら音を鳴らす", true));
-    public static final TextSetting chatMentionWords = chat.add(new TextSetting("mentionwords", "名前以外に反応する言葉（, 区切り）", "", 80));
-    public static final BoolSetting chatMentionMark = chat.add(new BoolSetting("mentionmark", "呼ばれたメッセージの頭に @ を付ける", true));
-    public static final ChoiceSetting chatSoundType = chat.add(new ChoiceSetting("soundtype", "音の種類", 0, "ピコン", "ポロン（経験値）", "ハープ"));
-    public static final SliderSetting chatSoundVolume = chat.add(new SliderSetting("soundvolume", "音量", 0.1, 1.0, 0.05, 0.7, ""));
-    public static final BoolSetting chatInviteSound = chat.add(new BoolSetting("invitesound", "パーティ招待・フレンド申請が来たら音を鳴らす", true));
-    public static final HeaderSetting chatHeadPopup = chat.add(new HeaderSetting("h_popup", "招待のポップアップ（Y で受ける・N で断る）"));
-    public static final BoolSetting chatPopupParty = chat.add(new BoolSetting("popupparty", "パーティ招待をポップアップで出す", true));
-    public static final BoolSetting chatPopupFriend = chat.add(new BoolSetting("popupfriend", "フレンド申請をポップアップで出す", true));
-    public static final ChoiceSetting chatPopupPos = chat.add(new ChoiceSetting("popuppos", "場所", 0, "上の真ん中", "右上", "左上"));
-    public static final SliderSetting chatPopupTime = chat.add(new SliderSetting("popuptime", "出しておく時間", 5, 60, 1, 15, "秒"));
-    public static final dev.fzkc.fzhud.config.PageSetting chatPage_bw = chat.add(new dev.fzkc.fzhud.config.PageSetting("p_bw", "Bed Wars"));
-    public static final HeaderSetting bwHeadVoid = chat.add(new HeaderSetting("h_void", "void（奈落）に落ちた時"));
-    /** 0 = off, 1 = everyone, 2 = teammates, 3 = enemies. */
-    public static final ChoiceSetting bwVoidSound = chat.add(new ChoiceSetting("voidsound", "落ちた時に音を鳴らす", 1, "オフ", "全員", "味方だけ", "敵だけ"));
-    public static final BoolSetting bwVoidParty = chat.add(new BoolSetting("voidparty", "味方が落ちたらパーティチャットに送る", false));
-    public static final TextSetting bwVoidText = chat.add(new TextSetting("voidtext", "送る文（{name} = 落ちた人の名前）", "{name} fell into the void!", 80));
-    public static final BoolSetting bwVoidPartySelf = chat.add(new BoolSetting("voidpartyself", "自分が落ちた時も送る", false));
-
-    /** Party recruit pickup (RecruitPickup): a lobby post like "bw 4s 2/4" gets the poster's name sent in all chat. */
-    public static final dev.fzkc.fzhud.config.PageSetting chatPage_recruit = chat.add(new dev.fzkc.fzhud.config.PageSetting("p_recruit", "募集拾い"));
-    public static final HeaderSetting recruitHead = chat.add(new HeaderSetting("h_recruit", "Hypixel のロビーで「2/4」みたいな募集をした人の名前を全体チャットに自動で送る"));
-    public static final BoolSetting recruitOn = chat.add(new BoolSetting("recruit", "募集拾いを使う（切り替えキーは 操作設定 → FzClient）", false));
-    public static final BoolSetting recruit2 = chat.add(new BoolSetting("recruit2", "○/2 の募集を拾う", false));
-    public static final BoolSetting recruit3 = chat.add(new BoolSetting("recruit3", "○/3 の募集を拾う", false));
-    public static final BoolSetting recruit4 = chat.add(new BoolSetting("recruit4", "○/4 の募集を拾う", false));
-    public static final TextSetting recruitWords = chat.add(new TextSetting("recruitwords", "キーワード（空 = 全部・, 区切りでどれか1つを含む募集だけ）", "", 60));
-    public static final TextSetting recruitExclude = chat.add(new TextSetting("recruitexclude", "除外ワード（, 区切り・どれか1つでも入っていたら拾わない）", "", 60));
-    public static final SliderSetting recruitDelay = chat.add(new SliderSetting("recruitdelay", "拾うまでの待ち時間", 0, 10, 0.5, 0, "秒"));
-    public static final SliderSetting recruitWait = chat.add(new SliderSetting("recruitwait", "同じ人には何分あける", 1, 30, 1, 5, "分"));
-    public static final BoolSetting recruitNotice = chat.add(new BoolSetting("recruitnotice", "送った時にチャットで知らせる", true));
-
-    public static final dev.fzkc.fzhud.config.PageSetting chatPage_relay =chat.add(new dev.fzkc.fzhud.config.PageSetting("p_relay", "転送"));
-    public static final HeaderSetting chatHeadRelay = chat.add(new HeaderSetting("h_relay", "Discordへ転送（/fzrelay test でテスト）"));
-    public static final BoolSetting relayOn = chat.add(new BoolSetting("relay", "パーティチャットを送る", false));
-    public static final TextSetting relayUrl = chat.add(new TextSetting("relayurl", "Webhook URL（人に見せない）", "", 200));
-    public static final BoolSetting relaySelf = chat.add(new BoolSetting("relayself", "自分の発言も送る", true));
-
-    public static final dev.fzkc.fzhud.config.PageSetting chatPage_tr = chat.add(new dev.fzkc.fzhud.config.PageSetting("p_tr", "翻訳"));
-    public static final HeaderSetting chatHead3 = chat.add(new HeaderSetting("h_translate", "翻訳（/tr en こんにちは で翻訳して送信）"));
-    public static final BoolSetting translatorOn = chat.add(new BoolSetting("translate", "外国語のチャットを翻訳する", false));
-    public static final ChoiceSetting trMode = chat.add(new ChoiceSetting("trmode", "翻訳のしかた", 0, "[訳] ボタンを押した時だけ", "自動で翻訳して下に表示"));
-    public static final ChoiceSetting trScope = chat.add(new ChoiceSetting("trscope", "対象", 0, "プレイヤーのチャットだけ", "すべてのメッセージ"));
-    public static final ChoiceSetting trTarget = chat.add(new ChoiceSetting("trtarget", "翻訳先の言語", 0, Translator.LANG_NAMES));
-    public static final ChoiceSetting trSendLang = chat.add(new ChoiceSetting("trsendlang", "/tr で送る時の言語（省略時）", 1, Translator.LANG_NAMES));
-    public static final ChoiceSetting trProvider = chat.add(new ChoiceSetting("trprovider", "翻訳サービス", 0, "Google（キー不要）", "DeepL（APIキーが必要）"));
-    public static final TextSetting trDeeplKey = chat.add(new TextSetting("deeplkey", "DeepLのAPIキー", "", 80));
-
     public static final dev.fzkc.fzhud.config.PageSetting chatPage_history = chat.add(new dev.fzkc.fzhud.config.PageSetting("p_history", "履歴"));
     public static final HeaderSetting chatHead4 = chat.add(new HeaderSetting("h_history", "履歴（/fzhistory でコマンド履歴、/chatlog でログ）"));
     public static final BoolSetting historyOn = chat.add(new BoolSetting("history", "チャットとコマンドの履歴を残す", true));
@@ -777,26 +751,91 @@ public final class Modules {
     public static final BoolSetting imeAuto = chat.add(new BoolSetting("imeauto", "[別窓] チャットを開いたら入力欄を出す", true));
     public static final BoolSetting imeSendDirect = chat.add(new BoolSetting("imesend", "[別窓] Enterで直接送信（OFFは入力のみ）", true));
 
-    public static final HeaderSetting chatHeadRomaji = chat.add(new HeaderSetting("h_romaji", "ローマ字変換"));
-    public static final BoolSetting romajiOn = chat.add(new BoolSetting("romaji", "ローマ字を日本語にして送る（arigatou → ありがとう）", true));
-    public static final BoolSetting romajiIncoming = chat.add(new BoolSetting("romajiin", "ほかの人のローマ字を日本語で表示（こんにちは(konnitiha)）", true));
-    public static final BoolSetting romajiKanji = chat.add(new BoolSetting("romajikanji", "漢字にも変換する（Googleの日本語変換を使う）", true));
-    public static final BoolSetting romajiAscii = chat.add(new BoolSetting("romajiascii", "チャットを開いたら英数入力にする（ローマ字変換用・半角/全角でIMEに切替）", false));
-
     public static final HeaderSetting chatHeadCmd = chat.add(new HeaderSetting("h_cmd", "コマンド候補"));
     public static final BoolSetting cmdSuggestOn = chat.add(new BoolSetting("cmdsuggest", "コマンドの候補を出す（Tab決定・↑↓選択）", true));
     public static final BoolSetting cmdHypixel = chat.add(new BoolSetting("cmdhypixel", "Hypixelの主なコマンドも候補に入れる", true));
     public static final SliderSetting cmdRows = chat.add(new SliderSetting("cmdrows", "候補の最大数", 3, 12, 1, 8, "個"));
 
-    /** Each chat feature is on when the Chat module and its own switch are both on. */
+    // ---- Translate: foreign chat translation and romaji to Japanese (were Chat's 翻訳 page and romaji settings)
+    public static final Module translate = new Module("translate", "Translate", Category.CHAT,
+            "外国語チャットの翻訳と、ローマ字を日本語に変換", true);
+    public static final dev.fzkc.fzhud.config.PageSetting chatPage_tr = translate.add(new dev.fzkc.fzhud.config.PageSetting("p_tr", "翻訳"));
+    public static final HeaderSetting chatHead3 = translate.add(new HeaderSetting("h_translate", "翻訳（/tr en こんにちは で翻訳して送信）"));
+    public static final BoolSetting translatorOn = translate.add(new BoolSetting("translate", "外国語のチャットを翻訳する", false));
+    public static final ChoiceSetting trMode = translate.add(new ChoiceSetting("trmode", "翻訳のしかた", 0, "[訳] ボタンを押した時だけ", "自動で翻訳して下に表示"));
+    public static final ChoiceSetting trScope = translate.add(new ChoiceSetting("trscope", "対象", 0, "プレイヤーのチャットだけ", "すべてのメッセージ"));
+    public static final ChoiceSetting trTarget = translate.add(new ChoiceSetting("trtarget", "翻訳先の言語", 0, Translator.LANG_NAMES));
+    public static final ChoiceSetting trSendLang = translate.add(new ChoiceSetting("trsendlang", "/tr で送る時の言語（省略時）", 1, Translator.LANG_NAMES));
+    public static final ChoiceSetting trProvider = translate.add(new ChoiceSetting("trprovider", "翻訳サービス", 0, "Google（キー不要）", "DeepL（APIキーが必要）"));
+    public static final TextSetting trDeeplKey = translate.add(new TextSetting("deeplkey", "DeepLのAPIキー", "", 80).secret());
+
+    public static final dev.fzkc.fzhud.config.PageSetting chatPage_romaji = translate.add(new dev.fzkc.fzhud.config.PageSetting("p_romaji", "ローマ字変換"));
+    public static final HeaderSetting chatHeadRomaji = translate.add(new HeaderSetting("h_romaji", "ローマ字変換"));
+    public static final BoolSetting romajiOn = translate.add(new BoolSetting("romaji", "ローマ字を日本語にして送る（arigatou → ありがとう）", true));
+    public static final BoolSetting romajiIncoming = translate.add(new BoolSetting("romajiin", "ほかの人のローマ字を日本語で表示（こんにちは(konnitiha)）", true));
+    public static final BoolSetting romajiKanji = translate.add(new BoolSetting("romajikanji", "漢字にも変換する（Googleの日本語変換を使う）", true));
+    public static final BoolSetting romajiAscii = translate.add(new BoolSetting("romajiascii", "チャットを開いたら英数入力にする（ローマ字変換用・半角/全角でIMEに切替）", false));
+    // The list itself is edited with /jdict or in Notepad: settings text fields have no IME, so Japanese could only be pasted there
+    public static final HeaderSetting chatHeadRomajiDict = translate.add(new HeaderSetting("h_romajidict", "ローマ字の辞書（/jdict add kusa 草 で追加・/jdict keep sore で変換しない・/jdict open でメモ帳で編集）"));
+    public static final BoolSetting romajiDict = translate.add(new BoolSetting("romajidict", "辞書の言葉はそのまま使う（漢字変換にも送らない）", true));
+
+    // ---- Chat Alerts: sounds, invite popups, Bed Wars void alerts (were Chat's 通知 and Bed Wars pages)
+    public static final Module chatAlerts = new Module("chatalerts", "Chat Alerts", Category.CHAT,
+            "通知音・招待のポップアップ・Bed Wars の落下通知", true);
+    public static final dev.fzkc.fzhud.config.PageSetting chatPage_sound = chatAlerts.add(new dev.fzkc.fzhud.config.PageSetting("p_sound", "通知音"));
+    public static final HeaderSetting chatHeadSound = chatAlerts.add(new HeaderSetting("h_sound", "通知音"));
+    public static final BoolSetting chatPartySound = chatAlerts.add(new BoolSetting("partysound", "パーティチャットで音を鳴らす", true));
+    public static final BoolSetting chatMentionSound = chatAlerts.add(new BoolSetting("mentionsound", "自分の名前が呼ばれたら音を鳴らす", true));
+    public static final TextSetting chatMentionWords = chatAlerts.add(new TextSetting("mentionwords", "名前以外に反応する言葉（, 区切り）", "", 80));
+    public static final BoolSetting chatMentionMark = chatAlerts.add(new BoolSetting("mentionmark", "呼ばれたメッセージの頭に @ を付ける", true));
+    public static final ChoiceSetting chatSoundType = chatAlerts.add(new ChoiceSetting("soundtype", "音の種類", 0, "ピコン", "ポロン（経験値）", "ハープ"));
+    public static final SliderSetting chatSoundVolume = chatAlerts.add(new SliderSetting("soundvolume", "音量", 0.1, 1.0, 0.05, 0.7, ""));
+    public static final BoolSetting chatInviteSound = chatAlerts.add(new BoolSetting("invitesound", "パーティ招待・フレンド申請が来たら音を鳴らす", true));
+    public static final dev.fzkc.fzhud.config.PageSetting chatPage_popup = chatAlerts.add(new dev.fzkc.fzhud.config.PageSetting("p_popup", "ポップアップ"));
+    public static final HeaderSetting chatHeadPopup = chatAlerts.add(new HeaderSetting("h_popup", "招待のポップアップ（Y で受ける・N で断る）"));
+    public static final BoolSetting chatPopupParty = chatAlerts.add(new BoolSetting("popupparty", "パーティ招待をポップアップで出す", true));
+    public static final BoolSetting chatPopupFriend = chatAlerts.add(new BoolSetting("popupfriend", "フレンド申請をポップアップで出す", true));
+    public static final ChoiceSetting chatPopupPos = chatAlerts.add(new ChoiceSetting("popuppos", "場所", 0, "上の真ん中", "右上", "左上"));
+    public static final SliderSetting chatPopupTime = chatAlerts.add(new SliderSetting("popuptime", "出しておく時間", 5, 60, 1, 15, "秒"));
+    public static final dev.fzkc.fzhud.config.PageSetting chatPage_bw = chatAlerts.add(new dev.fzkc.fzhud.config.PageSetting("p_bw", "Bed Wars"));
+    public static final HeaderSetting bwHeadVoid = chatAlerts.add(new HeaderSetting("h_void", "void（奈落）に落ちた時"));
+    /** 0 = off, 1 = everyone, 2 = teammates, 3 = enemies. */
+    public static final ChoiceSetting bwVoidSound = chatAlerts.add(new ChoiceSetting("voidsound", "落ちた時に音を鳴らす", 1, "オフ", "全員", "味方だけ", "敵だけ"));
+    public static final BoolSetting bwVoidParty = chatAlerts.add(new BoolSetting("voidparty", "味方が落ちたらパーティチャットに送る", false));
+    public static final TextSetting bwVoidText = chatAlerts.add(new TextSetting("voidtext", "送る文（{name} = 落ちた人の名前）", "{name} fell into the void!", 80));
+    public static final BoolSetting bwVoidPartySelf = chatAlerts.add(new BoolSetting("voidpartyself", "自分が落ちた時も送る", false));
+
+    /** Party recruit pickup (RecruitPickup): a lobby post like "bw 4s 2/4" gets the poster's name sent in all chat. */
+    public static final Module recruit = new Module("recruit", "Recruit Pickup", Category.HYPIXEL,
+            "ロビーで「2/4」みたいな募集をした人の名前を自動で送る", true);
+    public static final HeaderSetting recruitHead = recruit.add(new HeaderSetting("h_recruit", "Hypixel のロビーで「2/4」みたいな募集をした人の名前を全体チャットに自動で送る"));
+    public static final BoolSetting recruitOn = recruit.add(new BoolSetting("recruit", "募集拾いを使う（切り替えキーは 操作設定 → FzClient）", false));
+    public static final BoolSetting recruit2 = recruit.add(new BoolSetting("recruit2", "○/2 の募集を拾う", false));
+    public static final BoolSetting recruit3 = recruit.add(new BoolSetting("recruit3", "○/3 の募集を拾う", false));
+    public static final BoolSetting recruit4 = recruit.add(new BoolSetting("recruit4", "○/4 の募集を拾う", false));
+    public static final TextSetting recruitWords = recruit.add(new TextSetting("recruitwords", "キーワード（空 = 全部・, 区切りでどれか1つを含む募集だけ）", "", 60));
+    public static final TextSetting recruitExclude = recruit.add(new TextSetting("recruitexclude", "除外ワード（, 区切り・どれか1つでも入っていたら拾わない）", "", 60));
+    public static final SliderSetting recruitDelay = recruit.add(new SliderSetting("recruitdelay", "拾うまでの待ち時間", 0, 10, 0.5, 0, "秒"));
+    public static final SliderSetting recruitWait = recruit.add(new SliderSetting("recruitwait", "同じ人には何分あける", 1, 30, 1, 5, "分"));
+    public static final BoolSetting recruitNotice = recruit.add(new BoolSetting("recruitnotice", "送った時にチャットで知らせる", true));
+
+    // ---- Discord Relay: party chat to a Discord webhook (was Chat's 転送 page). Personal: never in share codes.
+    public static final Module relay = new Module("relay", "Discord Relay", Category.CHAT,
+            "パーティチャットを Discord の Webhook に転送", true);
+    public static final HeaderSetting chatHeadRelay = relay.add(new HeaderSetting("h_relay", "Discordへ転送（/fzrelay test でテスト）"));
+    public static final BoolSetting relayOn = relay.add(new BoolSetting("relay", "パーティチャットを送る", false));
+    public static final TextSetting relayUrl = relay.add(new TextSetting("relayurl", "Webhook URL（人に見せない）", "", 200).secret());
+    public static final BoolSetting relaySelf = relay.add(new BoolSetting("relayself", "自分の発言も送る", true));
+
+    /** Each chat feature is on when its module and its own switch are both on. */
     public static boolean smoothChatEnabled() { return chat.enabled && smoothChatOn.get(); }
     public static boolean chatTweaksEnabled() { return chat.enabled; }
-    public static boolean translatorEnabled() { return chat.enabled && translatorOn.get(); }
+    public static boolean translatorEnabled() { return translate.enabled && translatorOn.get(); }
     public static boolean chatHistoryEnabled() { return chat.enabled && historyOn.get(); }
     public static boolean imeEnabled() { return chat.enabled && imeOn.get(); }
     public static boolean commandSuggestEnabled() { return chat.enabled && cmdSuggestOn.get(); }
-    public static boolean partyRelayEnabled() { return chat.enabled && relayOn.get(); }
-    public static boolean recruitEnabled() { return chat.enabled && recruitOn.get(); }
+    public static boolean partyRelayEnabled() { return relay.enabled && relayOn.get(); }
+    public static boolean recruitEnabled() { return recruit.enabled && recruitOn.get(); }
 
     // ---- Language
     public static final Module language = new Module("language", "Language", Category.UTILITY,
@@ -861,6 +900,6 @@ public final class Modules {
     }
 
     public static final List<Module> FEATURES = new ArrayList<Module>(Arrays.asList(
-            sprint, fullbright, tnt, animations, itemPhysics, nametags, saturation, debugScreen, motionBlur, guiScale, borderless, winKey, noLoading, timeChanger, hotbar, zoom, snaplook, itemPos, rawInput, dropLock, partyDetect, partyWarp, requeue, hypixel, billiards, watchlist, stats, cosmetics, skinLayers, hitbox, hitDelayFix, blockOutline, launcherKeys, overlays, heightLimit, autoGG, autoGL, bgFps, performance, optimize, fixes, chat, discord, reconnect, screenshot, lowHp, particles, deathCoords, nameHider, branding, menuSound, language, glassUi, theme));
+            sprint, fullbright, tnt, animations, itemPhysics, nametags, saturation, debugScreen, motionBlur, guiScale, borderless, winKey, noLoading, timeChanger, hotbar, zoom, snaplook, itemPos, rawInput, dropLock, partyDetect, partyWarp, requeue, hypixel, billiards, watchlist, stats, cheatDetect, recruit, cosmetics, skinLayers, hitbox, hitDelayFix, blockOutline, launcherKeys, overlays, heightLimit, autoGG, autoGL, partyCallout, bgFps, performance, optimize, fixes, chat, translate, chatAlerts, relay, discord, reconnect, screenshot, lowHp, particles, deathCoords, nameHider, branding, menuSound, language, glassUi, theme));
 
 }

@@ -42,7 +42,7 @@ public final class BedwarsAlerts {
     public void onTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
         Minecraft mc = Minecraft.getMinecraft();
-        if (mc.theWorld == null || !Modules.chat.enabled || !inBedwarsGame()
+        if (mc.theWorld == null || !Modules.chatAlerts.enabled || !inBedwarsGame()
                 || Modules.bwVoidSound.get() == 0 && !Modules.bwVoidParty.get()) {
             if (!heights.isEmpty()) heights.clear();
             return;
@@ -73,23 +73,28 @@ public final class BedwarsAlerts {
 
     @SubscribeEvent(priority = EventPriority.LOW)
     public void onChat(ClientChatReceivedEvent event) {
-        if (event.isCanceled() || event.type == 2 || !Modules.chat.enabled) return;
+        if (event.isCanceled() || event.type == 2) return;
+        boolean alerts = Modules.chatAlerts.enabled;
+        // the Overlay's invite stats line has its own switch: it must not need Chat Alerts ON
+        boolean inviteStats = Modules.stats.enabled && Modules.statsChatInvite.get();
+        if (!alerts && !inviteStats) return;
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.thePlayer == null) return;
         String plain = EnumChatFormatting.getTextWithoutFormattingCodes(event.message.getUnformattedText());
         if (plain == null) return;
-        invite(plain, event.message);
-        if (inBedwarsGame()) death(plain.trim(), mc);
+        invite(plain, event.message, alerts, inviteStats);
+        if (alerts && inBedwarsGame()) death(plain.trim(), mc);
     }
 
-    private void invite(String plain, net.minecraft.util.IChatComponent message) {
-        String formatted = message.getFormattedText();
+    private void invite(String plain, net.minecraft.util.IChatComponent message, boolean alerts, boolean inviteStats) {
         if (!plain.contains("has invited you to join")) return;
         Matcher m = INVITE.matcher(plain);
         if (!m.find()) return;
-        if (Modules.chatInviteSound.get()) ChatAlerts.play(1.2f);
-        RequestPopup.party(m.group(1), RequestPopup.rankedName(formatted, m.group(1)), message);
-        if (Modules.stats.enabled && Modules.statsChatInvite.get() && Stats.onHypixel()) {
+        if (alerts) {
+            if (Modules.chatInviteSound.get()) ChatAlerts.play(1.2f);
+            RequestPopup.party(m.group(1), RequestPopup.rankedName(message.getFormattedText(), m.group(1)), message);
+        }
+        if (inviteStats && Stats.onHypixel()) {
             dev.fzkc.fzhud.stats.ChatStats.requestLine(m.group(1));
         }
     }

@@ -150,7 +150,8 @@ public class ChatStats {
 
     private void gameStarting(String plain) {
         // the countdown only comes in a game, so no lobby check (the lobby flag can be stale right after a world change)
-        if (!Modules.stats.enabled || !Modules.statsChatStart.get() || !Stats.onHypixel()) return;
+        // (the Party Callout needs the same list, so it is made for it too when the list itself is not shown)
+        if (!Modules.stats.enabled || !(Modules.statsChatStart.get() || PartyCallout.wanted()) || !Stats.onHypixel()) return;
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.theWorld != startWorld) {
             startWorld = mc.theWorld;
@@ -317,6 +318,17 @@ public class ChatStats {
             lineIds.add(id);
         }
         if (waiting && now < startUntil) return;
+        // the list is final (or out of time): the party callout looks at the same players, stats and tags
+        List<String> names = new ArrayList<>();
+        for (Starter st : starters) names.add(st.name);
+        PartyCallout.decide(mc, names, myTeam);
+        if (!Modules.statsChatStart.get()) {   // only made for the callout: nothing to print
+            startDone = true;
+            startAt = 0;
+            starters = null;
+            moved = false;
+            return;
+        }
         // your own team first, then the others team by team, by name inside a team
         List<Integer> order = new ArrayList<>();
         for (int i = 0; i < starters.size(); i++) order.add(i);
@@ -510,7 +522,7 @@ public class ChatStats {
     }
 
     /** The UUID behind a name in chat; for a nick that has been denicked, the real player's. */
-    private static UUID idOf(String name) {
+    static UUID idOf(String name) {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.thePlayer != null && mc.thePlayer.sendQueue != null) {
             net.minecraft.client.network.NetworkPlayerInfo info = mc.thePlayer.sendQueue.getPlayerInfo(name);
@@ -616,13 +628,19 @@ public class ChatStats {
     public static boolean weak(PlayerData d, UUID id, Game g) {
         double min = Modules.statsChatMinFkdr.get();
         if (min <= 0 || g != Game.BEDWARS || d == null || d.nicked || id == null) return false;
-        java.util.Map<String, Long> c = Stats.shown(d, g);
-        Long fk = c.get("fk"), fd = c.get("fd");
-        if (fk == null) return false;
-        double fkdr = fk / (double) Math.max(1L, fd == null ? 0L : fd);
-        if (fkdr + 1e-9 >= min) return false;
+        double fkdr = fkdr(d, g);
+        if (Double.isNaN(fkdr) || fkdr + 1e-9 >= min) return false;
         if (!Tags.get(id).isEmpty() && !TagIgnore.ignored(id)) return false;
         return !dev.fzkc.fzhud.feature.Watchlist.listed(id, d.name);
+    }
+
+    /** The FKDR the stats show for this game (mode numbers when the mode is known), NaN when unknown. */
+    static double fkdr(PlayerData d, Game g) {
+        if (d == null) return Double.NaN;
+        java.util.Map<String, Long> c = Stats.shown(d, g);
+        Long fk = c.get("fk"), fd = c.get("fd");
+        if (fk == null) return Double.NaN;
+        return fk / (double) Math.max(1L, fd == null ? 0L : fd);
     }
 
     private static String floorText() {

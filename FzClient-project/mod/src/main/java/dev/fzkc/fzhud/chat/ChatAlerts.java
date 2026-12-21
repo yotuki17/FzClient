@@ -35,7 +35,7 @@ public final class ChatAlerts {
     // runs before the timestamp / compact handlers (LOWEST) so the text is still the server's
     @SubscribeEvent(priority = EventPriority.LOW)
     public void onChat(ClientChatReceivedEvent event) {
-        if (event.isCanceled() || event.type == 2 || event.message == null || !Modules.chat.enabled) return;
+        if (event.isCanceled() || event.type == 2 || event.message == null || !Modules.chatAlerts.enabled) return;
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.thePlayer == null) return;
         String plain = dev.fzkc.fzhud.stats.ChatStats.unprefixed(EnumChatFormatting.getTextWithoutFormattingCodes(event.message.getUnformattedText()));

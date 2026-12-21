@@ -355,7 +355,7 @@ public final class AntiCheat implements Params.Listener {
     }
 
     private static boolean featureOn() {
-        return Modules.stats.enabled && Modules.cheatOn.get();
+        return Modules.cheatDetect.enabled && Modules.cheatOn.get();
     }
 
     private static void fillParams() {
@@ -630,7 +630,7 @@ public final class AntiCheat implements Params.Listener {
     @SubscribeEvent(priority = EventPriority.LOW)
     public void onSpecialsPost(RenderLivingEvent.Specials.Post e) {
         if (FLAGS.isEmpty() || !(e.entity instanceof EntityOtherPlayerMP)) return;
-        if (!Modules.stats.enabled || !Modules.cheatOn.get() || !Modules.cheatNametag.get()) return;
+        if (!Modules.cheatDetect.enabled || !Modules.cheatOn.get() || !Modules.cheatNametag.get()) return;
         EntityOtherPlayerMP p = (EntityOtherPlayerMP) e.entity;
         Flag f = FLAGS.get(keyFor(p.getUniqueID(), p.getName()));
         Minecraft mc = Minecraft.getMinecraft();

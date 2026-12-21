@@ -51,6 +51,41 @@ public abstract class MixinNetHandlerPlayClient {
         ci.cancel();
     }
 
+    // ---- Server moves. Each handler runs twice (network thread, then game thread): only the game thread counts.
+
+    /** Fast World Swap "shaderhold" (feature/WorldSwapHold): the dimension before the Respawn. */
+    @Inject(require = 0, method = "handleRespawn", at = @At("HEAD"))
+    private void fzhud$respawnStart(net.minecraft.network.play.server.S07PacketRespawn packet, CallbackInfo ci) {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getMinecraft();
+        if (mc.isCallingFromMinecraftThread()) dev.fzkc.fzhud.feature.WorldSwapHold.beforeRespawn(mc);
+    }
+
+    /** Only reached on the game thread (the network thread leaves early to hand the packet over). */
+    @Inject(require = 0, method = "handleRespawn", at = @At("RETURN"))
+    private void fzhud$respawnEnd(net.minecraft.network.play.server.S07PacketRespawn packet, CallbackInfo ci) {
+        dev.fzkc.fzhud.feature.WorldSwapHold.afterRespawn(net.minecraft.client.Minecraft.getMinecraft(), packet.getDimensionID());
+    }
+
+    @Inject(require = 0, method = "handlePlayerPosLook", at = @At("HEAD"))
+    private void fzhud$positioned(net.minecraft.network.play.server.S08PacketPlayerPosLook packet, CallbackInfo ci) {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getMinecraft();
+        if (mc.isCallingFromMinecraftThread()) dev.fzkc.fzhud.feature.WorldSwapHold.positioned(mc);
+    }
+
+    /**
+     * Bug fix "scoreboard": on a server move Hypixel removes (or changes) sidebar objectives this client never had.
+     * Vanilla then throws a NullPointerException for each and logs its whole stack (about 40 per move, ~1000 log
+     * lines, written while the game waits). Such a packet changes nothing anyway, so it is dropped.
+     */
+    @Inject(require = 0, method = "handleScoreboardObjective", at = @At("HEAD"), cancellable = true)
+    private void fzhud$unknownObjective(net.minecraft.network.play.server.S3BPacketScoreboardObjective packet, CallbackInfo ci) {
+        if (!Modules.fixes.enabled || !Modules.fixScoreboard.get() || packet.func_149338_e() == 0) return;
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getMinecraft();
+        // the network thread must still hand the packet over: the scoreboard is only read on the game thread
+        if (!mc.isCallingFromMinecraftThread() || mc.theWorld == null) return;
+        if (mc.theWorld.getScoreboard().getObjective(packet.func_149339_c()) == null) ci.cancel();
+    }
+
     // ---- Overlay cheat detection (anticheat/AntiCheat): only notes what is seen for /fzac rec, never changes or cancels
     // anything. Each handler runs twice (network thread, then main thread): AntiCheat only acts on the main thread.
 
