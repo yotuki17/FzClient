@@ -24,6 +24,9 @@ public final class FontCache {
         public float width;
         /** The texture the list leaves bound (-1 = it binds none). */
         public int tex = -1;
+        /** World texts with a shader pack: the picture all letters are in; refused = never kept. */
+        public net.minecraft.util.ResourceLocation picture;
+        public boolean refused;
         int used;
         Entry next;
     }
@@ -61,8 +64,8 @@ public final class FontCache {
     /**
      * True while OptiFine draws the world through a shader pack. Binding a texture then also binds its normal
      * and specular pictures on other texture units and sets shader values; a replayed list would do that behind
-     * the game's back (wrong pictures on blocks afterwards), so texts in the world (name tags, signs) are drawn
-     * the normal way then. The HUD and menus are not affected.
+     * the game's back (wrong pictures on blocks afterwards), so texts in the world (name tags, signs) are kept
+     * in another way then (see MixinFontRenderer). The HUD and menus are not affected.
      */
     public static boolean shadersWorld() {
         if (!shadersLooked) {
@@ -101,15 +104,23 @@ public final class FontCache {
         return null;
     }
 
+    /** No random letters and no lines through or under the text. */
+    public static boolean plainStyle(String text) {
+        for (int i = text.indexOf('\u00a7'); i >= 0 && i + 1 < text.length(); i = text.indexOf('\u00a7', i + 1)) {
+            if ("kKmMnN".indexOf(text.charAt(i + 1)) >= 0) return false;
+        }
+        return true;
+    }
+
     /** Remembers that this text was drawn once. */
-    public void note(String text, boolean shadow, boolean unicode, float r, float g, float b, float a) {
+    public Entry note(String text, boolean shadow, boolean unicode, float r, float g, float b, float a) {
         if (size > 6000) {
             // full (rainbow or fading texts are new in every frame): clean up once a tick at most, not for every text
             int now = Stamp.ticks;
-            if (now == fullAt) return;
+            if (now == fullAt) return null;
             fullAt = now;
             purge(now, 20);
-            if (size > 6000) return;
+            if (size > 6000) return null;
         }
         Entry e = new Entry();
         e.text = text;
@@ -123,6 +134,7 @@ public final class FontCache {
         e.next = map.get(text);
         map.put(text, e);
         size++;
+        return e;
     }
 
     /** Throws away what was not drawn for maxAge ticks. */

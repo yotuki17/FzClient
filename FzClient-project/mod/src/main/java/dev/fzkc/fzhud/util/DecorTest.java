@@ -26,7 +26,9 @@ public final class DecorTest {
 
     private static final Logger LOG = LogManager.getLogger("FzClient-DevTest");
     private static final int N = 1500, SETTLE = 30, MEASURE = 50;
-    private static final String[] KINDS = {"empty", "head", "block", "hand", "text"};
+    /** -Dfzclient.decorlook=1: only a few, close and by day, to look at (all kinds of items, texts and heads). */
+    private static final boolean LOOK = System.getProperty("fzclient.decorlook") != null;
+    private static final String[] KINDS = LOOK ? new String[]{"look", "looktext", "lookglint"} : new String[]{"empty", "head", "block", "hand", "text"};
     private static final List<EntityArmorStand> stands = new ArrayList<EntityArmorStand>();
     private static int nextId = -500000, frames;
     private static long from, allocAt;
@@ -57,6 +59,7 @@ public final class DecorTest {
         if (mc.currentScreen != null) mc.displayGuiScreen(null);
         mc.thePlayer.rotationYaw = mc.thePlayer.prevRotationYaw = 0F;
         mc.thePlayer.rotationPitch = mc.thePlayer.prevRotationPitch = 0F;
+        if (LOOK) { mc.theWorld.setWorldTime(6000); mc.thePlayer.rotationPitch = mc.thePlayer.prevRotationPitch = -20F; }
         int step = t / (SETTLE + MEASURE), r = t % (SETTLE + MEASURE), k = step;
         boolean sync = false;
         if (r < SETTLE) mc.renderGlobal.setDisplayListEntitiesDirty();   // new entities in chunks that were empty
@@ -88,6 +91,7 @@ public final class DecorTest {
         for (EntityArmorStand s : stands) mc.theWorld.removeEntityFromWorld(s.getEntityId());
         stands.clear();
         if ("empty".equals(kind)) return;
+        if (LOOK) { look(mc, kind); return; }
         ItemStack[] blocks = {new ItemStack(Blocks.wool, 1, 14), new ItemStack(Blocks.gold_block), new ItemStack(Blocks.glowstone),
                 new ItemStack(Blocks.log), new ItemStack(Blocks.quartz_block), new ItemStack(Blocks.oak_stairs)};
         ItemStack[] hand = {new ItemStack(Items.diamond_sword), new ItemStack(Blocks.red_flower), new ItemStack(Items.blaze_rod), new ItemStack(Blocks.planks)};
@@ -115,6 +119,38 @@ public final class DecorTest {
                 s.setCustomNameTag("\u00a7a\u00a7lCLICK \u00a7e" + i);
                 s.setAlwaysRenderNameTag(true);
             }
+            mc.theWorld.addEntityToWorld(nextId--, s);
+            stands.add(s);
+        }
+    }
+
+    private static void look(Minecraft mc, String kind) {
+        ItemStack dyed = new ItemStack(Items.leather_chestplate), sword = new ItemStack(Items.diamond_sword), bow = new ItemStack(Items.bow);
+        Items.leather_chestplate.setColor(dyed, 0x3366CC);
+        sword.addEnchantment(net.minecraft.enchantment.Enchantment.sharpness, 5);
+        bow.addEnchantment(net.minecraft.enchantment.Enchantment.power, 5);
+        ItemStack[] items = {new ItemStack(Items.diamond_sword), new ItemStack(Blocks.red_flower), new ItemStack(Items.blaze_rod), new ItemStack(Blocks.planks),
+                dyed, new ItemStack(Items.potionitem, 1, 8197), new ItemStack(Items.spawn_egg, 1, 50), new ItemStack(Blocks.grass), new ItemStack(Blocks.stained_glass, 1, 3),
+                new ItemStack(Blocks.gold_block), new ItemStack(Blocks.oak_stairs), new ItemStack(Items.compass), new ItemStack(Items.golden_apple), new ItemStack(Blocks.leaves), head(1)};
+        String[] texts = {"\u00a7a\u00a7lCLICK \u00a7ehere", "\u00a7bBed Wars \u00a77[Lv12]", "\u00a7c\u00a7nunder\u00a7r line", "\u00a7d\u00a7mthrough\u00a7r", "\u00a76\u65e5\u672c\u8a9e \u00a7aabc", "\u00a7oslanted \u00a7fplain", "\u2605 \u272f \u2764 100%", "\u00a78dark \u00a7x\u00a7", "   ", "Fz"};
+        for (int i = 0; i < 40; i++) {
+            EntityArmorStand s = new EntityArmorStand(mc.theWorld);
+            s.setPosition(mc.thePlayer.posX + (i % 8 - 3.5) * 1.1, mc.thePlayer.posY + 1.5 + i / 8, mc.thePlayer.posZ + 6);
+            s.prevPosX = s.lastTickPosX = s.posX;
+            s.prevPosY = s.lastTickPosY = s.posY;
+            s.prevPosZ = s.lastTickPosZ = s.posZ;
+            NBTTagCompound tag = new NBTTagCompound();
+            s.writeEntityToNBT(tag);
+            tag.setBoolean("NoGravity", true);
+            tag.setBoolean("Invisible", true);
+            tag.setBoolean("ShowArms", true);
+            s.readEntityFromNBT(tag);
+            s.setInvisible(true);
+            s.renderDistanceWeight = 16;
+            s.rotationYaw = s.prevRotationYaw = s.renderYawOffset = s.prevRenderYawOffset = s.rotationYawHead = s.prevRotationYawHead = 180;
+            if ("look".equals(kind)) s.setCurrentItemOrArmor(i % 2 == 0 ? 0 : 4, items[i % items.length].copy());
+            else if ("lookglint".equals(kind)) s.setCurrentItemOrArmor(0, (i % 3 == 0 ? sword : i % 3 == 1 ? bow : items[0]).copy());
+            else { s.setCustomNameTag(texts[i % texts.length]); s.setAlwaysRenderNameTag(true); }
             mc.theWorld.addEntityToWorld(nextId--, s);
             stands.add(s);
         }

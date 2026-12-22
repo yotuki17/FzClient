@@ -650,7 +650,8 @@ public final class AntiCheat implements Params.Listener {
         drawMark(mc, rm, text, e.x, e.y + p.height + 0.5 + lift + dev.fzkc.fzhud.feature.Levelhead.lift(p, distSq) + 0.3, e.z);
     }
 
-    private static void drawMark(Minecraft mc, RenderManager rm, String text, double x, double y, double z) {
+    private static void drawMark(final Minecraft mc, final RenderManager rm, final String text, final double x, final double y, final double z) {
+        if (dev.fzkc.fzhud.feature.WorldLabels.later(() -> drawMark(mc, rm, text, x, y, z))) return;   // shader pack: drawn when it is done
         FontRenderer fr = mc.fontRendererObj;
         float scale = 0.0213f;
         int half = fr.getStringWidth(text) / 2;
@@ -662,7 +663,7 @@ public final class AntiCheat implements Params.Listener {
         GlStateManager.scale(-scale, -scale, scale);
         GlStateManager.disableLighting();
         GlStateManager.depthMask(false);
-        GlStateManager.disableDepth();
+        dev.fzkc.fzhud.feature.WorldLabels.seeThrough();
         GlStateManager.enableBlend();
         GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0);
         GlStateManager.disableTexture2D();
@@ -676,7 +677,7 @@ public final class AntiCheat implements Params.Listener {
         tes.draw();
         GlStateManager.enableTexture2D();
         fr.drawString(text, -half, 0, 0x20FFFFFF);   // see-through, like vanilla nametags
-        GlStateManager.enableDepth();
+        dev.fzkc.fzhud.feature.WorldLabels.depthTested();
         GlStateManager.depthMask(true);
         fr.drawString(text, -half, 0, 0xFFFFFFFF);
         GlStateManager.enableLighting();

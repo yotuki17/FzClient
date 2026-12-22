@@ -31,9 +31,18 @@ public final class NametagLookTest {
     private static int oldStyle, oldLang;
     private static float yaw;
 
+    /** -Dfzclient.ntfancy=1: also a coloured custom look, a block in the hand, stained glass before the last player, by day. */
+    private static final boolean FANCY = System.getProperty("fzclient.ntfancy") != null;
+
     private NametagLookTest() {}
 
     private static void look(int i) {
+        if (FANCY) {   // colours, border and a filled box in the custom look
+            Modules.tagBorder.value = true;
+            Modules.tagBgColor.rgb = 0x2040FF;
+            Modules.tagOpacity.value = 60;
+            Modules.tagShadow.value = true;
+        }
         Modules.nametags.enabled = i < 2;
         Modules.tagStyle.index = i == 1 ? 1 : 0;
     }
@@ -76,13 +85,31 @@ public final class NametagLookTest {
         for (int x = x0; x <= x1; x++) for (int y = 0; y < 4; y++) {
             mc.theWorld.setBlockState(new BlockPos(x, MathHelper.floor_double(py) + y, wz), Blocks.stone.getDefaultState());
         }
+        if (FANCY) {
+            mc.thePlayer.inventory.mainInventory[mc.thePlayer.inventory.currentItem] = new net.minecraft.item.ItemStack(Blocks.gold_block);
+            int gx = MathHelper.floor_double(players.get(4).posX);
+            for (int x = gx - 1; x <= gx + 1; x++) for (int y = 0; y < 4; y++)
+                mc.theWorld.setBlockState(new BlockPos(x, MathHelper.floor_double(py) + y, wz), Blocks.stained_glass.getStateFromMeta(1));
+        }
     }
 
     public static void tick(Minecraft mc, int w) {
+        if (FANCY) w -= 60;   // the first seconds of a world are not smooth
         if (w == 40) setup(mc);
         if (w < 40) return;
+        if (FANCY) mc.theWorld.setWorldTime(6000);
         mc.thePlayer.rotationYaw = mc.thePlayer.prevRotationYaw = yaw;
         mc.thePlayer.rotationPitch = mc.thePlayer.prevRotationPitch = 0f;
+        if (FANCY && w < 59) {   // looking up: the held block is in front of the first name
+            look(1);
+            mc.thePlayer.rotationPitch = mc.thePlayer.prevRotationPitch = -33f;
+            if (w == 58) shot(mc, "hand");
+            // blind: names further away than the fog are gone, with a shader pack too
+            if (w == 40) mc.thePlayer.addPotionEffect(new net.minecraft.potion.PotionEffect(net.minecraft.potion.Potion.blindness.id, 400));
+            if (w < 46) mc.thePlayer.rotationPitch = mc.thePlayer.prevRotationPitch = 0f;
+            if (w == 44) shot(mc, "blind");
+            if (w == 45) mc.thePlayer.removePotionEffect(net.minecraft.potion.Potion.blindness.id);
+        }
         // three looks x (names only, score line), then F5 back and front
         for (int i = 0; i < 3; i++) {
             if (w == 60 + i * 20) look(i);

@@ -45,6 +45,7 @@
     "MixinGuiSlot",
     "MixinGuiTextField",
     "MixinLayerCape",
+    "MixinLayerCustomHead",
     "AccessorModelWolf",
     "AccessorGuiContainer",
     "MixinGuiInventory",

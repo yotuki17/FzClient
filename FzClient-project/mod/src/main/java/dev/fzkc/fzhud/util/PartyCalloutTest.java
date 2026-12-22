@@ -166,6 +166,27 @@ final class PartyCalloutTest {
         final Case empty = new Case("V empty Free message: nothing").p("vBlue1", BLUE, 0.5);
         empty.before = () -> Modules.pcFreeText.value = "";
         CASES.add(empty);
+        // a party member under a nick, met as an opponent in the last game: "party" in the tab list, not "again"
+        final Case nick = new Case("W party member under a nick").p("wBlue1", BLUE, 6.0).p("wNicky", BLUE, Double.NaN);   // (no callout: the list waits for the real UUID, and the network is off here)
+        nick.party = Arrays.asList(MATE, "Real_Pal");
+        nick.before = () -> {
+            Modules.partyCallout.enabled = false;
+            dev.fzkc.fzhud.stats.Encounters.devLast("nick:wnicky", ids.get("wBlue1").toString());
+            label("W unknown nick", "wNicky", "again");
+            dev.fzkc.fzhud.stats.Denick.devResolve("wNicky", "Someone", "party");
+            label("W nick of someone else", "wNicky", "again");
+            check("W someone else not left out of the tag alert", !dev.fzkc.fzhud.stats.TagAlert.devParty().contains("wnicky"), "");
+            dev.fzkc.fzhud.stats.Denick.devResolve("wNicky", "real_pal", "party");
+            label("W nick of a party member", "wNicky", "party");
+            check("W party member left out of the tag alert", dev.fzkc.fzhud.stats.TagAlert.devParty().contains("wnicky"), "");
+            label("W other opponent", "wBlue1", "again");
+            label("W party member with the real name", MATE, "party");
+        };
+        nick.check = () -> {
+            dev.fzkc.fzhud.stats.Encounters.devLast();
+            Modules.partyCallout.enabled = true;
+        };
+        CASES.add(nick);
     }
 
     static void tick(Minecraft mc, int w) {
@@ -230,6 +251,11 @@ final class PartyCalloutTest {
         }
     }
 
+    private static void label(String what, String name, String want) {
+        String got = dev.fzkc.fzhud.stats.Encounters.label(Minecraft.getMinecraft().getNetHandler().getPlayerInfo(name)).replaceAll("\u00a7.", "").trim();
+        check(what, got.equals(want), "got " + got + ", expected " + want);
+    }
+
     // ------------------------------------------------------------------ setup
 
     private static void setup(Minecraft mc) {
@@ -262,7 +288,7 @@ final class PartyCalloutTest {
         for (Case k : CASES) for (Object[] p : k.players) names.add((String) p[0]);
         for (String n : names) {
             if (ids.containsKey(n)) continue;
-            ids.put(n, new UUID(0x7063000000004000L | ((long) i << 16), 0x8000000000000000L | i));
+            ids.put(n, new UUID((n.equals("wNicky") ? 0x7063000000001000L : 0x7063000000004000L) | ((long) i << 16), 0x8000000000000000L | i));   // version 1 = a nick
             i++;
         }
     }

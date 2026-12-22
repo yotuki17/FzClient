@@ -205,7 +205,9 @@ public final class Nametags {
     /** FzClient badge (dev.fzkc.fzhud.util.Badge) in front of FzClient users' names. */
     private static final float ICON_H = 8f, ICON_W = ICON_H, ICON_GAP = 2f;
 
-    private static void label(EntityPlayer entity, String text, double x, double y, double z, boolean sneaking, boolean icon) {
+    private static void label(final EntityPlayer entity, final String text, final double x, final double y, final double z, final boolean sneaking, final boolean icon) {
+        // with a shader pack: drawn when the pack is done, else the background and the colours are wrong
+        if (WorldLabels.later(() -> label(entity, text, x, y, z, sneaking, icon))) return;
         Minecraft mc = Minecraft.getMinecraft();
         RenderManager rm = mc.getRenderManager();
         FontRenderer fr = mc.fontRendererObj;
@@ -227,7 +229,7 @@ public final class Nametags {
         if (sneaking) GlStateManager.translate(0f, latest ? 10f : 9.374999f, 0f);
         GlStateManager.disableLighting();
         GlStateManager.depthMask(false);
-        if (!sneaking) GlStateManager.disableDepth();
+        if (!sneaking) WorldLabels.seeThrough();
         GlStateManager.enableBlend();
         GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0);
 
@@ -251,7 +253,7 @@ public final class Nametags {
         } else {
             // see-through pass, then the normal pass on top
             fr.drawString(text, tx, 0, seeThrough, false);
-            GlStateManager.enableDepth();
+            WorldLabels.depthTested();
             GlStateManager.depthMask(true);
             fr.drawString(text, tx, 0, 0xFFFFFFFF, shadow);
         }

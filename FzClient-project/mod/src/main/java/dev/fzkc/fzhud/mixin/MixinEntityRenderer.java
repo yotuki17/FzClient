@@ -137,6 +137,7 @@ public abstract class MixinEntityRenderer {
     @Inject(require = 0, method = "updateCameraAndRender",
             at = @At(value = "INVOKE_STRING", target = "Lnet/minecraft/profiler/Profiler;endStartSection(Ljava/lang/String;)V", args = "ldc=gui"))
     private void fzhud$grade(float partialTicks, long nanoTime, CallbackInfo ci) {
+        dev.fzkc.fzhud.feature.WorldLabels.afterWorld();
         dev.fzkc.fzhud.feature.ColorGrading.afterWorld();
     }
 }

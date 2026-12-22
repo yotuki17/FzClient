@@ -157,9 +157,21 @@ public final class TagAlert {
         mc.getSoundHandler().playSound(new Ping(new ResourceLocation("note.pling"), Modules.statsTagAlertVolume.get(), 1.5f));
     }
 
+    /** DevTest. */
+    public static Set<String> devParty() { return partyNames(); }
+
+    /** Your party in lower case: the names, and the nicks in the tab list that turned out to be one of them. */
     private static Set<String> partyNames() {
         Set<String> party = new HashSet<>();
         for (String p : dev.fzkc.fzhud.chat.KnownNames.partyNames()) party.add(p.toLowerCase(java.util.Locale.ROOT));
+        Minecraft mc = Minecraft.getMinecraft();
+        if (party.isEmpty() || mc.thePlayer == null || mc.thePlayer.sendQueue == null) return party;
+        for (NetworkPlayerInfo info : mc.thePlayer.sendQueue.getPlayerInfoMap()) {
+            if (!Denick.isNick(info)) continue;
+            String nick = info.getGameProfile().getName();
+            Denick.Real real = Denick.real(nick);
+            if (real != null && party.contains(real.name.toLowerCase(java.util.Locale.ROOT))) party.add(nick.toLowerCase(java.util.Locale.ROOT));
+        }
         return party;
     }
 

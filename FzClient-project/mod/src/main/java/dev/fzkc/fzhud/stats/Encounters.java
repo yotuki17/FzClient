@@ -84,8 +84,10 @@ public final class Encounters {
         if (mc.thePlayer == null || mc.thePlayer.sendQueue == null) return "";
         String name = info.getGameProfile().getName();
         if (name == null || mc.thePlayer.getUniqueID().equals(info.getGameProfile().getId())) return "";
+        // the party is known by real names: a member under a nick (found by a check or with /pdenick) is one too
+        Denick.Real real = Denick.isNick(info) ? Denick.real(name) : null;
         for (String p : dev.fzkc.fzhud.chat.KnownNames.partyNames()) {
-            if (p.equalsIgnoreCase(name)) return " §d§lparty";
+            if (p.equalsIgnoreCase(name) || real != null && p.equalsIgnoreCase(real.name)) return " §d§lparty";
         }
         String k = key(info);
         if (k == null || !last.contains(k)) return "";
@@ -95,6 +97,9 @@ public final class Encounters {
         if (myTeam != null && myTeam.equals(t) && hasTeams(mc)) return "";
         return " §6§lagain";
     }
+
+    /** DevTest: these keys (real UUIDs, or "nick:" + lower-case nick) were opponents in the last game. */
+    public static void devLast(String... keys) { last = new HashSet<String>(java.util.Arrays.asList(keys)); }
 
     private static final java.util.regex.Pattern WAITING = java.util.regex.Pattern.compile(
             "^(?:players: *\\d+ */ *\\d+|starting in\\b.*|waiting\\b.*)$");

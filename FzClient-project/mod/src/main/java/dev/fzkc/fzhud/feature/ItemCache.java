@@ -20,6 +20,8 @@ import net.minecraft.world.World;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL20;
 import org.lwjgl.BufferUtils;
 
 import java.lang.reflect.Field;
@@ -47,8 +49,8 @@ import java.util.*;
  *     such as leather dye, potion, spawn egg, grass colours, with OptiFine Custom Colors as OptiFine works them out:
  *     its public colour function is called, nothing of OptiFine is changed) is part of the key.</li>
  * <li>Never cached: models that use an animated texture (compass, clock, animated custom item textures: OptiFine's
- *     smart animations only advance a texture the frame something draws it), OptiFine emissive quads, OptiFine
- *     shaders, OptiFine multi-texture mode (Anisotropic Filtering 2x+ / Antialiasing), anaglyph 3D, calls from other threads, vertex formats other than the plain item one.</li>
+ *     smart animations only advance a texture the frame something draws it), OptiFine emissive quads,
+ *     OptiFine multi-texture mode (Anisotropic Filtering 2x+ / Antialiasing), anaglyph 3D, calls from other threads, vertex formats other than the plain item one.</li>
  * <li>Built-in models (skulls, banners, chests: TileEntityItemStackRenderer) never reach renderModel.</li>
  * <li>All copies are dropped on a resource reload (F3+T, resource packs, the texture atlas being stitched again), a
  *     world change and when the setting is turned off. At most {@link #MAX_LISTS} copies / {@link #MAX_BYTES} bytes
@@ -85,12 +87,14 @@ public final class ItemCache {
     private static Thread renderThread;
 
     // OptiFine (looked at, never changed): shaders / custom colours / emissive pass state
-    private static Method ofShaders, ofCustomColors, ofMultiTexture;
+    private static Method ofShaders, ofCustomColors, ofMultiTexture, ofTriangles;
     /** OptiFine CustomColors.getColorFromItemStack(stack, tintIndex, colour): only called, to know the colour OptiFine gives a quad. */
     private static java.lang.invoke.MethodHandle ofItemColor;
     private static final int[] scratch = new int[8];
     private static Field ofEmissivePass, ofHasEmissive;
     private static boolean shaders, customColors, multiTexture;
+    /** The pack has a geometry shader and the driver wants triangles for it: OptiFine changes the quads while drawing. */
+    private static boolean triangles;
     private static boolean ofLooked, ofBlind;
 
     // ------------------------------------------------------------------ the hook
@@ -102,7 +106,7 @@ public final class ItemCache {
         if (inside || model == null) return false;
         if (!Modules.optimize.enabled || !Modules.optItemCache.get() || suspend) return false;
         if (Thread.currentThread() != renderThread) return false;
-        if (shaders || multiTexture || EntityRenderer.anaglyphEnable) { passed++; passedState++; return false; }
+        if ((shaders && (triangles || !shaderReady())) || multiTexture || EntityRenderer.anaglyphEnable) { passed++; passedState++; return false; }
         try {
             if (ofEmissivePass != null && ofEmissivePass.getBoolean(self)) { passed++; passedState++; return false; }   // OptiFine's light-emitting second pass
         } catch (IllegalAccessException e) {
@@ -155,7 +159,8 @@ public final class ItemCache {
             make(self, e, model, color, stack, nt == 0 ? null : Arrays.copyOf(scratch, nt));
             return true;   // drawn the normal way while it was copied
         }
-        drawBuffer(e.bufs[v], e.counts[v], e.formats[v]);
+        if (e.vbos[v] != 0) drawStored(e.vbos[v], e.counts[v], e.formats[v]);
+        else drawBuffer(e.bufs[v], e.counts[v], e.formats[v]);
         hits++;
         return true;
     }
@@ -278,6 +283,11 @@ public final class ItemCache {
             }
         }
         GL11.glDrawArrays(GL11.GL_QUADS, 0, count);
+        arraysOff(els);
+        buf.clear();
+    }
+
+    private static void arraysOff(List<VertexFormatElement> els) {
         for (int i = 0, n = els.size(); i < n; i++) {
             VertexFormatElement el = els.get(i);
             switch (el.getUsage()) {
@@ -296,7 +306,92 @@ public final class ItemCache {
                     break;
             }
         }
-        buf.clear();
+    }
+
+    // ------------------------------------------------------------------ with a shader pack
+
+    /** Bytes of one vertex as OptiFine sends it with a shader pack: the plain ones, then middle of the sprite, tangent, block id. */
+    private static final int SHADER_STRIDE = 56;
+    private static int[] shaderAttribs;
+    private static boolean shaderLooked;
+
+    /** The numbers of the three extra vertex values are known (read from OptiFine, nothing of it is changed). */
+    private static boolean shaderReady() {
+        if (!shaderLooked) {
+            shaderLooked = true;
+            if (System.getProperty("fzclient.noshaderitems") == null) {
+                try {
+                    Class<?> c = Class.forName("net.optifine.shaders.Shaders", false, ItemCache.class.getClassLoader());
+                    int[] a = {c.getField("midTexCoordAttrib").getInt(null), c.getField("tangentAttrib").getInt(null), c.getField("entityAttrib").getInt(null)};
+                    shaderAttribs = a;
+                } catch (Throwable t) {
+                    LOG.info("items with a shader pack are drawn the normal way ({})", t.toString());
+                }
+            }
+        }
+        return shaderAttribs != null;
+    }
+
+    private static int store(ByteBuffer buf) {
+        int id = OpenGlHelper.glGenBuffers();
+        if (id == 0) return 0;
+        OpenGlHelper.glBindBuffer(OpenGlHelper.GL_ARRAY_BUFFER, id);
+        OpenGlHelper.glBufferData(OpenGlHelper.GL_ARRAY_BUFFER, buf, GL15.GL_STATIC_DRAW);
+        OpenGlHelper.glBindBuffer(OpenGlHelper.GL_ARRAY_BUFFER, 0);
+        return id;
+    }
+
+    private static void dropStored(int[] vbos, int i) {
+        if (vbos[i] != 0) OpenGlHelper.glDeleteBuffers(vbos[i]);
+        vbos[i] = 0;
+    }
+
+    /**
+     * {@link #drawBuffer} for a shader pack: the vertices stay on the graphics card. Sending them again for each of
+     * 1500 held items was most of the frame in a decorated lobby.
+     */
+    private static void drawStored(int vbo, int count, VertexFormat f) {
+        int stride = f.getNextOffset();
+        boolean extra = stride == SHADER_STRIDE;
+        List<VertexFormatElement> els = f.getElements();
+        OpenGlHelper.glBindBuffer(OpenGlHelper.GL_ARRAY_BUFFER, vbo);
+        for (int i = 0, n = els.size(); i < n; i++) {
+            VertexFormatElement el = els.get(i);
+            int type = el.getType().getGlConstant();
+            long at = f.getOffset(i);
+            switch (el.getUsage()) {
+                case POSITION:
+                    GL11.glVertexPointer(el.getElementCount(), type, stride, at);
+                    GL11.glEnableClientState(GL11.GL_VERTEX_ARRAY);
+                    break;
+                case NORMAL:
+                    GL11.glNormalPointer(type, stride, at);
+                    GL11.glEnableClientState(GL11.GL_NORMAL_ARRAY);
+                    break;
+                case COLOR:
+                    GL11.glColorPointer(el.getElementCount(), type, stride, at);
+                    GL11.glEnableClientState(GL11.GL_COLOR_ARRAY);
+                    break;
+                case UV:
+                    OpenGlHelper.setClientActiveTexture(OpenGlHelper.defaultTexUnit + el.getIndex());
+                    GL11.glTexCoordPointer(el.getElementCount(), type, stride, at);
+                    GL11.glEnableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
+                    OpenGlHelper.setClientActiveTexture(OpenGlHelper.defaultTexUnit);
+                    break;
+                default:
+                    break;
+            }
+        }
+        if (extra) {
+            GL20.glVertexAttribPointer(shaderAttribs[0], 2, GL11.GL_FLOAT, false, stride, 32L);
+            GL20.glVertexAttribPointer(shaderAttribs[1], 4, GL11.GL_SHORT, false, stride, 40L);
+            GL20.glVertexAttribPointer(shaderAttribs[2], 3, GL11.GL_SHORT, false, stride, 48L);
+            for (int a : shaderAttribs) GL20.glEnableVertexAttribArray(a);
+        }
+        OpenGlHelper.glBindBuffer(OpenGlHelper.GL_ARRAY_BUFFER, 0);
+        GL11.glDrawArrays(GL11.GL_QUADS, 0, count);
+        if (extra) for (int a : shaderAttribs) GL20.glDisableVertexAttribArray(a);
+        arraysOff(els);
     }
 
     private static boolean capturing;
@@ -419,9 +514,10 @@ public final class ItemCache {
             // OptiFine "multi-texture" mode (Anisotropic Filtering 2x+ or Antialiasing on): items are sent with each
             // sprite's own texture coordinates and drawn sprite by sprite with that sprite's own texture bound, which
             // a plain replay of the bytes can't do: pass through while it is on
-            multiTexture = ofMultiTexture != null && (Boolean) ofMultiTexture.invoke(null);
+            multiTexture = ofBlind || (ofMultiTexture != null && (Boolean) ofMultiTexture.invoke(null));
+            triangles = shaders && ofTriangles != null && (Boolean) ofTriangles.invoke(null);
         } catch (Throwable t) {
-            shaders = true;   // can't tell: stay out of the way
+            shaders = multiTexture = true;   // can't tell: stay out of the way
         }
         // OptiFine rewrites the quads' vertex data when shaders or multi-texture go on or off: start again
         if (was != shaders || wasMulti != multiTexture) clear();
@@ -447,6 +543,11 @@ public final class ItemCache {
                 ofMultiTexture = Class.forName("Config", false, cl).getMethod("isMultiTexture");
             } catch (Throwable t) {
                 ofBlind = true;   // an OptiFine without it: can't tell how it draws items, so never cache
+            }
+            try {
+                ofTriangles = Class.forName("Config", false, cl).getMethod("isQuadsToTriangles");
+            } catch (Throwable t) {
+                ofTriangles = null;
             }
         }
         try {
@@ -518,6 +619,8 @@ public final class ItemCache {
         final int[][] tints = new int[MAX_VARIANTS][];
         final ByteBuffer[] bufs = new ByteBuffer[MAX_VARIANTS];
         final int[] counts = new int[MAX_VARIANTS];
+        /** With a shader pack: the same bytes in a buffer on the graphics card (0 = none). */
+        final int[] vbos = new int[MAX_VARIANTS];
         final VertexFormat[] formats = new VertexFormat[MAX_VARIANTS];
 
         /** The lists still hold the same quads, in the same order. */
@@ -551,11 +654,13 @@ public final class ItemCache {
                 i = next;
                 next = (next + 1) % MAX_VARIANTS;
                 bytes -= bufs[i].capacity();
+                dropStored(vbos, i);
                 lists--;
             }
             colors[i] = color;
             tints[i] = t;
             bufs[i] = buf;
+            vbos[i] = shaders ? store(buf) : 0;
             counts[i] = count;
             formats[i] = f;
         }
@@ -563,6 +668,7 @@ public final class ItemCache {
         void freeLists() {
             for (int i = 0; i < n; i++) {
                 bytes -= bufs[i].capacity();
+                dropStored(vbos, i);
                 bufs[i] = null;
                 tints[i] = null;
             }
