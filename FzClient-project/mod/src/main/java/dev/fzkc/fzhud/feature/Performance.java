@@ -259,6 +259,8 @@ public final class Performance {
 
     /** End of every frame (RenderTickEvent, phase END): slows the frame down while a menu is open. */
     public static void afterFrame() {
+        DriverWait.frame();
+        ItemFilter.frame();
         long now = System.nanoTime();
         if (Modules.optimize.enabled) {   // part of Performance: no cap while it is OFF
             Minecraft mc = Minecraft.getMinecraft();

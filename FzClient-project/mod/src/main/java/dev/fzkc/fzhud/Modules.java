@@ -635,6 +635,8 @@ public final class Modules {
     public static final dev.fzkc.fzhud.config.PageSetting optPageLight = optimize.add(new dev.fzkc.fzhud.config.PageSetting("p_light", "見た目そのまま"));
     public static final BoolSetting optHolograms = optimize.add(new BoolSetting("holograms", "ホログラム（浮いている文字）を軽く描く", true));
     public static final BoolSetting optGlErrors = optimize.add(new BoolSetting("glerrors", "GL エラーの確認を省く（毎フレームの待ちが減る）", true));
+    /** NVIDIA + shader pack: no waiting for the driver thread at every entity (feature/DriverWait). */
+    public static final BoolSetting optDriverWait = optimize.add(new BoolSetting("driverwait", "シェーダー使用中のドライバーの待ちをなくす（NVIDIA・戻すには再起動）", true));
     public static final BoolSetting optFont = optimize.add(new BoolSetting("font", "文字の描画を使い回す（同じ文字を毎フレーム作り直さない）", true));
     public static final BoolSetting optSky = optimize.add(new BoolSetting("sky", "空の色を毎フレーム計算し直さない（Forge の不具合を直す）", true));
     /** Item model vertices kept after the first time (ItemCache): the same picture, fewer vertices sent each frame. */

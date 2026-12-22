@@ -68,6 +68,11 @@
 - カスタムスカイは削除。
 - 開発用テスト：hitchwatch、lobbyhitch（`-Dfzclient.lhvar=props` で額縁・看板・頭・チェスト）、nametaglook。
 
+### 飾りの多いロビーとシェーダー（2.1.0）
+- シェーダー使用中、OptiFine はエンティティを 1 体描くたびに glGetError を呼ぶ。NVIDIA のドライバーは別スレッドで動くので、そのたびに待ちが入り、1500 体でフレームの約 8 割がこの待ちだった。feature/DriverWait が GL_DEBUG_OUTPUT と GL_DEBUG_OUTPUT_SYNCHRONOUS をオンにして、ドライバーをゲームのスレッドで動かす。ゲームを閉じるまで戻らない。シェーダーなしではエンティティ 1000 体以上で逆に遅くなるので、シェーダーパックを使った時だけ。
+- feature/ItemFilter：アイテムを 1 個描くたびに全ブロックのテクスチャのフィルターを 2 回書き換えていたのを、サンプラーの付け外しに変えた。エンチャント付き、内蔵モデル、OptiFine のマルチテクスチャ（AF / AA）では使わない。
+- 開発用テスト：decor（防具立て 1500 体を頭・ブロック・手持ち・文字で計測、`-Dfzclient.driverwait=off|always`）。
+
 ## ランチャー
 - MOD の自動更新（GitHub Releases の fzclient.json / fzclient.jar）、ランチャー自体の自動更新（electron-updater）。
 - MOD ページ：Modrinth と CurseForge から検索・インストール・自動更新。Forge 1.8.9 で動かないもの（全バージョン対応とうたうだけのものも）は出さない。

@@ -427,6 +427,11 @@ public final class ItemCache {
         if (was != shaders || wasMulti != multiTexture) clear();
     }
 
+    /** One texture for all items (not the multi-texture mode, where every sprite is a texture with its own filter). */
+    static boolean oneTexture() {
+        return ofLooked && !multiTexture && !ofBlind && !suspend;
+    }
+
     private static void lookAtOptiFine() {
         ofLooked = true;
         ClassLoader cl = ItemCache.class.getClassLoader();

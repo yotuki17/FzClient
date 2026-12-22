@@ -48,6 +48,16 @@ public final class FontCache {
     private static java.lang.reflect.Field shaderPack, shaderWorld;
     private static boolean shadersLooked;
 
+    /** A shader pack is loaded (OptiFine), also outside the world drawing. */
+    public static boolean shaderPackOn() {
+        shadersWorld();
+        try {
+            return shaderPack != null && shaderPack.getBoolean(null);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     /**
      * True while OptiFine draws the world through a shader pack. Binding a texture then also binds its normal
      * and specular pictures on other texture units and sets shader values; a replayed list would do that behind

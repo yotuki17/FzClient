@@ -34,6 +34,7 @@ public class DevTest {
         if ("itemcache".equals(MODE)) ItemCacheTest.frame(event);
         if ("worldhitch".equals(MODE)) WorldHitchTest.frame(event);
         if ("looktune".equals(MODE)) LookTuneTest.frame(event);
+        if ("decor".equals(MODE)) DecorTest.frame(event);
         if ("lobbyhitch".equals(MODE)) LobbyHitchTest.frame(event);
     }
 
@@ -155,6 +156,7 @@ public class DevTest {
         else if ("nametaglook".equals(MODE)) NametagLookTest.tick(mc, w);   // nametags: pictures of each look (standing, sneaking, behind a wall)
         else if ("hitchwatch".equals(MODE)) HitchWatchTest.tick(mc, w);   // the hitch recorder: made-up stalls are logged with the right method
         else if ("lobbyhitch".equals(MODE)) LobbyHitchTest.tick(mc, w);   // a crowded Hypixel lobby (no network): frame times, hitch log, sampler
+        else if ("decor".equals(MODE)) DecorTest.tick(mc, w);   // 1500 decorative armor stands: frame time per kind
         else if ("romajidict".equals(MODE)) RomajiDictTest.tick(mc, w);   // the romaji conversion's own dictionary (Google stubbed)
         else if ("hychat".equals(MODE)) HyChatTest.tick(mc, w);
         else if ("hudlink".equals(MODE)) HudLinkTest.tick(mc, w);   // the launcher drawing the VC HUDs (fake launcher)
