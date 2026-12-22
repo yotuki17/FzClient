@@ -739,7 +739,7 @@ const MOD_NOTES = [
   [/old ?animations|animatium/i, 'FzClient の Animations と同じ機能です'],
   [/item ?physic/i, 'FzClient の Item Physics と同じ機能です'],
   [/hitbox/i, 'FzClient の Hitbox と同じ機能です'],
-  [/patcher/i, 'FzClient の Optimization / Bug Fixes と同じ所を変えます'],
+  [/patcher/i, 'FzClient の Performance / Bug Fixes と同じ所を変えます'],
   [/skin ?layers/i, '人が多い場所（ロビーなど）では重くなります'],
   [/optifine/i, 'OptiFine の入れ直しと設定は「最適化」ページでできます'],
 ];

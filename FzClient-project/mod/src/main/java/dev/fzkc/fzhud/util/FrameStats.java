@@ -10,10 +10,11 @@ public final class FrameStats {
     public static final int SIZE = 1024;
     private static final float[] MS = new float[SIZE];
     private static int head, count;
-    private static long last;
+    private static long last, number;
 
     /** End of every frame. */
     public static void frame() {
+        number++;
         long now = System.nanoTime();
         if (last != 0) {
             MS[head] = (now - last) / 1e6f;
@@ -24,6 +25,9 @@ public final class FrameStats {
     }
 
     public static int count() { return count; }
+
+    /** Frames drawn so far (goes up by one at the end of each frame): for "at most N per frame" budgets. */
+    public static long number() { return number; }
 
     /** Frame time in ms, i = 0 is the newest frame. */
     public static float ago(int i) { return MS[((head - 1 - i) % SIZE + SIZE) % SIZE]; }

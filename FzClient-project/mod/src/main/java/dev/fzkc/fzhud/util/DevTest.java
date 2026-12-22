@@ -22,6 +22,11 @@ public class DevTest {
     private static final Logger LOG = LogManager.getLogger("FzClient-DevTest");
     private int ticks, worldAt;
 
+    public DevTest() {
+        // network guard and the local skin stand-in, before the title screen (-Dfzclient.netguard=true: for any mode)
+        if ("lobbyhitch".equals(MODE) || Boolean.getBoolean("fzclient.netguard")) LobbyHitchTest.early();
+    }
+
     @SubscribeEvent
     public void onRender(TickEvent.RenderTickEvent event) {
         if (event.phase == TickEvent.Phase.START && "chunks".equals(MODE)) ChunkBench.frame();
@@ -29,6 +34,7 @@ public class DevTest {
         if ("itemcache".equals(MODE)) ItemCacheTest.frame(event);
         if ("worldhitch".equals(MODE)) WorldHitchTest.frame(event);
         if ("looktune".equals(MODE)) LookTuneTest.frame(event);
+        if ("lobbyhitch".equals(MODE)) LobbyHitchTest.frame(event);
     }
 
     @SubscribeEvent
@@ -145,7 +151,10 @@ public class DevTest {
         else if ("autogl".equals(MODE)) AutoGlTest.tick(mc, w);
         else if ("srvswitch".equals(MODE)) ServerSwitchTest.tick(mc, w);   // Esc menu: switch server
         else if ("worldhitch".equals(MODE)) WorldHitchTest.tick(mc, w);   // stalls when the server moves you to another world
-        else if ("looktune".equals(MODE)) LookTuneTest.tick(mc, w);   // Color Grading and Custom Sky: pictures of every preset, hooks, FPS (-Dfzclient.lookphase)
+        else if ("looktune".equals(MODE)) LookTuneTest.tick(mc, w);   // Color Grading: pictures of every preset, hooks, FPS, shader trips (-Dfzclient.lookphase)
+        else if ("nametaglook".equals(MODE)) NametagLookTest.tick(mc, w);   // nametags: pictures of each look (standing, sneaking, behind a wall)
+        else if ("hitchwatch".equals(MODE)) HitchWatchTest.tick(mc, w);   // the hitch recorder: made-up stalls are logged with the right method
+        else if ("lobbyhitch".equals(MODE)) LobbyHitchTest.tick(mc, w);   // a crowded Hypixel lobby (no network): frame times, hitch log, sampler
         else if ("romajidict".equals(MODE)) RomajiDictTest.tick(mc, w);   // the romaji conversion's own dictionary (Google stubbed)
         else if ("hychat".equals(MODE)) HyChatTest.tick(mc, w);
         else if ("hudlink".equals(MODE)) HudLinkTest.tick(mc, w);   // the launcher drawing the VC HUDs (fake launcher)
@@ -154,6 +163,7 @@ public class DevTest {
         else if ("pcallout".equals(MODE)) PartyCalloutTest.tick(mc, w);   // party callout: one team named in party chat at made-up Bed Wars starts
         else if ("settingslook".equals(MODE)) SettingsLookTest.tick(mc, w);   // pictures of the settings screen and the module grid
         else if ("splitmig".equals(MODE)) SplitMigrationTest.tick(mc, w);   // Chat / Overlay split: saved values, old preset codes, module switches
+        else if ("relayout".equals(MODE)) RelayoutTest.tick(mc, w);   // the 2.0.9 module list: old config files and share codes moved by Relayout
         else if ("hudreal".equals(MODE)) HudRealTest.tick(mc, w);   // the same with the real launcher (its link from stdin)
         else if ("levelhead".equals(MODE)) levelhead(mc, w);
         else if (MODE.startsWith("bil")) dev.fzkc.fzhud.billiards.BilliardDevTest.tick(mc, w, MODE);   // billiards, bilgate
@@ -2556,11 +2566,11 @@ public class DevTest {
             }
             lhOldStats = Modules.stats.enabled;
             lhOldTags = Modules.nametags.enabled;
-            lhOldOn = Modules.levelhead.value;
+            lhOldOn = Modules.levelheadMod.enabled;
             lhOldSelf = Modules.levelheadSelf.value;
             lhOldCheat = Modules.cheatOn.value;
             lhOldCheatTag = Modules.cheatNametag.value;
-            lhExpect("default on", String.valueOf(Modules.levelhead.def), "true");
+            lhExpect("default on", String.valueOf(Modules.levelheadMod.defaultEnabled), "true");
             lhExpect("default self off", String.valueOf(Modules.levelheadSelf.def), "false");
             lhOldNet = Modules.levelheadNetwork.value;
             lhExpect("default network on", String.valueOf(Modules.levelheadNetwork.def), "true");
@@ -2595,7 +2605,7 @@ public class DevTest {
             Modules.levelheadNetwork.value = true;
             Modules.stats.enabled = true;
             Modules.nametags.enabled = false;
-            Modules.levelhead.value = true;
+            Modules.levelheadMod.enabled = true;
             Modules.levelheadSelf.value = false;
             dev.fzkc.fzhud.stats.StatsApi.devOffline = true;
             dev.fzkc.fzhud.feature.Levelhead.devOn = true;
@@ -2727,12 +2737,12 @@ public class DevTest {
             dev.fzkc.fzhud.stats.Stats.replay = true;
             lhAll("replay elsewhere", "", "", "", "", "");
             lhLocate(dev.fzkc.fzhud.stats.Game.BEDWARS, false, null);
-            Modules.levelhead.value = false;
+            Modules.levelheadMod.enabled = false;
             lhAll("switched off", "", "", "", "", "");
             lhLocate(null, true, null);
             lhAll("switched off main lobby", "", "", "", "", "");
             lhLocate(dev.fzkc.fzhud.stats.Game.BEDWARS, false, null);
-            Modules.levelhead.value = true;
+            Modules.levelheadMod.enabled = true;
             Modules.stats.enabled = false;
             lhAll("overlay off", "", "", "", "", "");
             Modules.stats.enabled = true;
@@ -2770,9 +2780,11 @@ public class DevTest {
             Modules.cheatOn.value = true;
             Modules.cheatNametag.value = true;
             double d0 = lhPlayers.get(0).getDistanceSqToEntity(mc.thePlayer);
-            lhExpect("ac lift with line", String.valueOf(dev.fzkc.fzhud.feature.Levelhead.lift(lhPlayers.get(0), d0)), "0.276");
+            // one line: 0.276 (1.8 / custom look) or 9 * 1.15 * 0.025 (latest look, the default)
+            String lineH = String.valueOf(Modules.nametags.enabled && Modules.tagStyle.get() == 0 ? dev.fzkc.fzhud.feature.Nametags.LINE_LATEST : 0.276f);
+            lhExpect("ac lift with line", String.valueOf(dev.fzkc.fzhud.feature.Levelhead.lift(lhPlayers.get(0), d0)), lineH);
             lhExpect("ac lift without line", String.valueOf(dev.fzkc.fzhud.feature.Levelhead.lift(lhPlayers.get(3), d0)), "0.0");
-            lhExpect("below-name lift", String.valueOf(dev.fzkc.fzhud.feature.Nametags.belowLift(lhPlayers.get(0), d0)), "0.276");
+            lhExpect("below-name lift", String.valueOf(dev.fzkc.fzhud.feature.Nametags.belowLift(lhPlayers.get(0), d0)), lineH);
         }
         if (w == 150) shot(mc, "levelhead_below_ac");
         if (w == 152) Modules.nametags.enabled = false;
@@ -2790,7 +2802,7 @@ public class DevTest {
             for (net.minecraft.client.entity.EntityOtherPlayerMP e : lhPlayers) mc.theWorld.removeEntityFromWorld(e.getEntityId());
             Modules.stats.enabled = lhOldStats;
             Modules.nametags.enabled = lhOldTags;
-            Modules.levelhead.value = lhOldOn;
+            Modules.levelheadMod.enabled = lhOldOn;
             Modules.levelheadSelf.value = lhOldSelf;
             Modules.levelheadNetwork.value = lhOldNet;
             Modules.cheatOn.value = lhOldCheat;

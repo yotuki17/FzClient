@@ -442,7 +442,7 @@
   function exclNotice({ hud, excl, dvc, vc, mac = false }) {
     if (!(hud >= 2 && excl && (dvc || vc))) return null;
     return mac ? 'FzClient VC の表示は、全画面（F11）の上では見えません。F11 でウィンドウに戻すと表示されます'
-      : 'Discord VC・FzClient VC の表示は、排他フルスクリーンの上では見えません。設定 →「Borderless」をオンにして、F11 で全画面にし直してください';
+      : 'Discord VC・FzClient VC の表示は、排他フルスクリーンの上では見えません。設定 →「Borderless Fullscreen」をオンにして、F11 で全画面にし直してください';
   }
 
   const api = { WIDGETS, SETTING, PANELS, MARGIN, TOAST_MS, TALK_HOLD, DEFAULTS, DVC_OPTS, talkTop, talkFirst, talkHold, talkKeeper, vcTalk, cleanWidget, cleanLayout, cleanPanels, place, anchor, snap, text, avatar,

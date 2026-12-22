@@ -56,6 +56,9 @@ public class ModsScreen extends FzScreen {
     private int cursor;
     private final Map<Object, Anim> anims = new HashMap<Object, Anim>();
 
+    /** Dev check (SettingsLookTest cleanup): no tooltip under the mouse, so pictures show every card. */
+    public static boolean devNoTip;
+
     /** Dev check (DevTest "mods"): which category the next screen opens on. */
     public static void devShow(int category) {
         cat = category;
@@ -178,11 +181,14 @@ public class ModsScreen extends FzScreen {
         for (Module m : all()) {
             if (!inCat(m, cat, !q.isEmpty())) continue;
             if (!q.isEmpty() && !m.name.toLowerCase().contains(q) && !m.description.toLowerCase().contains(q)
-                    && !dev.fzkc.fzhud.util.Lang.t(m.description).toLowerCase().contains(q)) {
+                    && !dev.fzkc.fzhud.util.Lang.t(m.description).toLowerCase().contains(q)
+                    && !m.keywordHit(q)) {   // old names and other clients' names ("Optimization", "Name Hider")
                 // not in the name or description: maybe one of its settings is meant ("deepl", "翻訳先")
                 dev.fzkc.fzhud.config.Setting hit = settingHit(m, q);
                 if (hit == null) continue;
                 searchHit.put(m, hit);
+            } else if (!q.isEmpty() && m.keywordTarget(q) != null && !m.name.toLowerCase().contains(q)) {
+                searchHit.put(m, m.keywordTarget(q));   // "Unfocused FPS" opens Performance on its FPS page
             }
             out.add(m);
         }
@@ -428,7 +434,7 @@ public class ModsScreen extends FzScreen {
     private String tip;
 
     private void drawTip(int mx, int my, float o) {
-        if (tip == null) return;
+        if (tip == null || devNoTip) return;
         boolean[] cut = {false};
         List<String> ls = SettingsScreen.wrap(tip, 220, 1f, 6, cut);
         float w = 0;

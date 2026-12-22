@@ -26,7 +26,8 @@ import dev.fzkc.fzhud.gui.EditScreen;
 import dev.fzkc.fzhud.gui.Decoration;
 import dev.fzkc.fzhud.gui.Glass;
 import dev.fzkc.fzhud.hud.ArmorStatus;
-import dev.fzkc.fzhud.hud.ClockSpeed;
+import dev.fzkc.fzhud.hud.Clock;
+import dev.fzkc.fzhud.hud.Speedometer;
 import dev.fzkc.fzhud.hud.Compass;
 import dev.fzkc.fzhud.hud.Coordinates;
 import dev.fzkc.fzhud.hud.CpsPanel;
@@ -133,16 +134,19 @@ public class FzHud {
         elements.add(new StatPanel("fps", "FPS", "1秒あたりのフレーム数", 0.955f, 0.06f, 64f, Tracker::fps));
         elements.add(new StatPanel("tps", "TPS", "サーバーの処理速度（推定）", 0.955f, 0.115f, 64f, Tracker::tps));
         elements.add(new CpsPanel(0.86f, 0.13f));
-        StatPanel parties = new StatPanel("parties", "Parties", "待機ロビーで見つけたパーティの数（2Q・3Q・4Q…）",
+        StatPanel parties = new StatPanel("parties", "Lobby Parties", "待機ロビーで見つけたパーティの数（2Q・3Q・4Q…）",
                 0.86f, 0.30f, 90f, dev.fzkc.fzhud.chat.PartyDetector::hudText);
         parties.showWhen = dev.fzkc.fzhud.chat.PartyDetector::hudVisible;
+        parties.keywords("Parties");
         elements.add(parties);
-        StatPanel watched = new StatPanel("watchhud", "Watchlist", "ウォッチリストの人のうち、今ここにいる人",   // not "watchlist": that id is the Watchlist feature (same "modules" key in the config)
+        StatPanel watched = new StatPanel("watchhud", "Watchlist HUD", "ウォッチリストの人のうち、今ここにいる人",   // not "watchlist": that id is the Watchlist feature (same "modules" key in the config)
                 0.86f, 0.36f, 90f, dev.fzkc.fzhud.feature.Watchlist::hudText);
         watched.showWhen = dev.fzkc.fzhud.feature.Watchlist::hudVisible;
+        watched.keywords("Watchlist");
         elements.add(watched);
         elements.add(new StatusPanel(0.91f, 0.18f));
-        elements.add(new ClockSpeed(0.95f, 0.225f));
+        elements.add(new Clock(0.95f, 0.225f));
+        elements.add(new Speedometer(0.95f, 0.265f));   // was the Clock's second line until 2.0.9 (one line = Relayout.SPEED_LINE lower)
         elements.add(new Potions(0.01f, 0.46f));
         elements.add(new ArmorStatus(0.995f, 0.72f));
         elements.add(new ServerDisplay(0.002f, 0.975f));
@@ -160,7 +164,9 @@ public class FzHud {
         reach.showWhen = () -> !HudValues.reachHideIdle.get() || HudValues.reachFresh();
         elements.add(reach);
         elements.add(new StatPanel("combo", "Combo Counter", "相手に連続で当てた回数", 0.5f, 0.68f, 64f, HudValues::combo, false));
-        elements.add(new StatPanel("memory", "Memory", "Minecraftのメモリ使用量", 0.955f, 0.28f, 64f, HudValues::memory, false));
+        StatPanel memory = new StatPanel("memory", "Memory Usage", "Minecraftのメモリ使用量", 0.955f, 0.28f, 64f, HudValues::memory, false);
+        memory.keywords("Memory");
+        elements.add(memory);
         elements.add(scoreboard);
         elements.add(tab);
         elements.add(crosshair);
@@ -392,7 +398,6 @@ public class FzHud {
         }
         MotionBlur.tick();
         dev.fzkc.fzhud.feature.ColorGrading.tick();
-        dev.fzkc.fzhud.feature.CustomSky.tick();
         Performance.tick();
         dev.fzkc.fzhud.feature.LauncherLink.tick(mc);
         RawInput.tick();
@@ -588,6 +593,7 @@ public class FzHud {
             return;
         }
         if (event.phase != TickEvent.Phase.START) return;
+        dev.fzkc.fzhud.util.HitchWatch.frame();   // frame start for the hitch recorder (first: the rest counts as this frame)
         NativeIme.frame();
         dev.fzkc.fzhud.util.OptiFineInfo.frame();   // shaders on or off, asked once per frame for the sky and colour hooks
         dev.fzkc.fzhud.feature.ColorGrading.frameStart();

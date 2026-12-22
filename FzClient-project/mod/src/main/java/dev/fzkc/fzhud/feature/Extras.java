@@ -116,10 +116,12 @@ public final class Extras {
 
         // limit FPS while another window has focus (also on the title screen), and even more while minimized
         // not while the launcher's overlay is open: it has the focus then, but the game is right under it
-        if (Modules.bgFps.enabled && !Display.isActive() && !LauncherLink.watching()) {
-            int limit = (int) Modules.bgFpsLimit.get();
+        if (Modules.bgFpsOn() && !Display.isActive() && !LauncherLink.watching()) {
+            int limit = (int) Modules.optBgLimit.get();
             if (!Display.isVisible()) limit = Math.min(limit, 5);
+            dev.fzkc.fzhud.util.HitchWatch.idleStart();   // waiting on purpose: not a hitch
             Display.sync(limit);
+            dev.fzkc.fzhud.util.HitchWatch.idleEnd();
         }
     }
 
@@ -352,7 +354,7 @@ public final class Extras {
     private static long ggAt, gg2At, lastGG;
 
     private static void autoGG(String plain) {
-        if (!Modules.autoGG.enabled || ggAt != 0) return;
+        if (!Modules.autoGGEnabled() || ggAt != 0) return;
         Minecraft mc = Minecraft.getMinecraft();
         if (Modules.autoGGHypixelOnly.get()) {
             ServerData sd = mc.getCurrentServerData();
@@ -400,7 +402,7 @@ public final class Extras {
     private static Object glWorld;
 
     private static void autoGL(String plain) {
-        if (!Modules.autoGL.enabled || glAt != 0) return;
+        if (!Modules.autoGLEnabled() || glAt != 0) return;
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.theWorld == null || mc.theWorld == glWorld) return;
         if (Modules.autoGLHypixelOnly.get()) {
@@ -423,7 +425,7 @@ public final class Extras {
         if (glAt == 0 || System.currentTimeMillis() < glAt) return;
         glAt = 0;
         // left the pregame lobby while waiting: do not send it into the next world
-        if (mc.thePlayer == null || mc.theWorld == null || mc.theWorld != glWorld || !Modules.autoGL.enabled) return;
+        if (mc.thePlayer == null || mc.theWorld == null || mc.theWorld != glWorld || !Modules.autoGLEnabled()) return;
         String text = Modules.autoGLText.get().trim();
         if (!text.isEmpty()) { glSent++; mc.thePlayer.sendChatMessage("/ac " + text); }
     }

@@ -29,7 +29,7 @@ public final class Modules {
 
     // ---- Fullbright
     public static final Module fullbright = new Module("fullbright", "Fullbright", Category.VISUAL,
-            "暗い場所でも明るく見える", true);
+            "暗い場所でも明るく見える", true).keywords("Lighting", "Brightness");
     /** 0 = raise the gamma (plain game), 1 = act as if Night Vision were on (works with shader packs too). */
     public static final ChoiceSetting fullbrightMode = fullbright.add(new ChoiceSetting("mode", "明るくする方法", 0,
             "ガンマ（影MODなし向け）", "暗視の効果（影MODでも効く）"));
@@ -50,7 +50,7 @@ public final class Modules {
 
     // ---- Animations
     public static final Module animations = new Module("animations", "Animations", Category.PVP,
-            "1.7風の動きとしゃがみ", true);
+            "1.7風の動きとしゃがみ", true).keywords("1.7 Visuals", "OldAnimations");
     public static final BoolSetting animBlockHit = animations.add(new BoolSetting("blockhit", "ブロックヒット（ガード中も腕振り）", true));
     public static final BoolSetting rightPriority = animations.add(new BoolSetting("rightprio", "左クリック中も右クリックを優先", true));
     public static final BoolSetting animBlockHitBlock = animations.add(new BoolSetting("blockhitblock", "ガード中にブロックを叩くと腕を振る", true));
@@ -74,7 +74,16 @@ public final class Modules {
 
     // ---- Nametags
     public static final Module nametags = new Module("nametags", "Nametags", Category.VISUAL,
-            "ネームタグの見た目を変更", false);
+            "ネームタグの見た目を変更", false).keywords("1.21", "Modern", "Latest", "最新版");
+    /**
+     * 0 = drawn like the latest Minecraft (1.21.2 and later, see feature/Nametags), 1 = the bubble set up below.
+     * Configs and share codes from before this setting get 1 when their bubble differs from the old defaults
+     * (util/Relayout.nametagStyle).
+     */
+    public static final ChoiceSetting tagStyle = nametags.add(new ChoiceSetting("style", "見た目", 0, "最新版", "カスタム"));
+    public static final BoolSetting tagSelf = nametags.add(new BoolSetting("self", "F5で自分の名前も表示", false));
+    public static final BoolSetting tagFzIcon = nametags.add(new BoolSetting("fzicon", "FzClient ユーザーの名前にアイコン（自分は F5 で見える）", true));
+    public static final HeaderSetting tagCustomHead = nametags.add(new HeaderSetting("h_custom", "見た目が「カスタム」の時の設定"));
     /** 0 = the colour below, 1 = the player's team colour (the colour below when they have none). */
     public static final ChoiceSetting tagBgMode = nametags.add(new ChoiceSetting("bgmode", "背景の色の決め方", 0, "決めた色", "チームの色"));
     public static final ColorSetting tagBgColor = nametags.add(new ColorSetting("bgcolor", "背景の色", 0xFF000000));
@@ -86,13 +95,10 @@ public final class Modules {
     public static final SliderSetting tagBorderAlpha = nametags.add(new SliderSetting("borderalpha", "枠線の濃さ", 0, 1, 0.05, 0.8, ""));
     public static final SliderSetting tagBorderWidth = nametags.add(new SliderSetting("borderwidth", "枠線の太さ", 0.5, 4, 0.25, 1, ""));
     public static final BoolSetting tagShadow = nametags.add(new BoolSetting("shadow", "文字に影をつける", false));
-    public static final BoolSetting tagSelf = nametags.add(new BoolSetting("self", "F5で自分の名前も表示", false));
-    public static final BoolSetting tagFzIcon = nametags.add(new BoolSetting("fzicon", "FzClient ユーザーの名前にアイコン（自分は F5 で見える）", true));
-    // Levelhead: Bed Wars star / Duels title / Hypixel network level over the nametag on Hypixel (feature/Levelhead; works with the vanilla nametags too)
-    public static final HeaderSetting levelheadHead = nametags.add(new HeaderSetting("h_levelhead", "レベルヘッド"));
-    public static final BoolSetting levelhead = nametags.add(new BoolSetting("levelhead", "名前の上に Bed Wars の星・Duels の称号・Hypixel レベルを表示（Hypixel・このモジュールがオフでも動く）", true));
-    public static final BoolSetting levelheadSelf = nametags.add(new BoolSetting("levelheadself", "自分にも出す（F5）", false));
-    public static final BoolSetting levelheadNetwork = nametags.add(new BoolSetting("levelheadnet", "何もないときは Hypixel レベルを出す", true));
+    static {
+        nametags.keywordFor("1.21", tagStyle).keywordFor("Modern", tagStyle).keywordFor("Latest", tagStyle).keywordFor("最新版", tagStyle);
+    }
+    // (Levelhead was a section of Nametags until 2.0.9: a module of its own now, see levelheadMod; util/Relayout moves saved values)
 
     // ---- Saturation
     public static final Module saturation = new Module("saturation", "Saturation", Category.HUD,
@@ -101,8 +107,8 @@ public final class Modules {
     public static final ColorSetting satColor = saturation.add(new ColorSetting("colorhex", "枠の色", 0xFFFFD84A));
 
     // ---- F3 Screen
-    public static final Module debugScreen = new Module("debugscreen", "F3 Screen", Category.VISUAL,
-            "F3（デバッグ画面）をパネルにまとめて見やすくする", true);
+    public static final Module debugScreen = new Module("debugscreen", "Custom F3", Category.VISUAL,
+            "F3（デバッグ画面）をパネルにまとめて見やすくする", true).keywords("F3 Screen", "F3 Display", "F3 Menu");
     public static final dev.fzkc.fzhud.config.PageSetting debugPageLook = debugScreen.add(new dev.fzkc.fzhud.config.PageSetting("p_look", "見た目"));
     public static final BoolSetting debugSimple = debugScreen.add(new BoolSetting("simple", "よく使う行だけ表示（座標・向き・FPS など）", false));
     public static final BoolSetting debugRight = debugScreen.add(new BoolSetting("right", "右側（メモリ・PC・ブロック情報）を表示", true));
@@ -149,8 +155,8 @@ public final class Modules {
     public static final SliderSetting blurStrength = motionBlur.add(new SliderSetting("strength", "強さ", 10, 90, 1, 50, "%"));
 
     // ---- No loading screen when switching servers / lobbies
-    public static final Module noLoading = new Module("noloading", "Fast World Swap", Category.SERVER,
-            "ワールド移動の読込画面を省略", true);
+    public static final Module noLoading = new Module("noloading", "No Loading Screen", Category.SERVER,
+            "ワールド移動の読込画面を省略", true).keywords("Fast World Swap");
     public static final BoolSetting noLoadingTerrain = noLoading.add(new BoolSetting("terrain", "「地形をダウンロード中」の画面を出さない", true));
     public static final BoolSetting noLoadingFlash = noLoading.add(new BoolSetting("flash", "切り替え時の一瞬の暗転を出さない", true));
     /** feature/WorldSwapHold: a server move compiles the shaders once instead of twice. */
@@ -166,7 +172,7 @@ public final class Modules {
 
     // ---- Color Grading (feature/ColorGrading): one light full-screen pass after the world, before the HUD
     public static final Module colorGrade = new Module("colorgrade", "Color Grading", Category.VISUAL,
-            "画面の明るさ・コントラスト・色合いを調整（影MODなしでも軽い）", false);
+            "画面の明るさ・コントラスト・色合いを調整（影MODなしでも軽い）", false).keywords("Color Saturation");
     public static final dev.fzkc.fzhud.config.PageSetting gradePageMain = colorGrade.add(new dev.fzkc.fzhud.config.PageSetting("p_main", "基本"));
     public static final ChoiceSetting gradePreset = colorGrade.add(new ChoiceSetting("preset", "プリセット", 1,
             "標準", "くっきり", "鮮やか", "映画風", "暖かい", "寒い", "カスタム"));
@@ -184,38 +190,8 @@ public final class Modules {
     public static final SliderSetting gradeVignette = colorGrade.add(new SliderSetting("vignette", "周辺減光", 0, 100, 1, 0, "%"));
     public static final SliderSetting gradeSharpen = colorGrade.add(new SliderSetting("sharpen", "シャープ", 0, 100, 1, 0, "%"));
 
-    // ---- Custom Sky (feature/CustomSky): colours of the sky, horizon, sunset, clouds and stars
-    public static final Module customSky = new Module("customsky", "Custom Sky", Category.VISUAL,
-            "空・地平線・夕焼け・雲・星の色を変える（軽い・クラッシュしない）", false);
-    public static final dev.fzkc.fzhud.config.PageSetting skyPageMain = customSky.add(new dev.fzkc.fzhud.config.PageSetting("p_sky", "空"));
-    public static final ChoiceSetting skyPreset = customSky.add(new ChoiceSetting("preset", "プリセット", 1,
-            "バニラ（色は変えない）", "晴天", "夕焼け", "夜空", "紫", "カスタム"));
-    public static final SliderSetting skyStrength = customSky.add(new SliderSetting("strength", "強さ（バニラとの混ぜ具合）", 0, 100, 5, 100, "%"));
-    public static final HeaderSetting skyNote = customSky.add(new HeaderSetting("h_note", "シェーダー使用中は自動でオフ"));
-    public static final dev.fzkc.fzhud.config.PageSetting skyPageCustom = customSky.add(new dev.fzkc.fzhud.config.PageSetting("p_custom", "カスタム"));
-    public static final HeaderSetting skyCustomHead = customSky.add(new HeaderSetting("h_custom", "プリセットが「カスタム」の時の値"));
-    public static final ColorSetting skyDayTop = customSky.add(new ColorSetting("daytop", "昼の空の色", 0xFF4C8DFF));
-    public static final ColorSetting skyDayHor = customSky.add(new ColorSetting("dayhor", "昼の地平線の色", 0xFFBFD9FF));
-    public static final ColorSetting skyNightTop = customSky.add(new ColorSetting("nighttop", "夜の空の色", 0xFF070B1C));
-    public static final ColorSetting skyNightHor = customSky.add(new ColorSetting("nighthor", "夜の地平線の色", 0xFF1A2440));
-    public static final ColorSetting skySunset = customSky.add(new ColorSetting("sunset", "朝焼け・夕焼けの色", 0xFFFF8A40));
-    public static final SliderSetting skySunsetPow = customSky.add(new SliderSetting("sunsetpow", "朝焼け・夕焼けの強さ", 0, 150, 5, 100, "%"));
-    public static final ColorSetting skyCloudDay = customSky.add(new ColorSetting("cloudday", "昼の雲の色", 0xFFFFFFFF));
-    public static final ColorSetting skyCloudNight = customSky.add(new ColorSetting("cloudnight", "夜の雲の色", 0xFF2A3040));
-    public static final SliderSetting skyStarBright = customSky.add(new SliderSetting("starbright", "星の明るさ", 0, 300, 10, 100, "%"));
-    public static final SliderSetting skyStarCount = customSky.add(new SliderSetting("starcount", "星の数", 500, 6000, 250, 1500, ""));
-    public static final SliderSetting skyStarSize = customSky.add(new SliderSetting("starsize", "星の大きさ", 50, 200, 10, 100, "%"));
-    public static final SliderSetting skySunSize = customSky.add(new SliderSetting("sunsize", "太陽の大きさ", 50, 300, 10, 100, "%"));
-    public static final SliderSetting skyMoonSize = customSky.add(new SliderSetting("moonsize", "月の大きさ", 50, 300, 10, 100, "%"));
-    public static final dev.fzkc.fzhud.config.PageSetting skyPageOpt = customSky.add(new dev.fzkc.fzhud.config.PageSetting("p_opt", "動作"));
-    public static final BoolSetting skyFog = customSky.add(new BoolSetting("fog", "地平線（霧）の色も変える（遠くの景色の色も変わる）", true));
-    public static final BoolSetting skyClouds = customSky.add(new BoolSetting("clouds", "雲の色を変える", true));
-    public static final BoolSetting skyOverworld = customSky.add(new BoolSetting("overworld", "通常の世界（オーバーワールド）だけ", true));
-    public static final BoolSetting skyPackWins = customSky.add(new BoolSetting("packwins", "リソースパックのカスタムスカイがある時はそちらを優先", true));
-    public static final BoolSetting skyWeather = customSky.add(new BoolSetting("weather", "雨・雷の時は暗くする", true));
-
     // ---- Borderless fullscreen (F11)
-    public static final Module borderless = new Module("borderless", "Borderless", Category.UTILITY,
+    public static final Module borderless = new Module("borderless", "Borderless Fullscreen", Category.UTILITY,
             "F11を枠なし全画面に", true);
 
     // ---- Windows key off while the game has the focus
@@ -226,8 +202,8 @@ public final class Modules {
     public static final BoolSetting winKeyMsg = winKey.add(new BoolSetting("msg", "切り替えた時にチャットに表示", true));
 
     // ---- Hotbar scroll limits
-    public static final Module hotbar = new Module("hotbarscroll", "Hotbar Scroll", Category.PVP,
-            "ホットバーの範囲を制限", false);
+    public static final Module hotbar = new Module("hotbarscroll", "Hotbar Scroll Limit", Category.PVP,
+            "ホットバーの範囲を制限", false).keywords("Hotbar Scroll");
     public static final SliderSetting hotbarLeft = hotbar.add(new SliderSetting("left", "左端のスロット", 1, 9, 1, 1, ""));
     public static final SliderSetting hotbarRight = hotbar.add(new SliderSetting("right", "右端のスロット", 1, 9, 1, 9, ""));
     public static final BoolSetting hotbarWrap = hotbar.add(new BoolSetting("wrap", "端まで行ったら反対側にループ", false));
@@ -256,16 +232,16 @@ public final class Modules {
     public static final BoolSetting snaplookToggle = snaplook.add(new BoolSetting("toggle", "押すたびにON/OFF（トグル）", false));
 
     // ---- Item Position (where the item in your hand sits in first person, and how big it is)
-    public static final Module itemPos = new Module("itempos", "Item Position", Category.PVP,
-            "手に持ったアイテムの位置と大きさを変える（一人称）", false);
+    public static final Module itemPos = new Module("itempos", "ViewModel", Category.PVP,
+            "手に持ったアイテムの位置と大きさを変える（一人称）", false).keywords("Item Position", "Item Customizer", "Item Size");
     public static final SliderSetting itemPosX = itemPos.add(new SliderSetting("x", "左右（＋で右）", -0.6, 0.6, 0.02, 0.0, ""));
     public static final SliderSetting itemPosY = itemPos.add(new SliderSetting("y", "上下（＋で上）", -0.6, 0.6, 0.02, 0.0, ""));
     public static final SliderSetting itemPosZ = itemPos.add(new SliderSetting("z", "前後（＋で奥）", -0.5, 1.0, 0.02, 0.0, ""));
     public static final SliderSetting itemPosScale = itemPos.add(new SliderSetting("scale", "大きさ", 30, 150, 5, 100, "%"));
 
     // ---- 3D skin layers (the outer layer of skins as little cubes)
-    public static final Module skinLayers = new Module("skinlayers", "3D Skin Layers", Category.VISUAL,
-            "スキンの上のレイヤー（帽子・上着・袖・ズボン）を立体にする", true);
+    public static final Module skinLayers = new Module("skinlayers", "3D Skins", Category.VISUAL,
+            "スキンの上のレイヤー（帽子・上着・袖・ズボン）を立体にする", true).keywords("3D Skin Layers");
     public static final BoolSetting skinLayersFlatSemi = skinLayers.add(new BoolSetting("flatsemi", "半透明のところは3Dにしない", true));
     public static final SliderSetting skinLayersHead = skinLayers.add(new SliderSetting("headsize", "頭の立体の大きさ（出っぱり）", 0.25, 2.0, 0.05, 0.4, "px"));
     public static final SliderSetting skinLayersBody = skinLayers.add(new SliderSetting("bodysize", "体・腕・足の立体の大きさ（出っぱり）", 0.25, 2.0, 0.05, 0.35, "px"));
@@ -332,12 +308,12 @@ public final class Modules {
     public static final BoolSetting watchTitle = watchlist.add(new BoolSetting("title", "画面の真ん中に大きく出す", true));
     public static final BoolSetting watchLeave = watchlist.add(new BoolSetting("leave", "いなくなった時もチャットで知らせる", false));
     public static final BoolSetting watchChat = watchlist.add(new BoolSetting("chat", "チャットで発言した時も知らせる（ロビー・パーティ・ギルド・DM）", true));
-    public static final BoolSetting watchDenick = watchlist.add(new BoolSetting("denick", "ニックでも、デニックで本名が分かったら知らせる（Overlay のデニックを使う）", true));
+    public static final BoolSetting watchDenick = watchlist.add(new BoolSetting("denick", "ニックでも、デニックで本名が分かったら知らせる（Stats Overlay のデニックを使う）", true));
     public static final BoolSetting watchTab = watchlist.add(new BoolSetting("tab", "タブの名前の後ろと /pv に [WL] とメモを出す", true));
 
     // ---- Overlay: player stats in the tab list and chat, /fzstats, tags, denick (id kept as "playerstats" for saved settings)
-    public static final Module stats = new Module("playerstats", "Overlay", Category.HYPIXEL,
-            "タブとチャットに統計とタグを表示・/pv で詳しい統計・デニック", true);
+    public static final Module stats = new Module("playerstats", "Stats Overlay", Category.HYPIXEL,
+            "タブとチャットに統計とタグを表示・/pv で詳しい統計・デニック", true).keywords("Overlay", "Hypixel Stats");
     public static final dev.fzkc.fzhud.config.PageSetting statsPageTab = stats.add(new dev.fzkc.fzhud.config.PageSetting("p_tab", "タブリスト"));
     public static final HeaderSetting statsHeadTab = stats.add(new HeaderSetting("h_tab", "表示"));
     public static final BoolSetting statsTab = stats.add(new BoolSetting("tab", "タブに統計を表示（Bed Wars・Duels・TNT Tag・Bow Spleef・Murder Mystery）", true));
@@ -438,6 +414,13 @@ public final class Modules {
     public static final HeaderSetting denickHeadShow = stats.add(new HeaderSetting("h_denickshow", "表示"));
     public static final BoolSetting denickShowReal = stats.add(new BoolSetting("denickshowreal", "見破ったニックはタブとネームタグで本名にする（後ろにニックを小さく）", true));
 
+    // ---- Levelhead: Bed Wars star / Duels title / Hypixel network level over the nametag on Hypixel (feature/Levelhead;
+    // works with the vanilla nametags too). Was a section of Nametags until 2.0.9 (util/Relayout moves saved values).
+    public static final Module levelheadMod = new Module("levelhead", "Levelhead", Category.HYPIXEL,
+            "名前の上に Bed Wars の星・Duels の称号・Hypixel レベル（Stats Overlay の統計を使う）", true).keywords("LevelHead", "Nametags");
+    public static final BoolSetting levelheadSelf = levelheadMod.add(new BoolSetting("self", "自分にも出す（F5）", false));
+    public static final BoolSetting levelheadNetwork = levelheadMod.add(new BoolSetting("net", "何もないときは Hypixel レベルを出す", true));
+
     // ---- Cheat Detection: the Mellow mod's anticheat checks on every other player while on Hypixel (anticheat/AntiCheat).
     // Was the Overlay's チート検知 page (Config.migrateSplit moves saved values).
     public static final Module cheatDetect = new Module("cheatdetect", "Cheat Detection", Category.HYPIXEL,
@@ -461,8 +444,8 @@ public final class Modules {
     public static final BoolSetting cheatKeep = cheatDetect.add(new BoolSetting("cheatkeep", "ワールドが変わってもタグを残す (ゲームを閉じるまで)", false));
 
     // ---- Drop protection (only resources and blocks can be dropped)
-    public static final Module dropLock = new Module("droplock", "Drop Protection", Category.PVP,
-            "鉄・金・エメラルド・ダイヤ・ブロック以外を捨てないようにする", true);
+    public static final Module dropLock = new Module("droplock", "Drop Prevention", Category.PVP,
+            "鉄・金・エメラルド・ダイヤ・ブロック以外を捨てないようにする", true).keywords("Drop Protection");
     public static final BoolSetting dropLockBedwars = dropLock.add(new BoolSetting("bedwars", "Bed Wars の時だけ（スコアボードで判定）", true));
     public static final HeaderSetting dropLockHead = dropLock.add(new HeaderSetting("h_allow", "捨ててもいいもの"));
     public static final BoolSetting dropLockIron = dropLock.add(new BoolSetting("iron", "鉄インゴット", true));
@@ -475,12 +458,12 @@ public final class Modules {
     public static final BoolSetting dropLockNotice = dropLock.add(new BoolSetting("notice", "止めた時に画面に知らせる", true));
 
     // ---- Raw mouse input (Windows)
-    public static final Module rawInput = new Module("rawinput", "Raw Mouse Input", Category.PVP,
-            "Windowsのマウス加速を通さず、マウスの生の動きで視点を動かす（Windowsのみ）", false);
+    public static final Module rawInput = new Module("rawinput", "Raw Input", Category.UTILITY,
+            "Windowsのマウス加速を通さず、マウスの生の動きで視点を動かす（Windowsのみ）", false).keywords("Raw Mouse Input");
 
     // ---- Menu look & layout (id stays "glassui" so saved settings keep working)
-    public static final Module glassUi = new Module("glassui", "UI", Category.UTILITY,
-            "メニューの見た目・色・配置を調整する", true).alwaysOn();
+    public static final Module glassUi = new Module("glassui", "Appearance", Category.UTILITY,
+            "メニューの見た目・色・配置を調整する", true).alwaysOn().keywords("UI");
     /** One choice that sets the style, colours and roundness together; changing a single setting afterwards is fine. */
     public static final ChoiceSetting uiTheme = glassUi.add(new ChoiceSetting("theme", "テーマ", 0,
             "カスタム", "ダーク", "ホワイト", "カジュアル", "ネオン", "サクラ", "オーシャン", "ミッドナイト", "ターミナル", "オーロラ"));
@@ -537,8 +520,8 @@ public final class Modules {
     public static final ChoiceSetting keyModsSave = launcherKeys.add(new ChoiceSetting("save", "直前を保存", 0, KEY_MODS));
 
     // ---- Block outline
-    public static final Module blockOutline = new Module("blockoutline", "Block Outline", Category.VISUAL,
-            "ブロック枠の色・太さ", false);
+    public static final Module blockOutline = new Module("blockoutline", "Block Overlay", Category.VISUAL,
+            "ブロック枠の色・太さ", false).keywords("Block Outline");
     public static final ColorSetting outlineColor = blockOutline.add(new ColorSetting("color", "枠の色", 0xFF5CE1E6));
     public static final SliderSetting outlineAlpha = blockOutline.add(new SliderSetting("alpha", "枠の濃さ", 0.1, 1, 0.05, 0.8, ""));
     public static final SliderSetting outlineWidth = blockOutline.add(new SliderSetting("width", "枠の太さ", 1, 10, 0.5, 2.5, ""));
@@ -547,15 +530,19 @@ public final class Modules {
     public static final SliderSetting outlineFillAlpha = blockOutline.add(new SliderSetting("fillalpha", "塗りつぶしの濃さ", 0.05, 0.8, 0.05, 0.2, ""));
     public static final BoolSetting outlineThrough = blockOutline.add(new BoolSetting("through", "壁越しにも枠を見せる", false));
 
-    // ---- Overlays: hurt cam, fire
-    public static final Module overlays = new Module("overlays", "Hurt Cam / Low Fire", Category.PVP,
-            "被ダメ時の揺れ・FOV・炎", true);
-    public static final SliderSetting hurtCam = overlays.add(new SliderSetting("hurtcam", "ダメージ時の画面の揺れ", 0, 1, 0.05, 0.0, "x"));
+    // ---- Low Fire: the fire and pumpkin overlays (id "overlays": it also held Hurt Cam until 2.0.9)
+    public static final Module overlays = new Module("overlays", "Low Fire", Category.VISUAL,
+            "炎を低く・消す、カボチャの視界を消す", true).keywords("Hurt Cam / Low Fire", "Pumpkin", "Overlay");
     public static final ChoiceSetting fireMode = overlays.add(new ChoiceSetting("fire", "炎の表示", 1, "そのまま", "低くする", "消す"));
     public static final BoolSetting hidePumpkin = overlays.add(new BoolSetting("pumpkin", "カボチャをかぶった時の視界のフタを消す", false));
     public static final SliderSetting fireHeight = overlays.add(new SliderSetting("fireheight", "炎を下げる量", 0.05, 0.5, 0.05, 0.3, ""));
-    public static final SliderSetting kbFov = overlays.add(new SliderSetting("kbfov", "被弾時のFOV（＋広げる/－狭める/0オフ）", -30, 30, 1, 10, "°"));
-    public static final SliderSetting kbFovTime = overlays.add(new SliderSetting("kbfovtime", "広げている時間", 0.2, 1.5, 0.05, 0.5, "秒"));
+
+    // ---- Hurt Cam: the screen tilt and the FOV kick when you get hit (was part of "overlays"; util/Relayout moves saved values)
+    public static final Module hurtCamMod = new Module("hurtcam", "Hurt Cam", Category.PVP,
+            "被ダメ時の画面の揺れと FOV", true);
+    public static final SliderSetting hurtCam = hurtCamMod.add(new SliderSetting("hurtcam", "ダメージ時の画面の揺れ", 0, 1, 0.05, 0.0, "x"));
+    public static final SliderSetting kbFov = hurtCamMod.add(new SliderSetting("kbfov", "被弾時のFOV（＋広げる/－狭める/0オフ）", -30, 30, 1, 10, "°"));
+    public static final SliderSetting kbFovTime = hurtCamMod.add(new SliderSetting("kbfovtime", "広げている時間", 0.2, 1.5, 0.05, 0.5, "秒"));
 
     // ---- Height Limit (learned per game and map from "Build height limit reached!")
     public static final Module heightLimit = new Module("heightlimit", "Height Limit", Category.HYPIXEL,
@@ -569,8 +556,8 @@ public final class Modules {
 
     // ---- Hypixel: hides Hypixel's own clutter (boss bar ads, AFK title, lobby lines), see HypixelCleanup; tidy join and
     // countdown lines, see HypixelLines
-    public static final Module hypixel = new Module("hypixel", "Hypixel", Category.HYPIXEL,
-            "Hypixel のじゃまな表示を消して、入った・出た・カウントダウンを見やすくする", true);
+    public static final Module hypixel = new Module("hypixel", "Hypixel Cleanup", Category.HYPIXEL,
+            "Hypixel のじゃまな表示を消して、入った・出た・カウントダウンを見やすくする", true).keywords("Hypixel", "Hypixel Mods");
     public static final HeaderSetting hypHeadLines = hypixel.add(new HeaderSetting("h_lines", "チャットの表示を整理"));
     public static final BoolSetting hypLineJoins = hypixel.add(new BoolSetting("linejoins", "入った・出たの表示を整理（+ (05/16) 名前）", true));
     public static final BoolSetting hypLinePad = hypixel.add(new BoolSetting("linepad", "人数の桁をそろえる（5/16 → 05/16）", true));
@@ -598,28 +585,34 @@ public final class Modules {
     /** Billiards is on (it still only runs in lobbies: see BilliardGate). */
     public static boolean billiardsEnabled() { return billiards.enabled; }
 
-    // ---- Auto GG (Hypixel: every game with an end summary — Bed Wars, Duels, Sky Wars...)
+    // ---- Auto GG (Hypixel): gg at the end of every game with an end summary (Bed Wars, Duels, Sky Wars...) and gl at
+    // the pregame countdown "The game starts in 5 seconds!". Auto GL was a module of its own until 2.0.9 (util/Relayout).
     public static final Module autoGG = new Module("autogg", "Auto GG", Category.HYPIXEL,
-            "ゲーム終了時に自動でgg", false);
+            "試合終了で gg・開始のカウントダウンで gl を自動で送る", false).keywords("Auto GL");
+    public static final HeaderSetting autoGGHead = autoGG.add(new HeaderSetting("h_gg", "試合終了（Auto GG）"));
+    public static final BoolSetting autoGGOn = autoGG.add(new BoolSetting("gg", "試合終了で送る（Auto GG）", true));
     public static final TextSetting autoGGText = autoGG.add(new TextSetting("text", "送る言葉", "gg", 40));
     public static final SliderSetting autoGGDelay = autoGG.add(new SliderSetting("delay", "送るまでの時間", 0, 5, 0.05, 1, "秒"));
     public static final BoolSetting autoGG2 = autoGG.add(new BoolSetting("second", "2つ目も送る", false));
     public static final TextSetting autoGGText2 = autoGG.add(new TextSetting("text2", "2つ目の言葉", "gg wp", 40));
     public static final SliderSetting autoGGDelay2 = autoGG.add(new SliderSetting("delay2", "1つ目から2つ目までの時間", 0, 5, 0.05, 0.5, "秒"));
     public static final BoolSetting autoGGHypixelOnly = autoGG.add(new BoolSetting("hypixel", "Hypixelでだけ動かす", true));
+    public static final HeaderSetting autoGLHead = autoGG.add(new HeaderSetting("h_gl", "試合開始（Auto GL）"));
+    public static final BoolSetting autoGLOn = autoGG.add(new BoolSetting("gl", "試合開始で送る（Auto GL）", false));
+    static { autoGG.keywordFor("Auto GL", autoGLOn); }
+    public static final TextSetting autoGLText = autoGG.add(new TextSetting("gltext", "送る言葉", "gl", 40));
+    public static final SliderSetting autoGLAt = autoGG.add(new SliderSetting("glat", "カウントダウンの残り何秒で送る", 1, 5, 1, 5, "秒"));
+    public static final SliderSetting autoGLDelay = autoGG.add(new SliderSetting("gldelay", "送るまでの時間", 0, 5, 0.05, 0.5, "秒"));
+    public static final BoolSetting autoGLHypixelOnly = autoGG.add(new BoolSetting("glhypixel", "Hypixelでだけ動かす", true));
 
-    // ---- Auto GL (Hypixel: the pregame countdown "The game starts in 5 seconds!")
-    public static final Module autoGL = new Module("autogl", "Auto GL", Category.HYPIXEL,
-            "試合開始のカウントダウンで自動でgl", false);
-    public static final TextSetting autoGLText = autoGL.add(new TextSetting("text", "送る言葉", "gl", 40));
-    public static final SliderSetting autoGLAt = autoGL.add(new SliderSetting("at", "カウントダウンの残り何秒で送る", 1, 5, 1, 5, "秒"));
-    public static final SliderSetting autoGLDelay = autoGL.add(new SliderSetting("delay", "送るまでの時間", 0, 5, 0.05, 0.5, "秒"));
-    public static final BoolSetting autoGLHypixelOnly = autoGL.add(new BoolSetting("hypixel", "Hypixelでだけ動かす", true));
+    /** Auto GG's two halves: the module and that half's own switch. */
+    public static boolean autoGGEnabled() { return autoGG.enabled && autoGGOn.get(); }
+    public static boolean autoGLEnabled() { return autoGG.enabled && autoGLOn.get(); }
 
     // ---- Party Callout (Bed Wars: at the start, one party chat line naming the one team to go for; uses the
     // Overlay's game start list, its stats and tags)
     public static final Module partyCallout = new Module("partycallout", "Party Callout", Category.HYPIXEL,
-            "Bed Wars の試合開始時に、狙うべきチームを1つだけパーティチャットに送る（パーティの時だけ・Overlay の統計を使う）", false);
+            "Bed Wars の試合開始時に、狙うべきチームを1つだけパーティチャットに送る（パーティの時だけ・Stats Overlay の統計を使う）", false);
     public static final HeaderSetting pcHeadLevel = partyCallout.add(new HeaderSetting("h_level", "強さの基準（FKDR・自分のチームは見ない）"));
     public static final SliderSetting pcSweat = partyCallout.add(new SliderSetting("sweat", "sweat と言う FKDR（チームの誰か1人がこれ以上）", 2, 15, 0.5, 5, ""));
     public static final SliderSetting pcWatch = partyCallout.add(new SliderSetting("watch", "チーム名だけ言う FKDR（誰か1人がこれ以上）", 1, 10, 0.5, 2, ""));
@@ -632,42 +625,56 @@ public final class Modules {
     public static final TextSetting pcFreeText = partyCallout.add(new TextSetting("freetext", "全員弱い時", "Free", 60));
     public static final SliderSetting pcDelay = partyCallout.add(new SliderSetting("delay", "送るまでの時間", 0, 5, 0.05, 0.5, "秒"));
 
-    // ---- Background FPS limit
-    public static final Module bgFps = new Module("bgfps", "Unfocused FPS", Category.UTILITY,
-            "非アクティブ時にFPSを下げる", true);
-    public static final SliderSetting bgFpsLimit = bgFps.add(new SliderSetting("limit", "その間のFPS上限", 5, 60, 5, 15, " FPS"));
-
-    // ---- Performance (draw less of what is far away)
-    public static final Module performance = new Module("performance", "Performance", Category.UTILITY,
-            "遠くの物・壁の向こうの物を描かずに軽くする（見え方が少し変わる）", false);
-    /** Title screen / menus without a world: Minecraft itself caps these at 30 FPS. Always applies (not only with Performance on). */
-    public static final SliderSetting perfTitleFps = performance.add(new SliderSetting("titlefps", "タイトル画面のFPS上限（常に有効・260で無制限）", 30, 260, 10, 120, " FPS"));
-    public static final SliderSetting perfItems = performance.add(new SliderSetting("items", "アイテム・経験値の描画距離", 4, 32, 2, 12, "m"));
-    public static final SliderSetting perfMobs = performance.add(new SliderSetting("mobs", "モブ・アーマースタンドの描画距離", 8, 64, 4, 32, "m"));
-    public static final SliderSetting perfFrames = performance.add(new SliderSetting("frames", "額縁・絵画の描画距離", 4, 64, 4, 24, "m"));
-    public static final BoolSetting perfCull = performance.add(new BoolSetting("cull", "壁の向こうのモブ・アイテムを描かない", false));
-    public static final BoolSetting perfNoWeather = performance.add(new BoolSetting("noweather", "雨・雪を描かない", false));
-    public static final BoolSetting perfNoClouds = performance.add(new BoolSetting("noclouds", "雲を描かない", false));
-    public static final SliderSetting perfLobbyPlayers = performance.add(new SliderSetting("lobbyplayers", "ロビーで描くプレイヤーの数（近い順・100 = 全員）", 0, 100, 5, 30, "人"));
-    public static final BoolSetting perfNoAnim = performance.add(new BoolSetting("noanim", "水・溶岩・炎などのテクスチャのアニメーションを止める", false));
-    public static final SliderSetting perfMenuFps = performance.add(new SliderSetting("menufps", "メニュー中のFPS上限（240で無制限）", 15, 240, 5, 240, " FPS"));
-
-    // ---- Optimization in the style of Patcher: small things OptiFine and FzClientOpt don't touch, so all three
-    //      work together. The defaults keep the picture exactly as before; only the GL error checks are skipped.
-    public static final Module optimize = new Module("optimize", "Optimization", Category.UTILITY,
-            "見た目を変えずに軽くする（OptiFine と一緒に使える）", true);
+    // ---- Performance (id "optimize"): Optimization, Performance and Unfocused FPS were three modules until 2.0.9 and
+    //      are one now (util/Relayout moves saved values; FastStart still reads optimize.enabled / faststart from the file).
+    //      Page 1 keeps the picture exactly as before (Patcher-style things OptiFine and FzClientOpt don't touch, so all
+    //      three work together), page 2 draws less (looks a little different), page 3 caps the FPS.
+    public static final Module optimize = new Module("optimize", "Performance", Category.UTILITY,
+            "FPS を上げる（見た目そのままの軽量化・描く量を減らす・FPS 上限）", true)
+            .keywords("Optimization", "Optimize", "Unfocused FPS", "FPS Boost", "FPS");
+    public static final dev.fzkc.fzhud.config.PageSetting optPageLight = optimize.add(new dev.fzkc.fzhud.config.PageSetting("p_light", "見た目そのまま"));
     public static final BoolSetting optHolograms = optimize.add(new BoolSetting("holograms", "ホログラム（浮いている文字）を軽く描く", true));
     public static final BoolSetting optGlErrors = optimize.add(new BoolSetting("glerrors", "GL エラーの確認を省く（毎フレームの待ちが減る）", true));
     public static final BoolSetting optFont = optimize.add(new BoolSetting("font", "文字の描画を使い回す（同じ文字を毎フレーム作り直さない）", true));
     public static final BoolSetting optSky = optimize.add(new BoolSetting("sky", "空の色を毎フレーム計算し直さない（Forge の不具合を直す）", true));
+    /** Item model vertices kept after the first time (ItemCache): the same picture, fewer vertices sent each frame. */
+    public static final BoolSetting optItemCache = optimize.add(new BoolSetting("itemcache", "アイテムの描画をキャッシュ（戦闘中の FPS アップ）", true));
     /** Needed before the settings are loaded: FastStart reads it straight from the file. */
     public static final BoolSetting optFastStart = optimize.add(new BoolSetting("faststart", "起動を速くする（Forge の二重の読み込みを省く・次の起動から）", true));
+    public static final HeaderSetting optHeadLimits = optimize.add(new HeaderSetting("h_limits", "上限（下げると見た目が変わる）"));
     public static final SliderSetting optTileDist = optimize.add(new SliderSetting("tiledist", "チェスト・看板・頭などの描画距離（64 = いつも通り）", 8, 64, 4, 64, "m"));
     public static final SliderSetting optParticles = optimize.add(new SliderSetting("maxparticles", "パーティクルの上限（4000 = いつも通り）", 200, 4000, 200, 4000, ""));
     public static final BoolSetting optNoParticles = optimize.add(new BoolSetting("noparticles", "パーティクルを完全に消す", false));
     public static final BoolSetting optNoGlint = optimize.add(new BoolSetting("noglint", "エンチャントの光沢を描かない", false));
-    /** Item model vertices kept after the first time (ItemCache): the same picture, fewer vertices sent each frame. */
-    public static final BoolSetting optItemCache = optimize.add(new BoolSetting("itemcache", "アイテムの描画をキャッシュ（戦闘中の FPS アップ）", true));
+
+    // draw less of what is far away or hidden (the old Performance module: its ON/OFF is "reduce" now)
+    public static final dev.fzkc.fzhud.config.PageSetting optPageReduce = optimize.add(new dev.fzkc.fzhud.config.PageSetting("p_reduce", "描く量を減らす"));
+    public static final BoolSetting perfReduce = optimize.add(new BoolSetting("reduce", "遠く・壁の向こうを描かずに軽くする（見え方が少し変わる）", false));
+    public static final SliderSetting perfItems = optimize.add(new SliderSetting("items", "アイテム・経験値の描画距離", 4, 32, 2, 12, "m"));
+    public static final SliderSetting perfMobs = optimize.add(new SliderSetting("mobs", "モブ・アーマースタンドの描画距離", 8, 64, 4, 32, "m"));
+    public static final SliderSetting perfFrames = optimize.add(new SliderSetting("frames", "額縁・絵画の描画距離", 4, 64, 4, 24, "m"));
+    public static final SliderSetting perfLobbyPlayers = optimize.add(new SliderSetting("lobbyplayers", "ロビーで描くプレイヤーの数（近い順・100 = 全員）", 0, 100, 5, 30, "人"));
+    public static final BoolSetting perfCull = optimize.add(new BoolSetting("cull", "壁の向こうのモブ・アイテムを描かない", false));
+    public static final BoolSetting perfNoWeather = optimize.add(new BoolSetting("noweather", "雨・雪を描かない", false));
+    public static final BoolSetting perfNoClouds = optimize.add(new BoolSetting("noclouds", "雲を描かない", false));
+    public static final BoolSetting perfNoAnim = optimize.add(new BoolSetting("noanim", "水・溶岩・炎などのテクスチャのアニメーションを止める", false));
+
+    // FPS caps (the old Unfocused FPS module: its ON/OFF is "bgfps" now)
+    public static final dev.fzkc.fzhud.config.PageSetting optPageFps = optimize.add(new dev.fzkc.fzhud.config.PageSetting("p_fps", "FPS 上限"));
+    /** Title screen / menus without a world: Minecraft itself caps these at 30 FPS. Always applies (even with Performance off). */
+    public static final SliderSetting perfTitleFps = optimize.add(new SliderSetting("titlefps", "タイトル画面のFPS上限（常に有効・260で無制限）", 30, 260, 10, 120, " FPS"));
+    public static final SliderSetting perfMenuFps = optimize.add(new SliderSetting("menufps", "メニュー中のFPS上限（240で無制限）", 15, 240, 5, 240, " FPS"));
+    public static final BoolSetting optBgFps = optimize.add(new BoolSetting("bgfps", "ウィンドウが非アクティブの時は FPS を下げる", true));
+    static { optimize.keywordFor("Unfocused FPS", optBgFps); }
+    public static final SliderSetting optBgLimit = optimize.add(new SliderSetting("bglimit", "その間のFPS上限", 5, 60, 5, 15, " FPS"));
+    /** Hitch recorder (util/HitchWatch): where the game was when a frame took long, written to the log. */
+    public static final BoolSetting optHitchLog = optimize.add(new BoolSetting("hitchlog", "カクつきの原因をログに記録する（調査用・軽い）", true));
+    public static final SliderSetting optHitchMs = optimize.add(new SliderSetting("hitchms", "記録するカクつきの長さ（これ以上）", 50, 500, 10, 100, " ms"));
+
+    /** Performance's "draw less" page is on (the module and its own switch). */
+    public static boolean reduceOn() { return optimize.enabled && perfReduce.get(); }
+    /** The unfocused-window FPS cap is on. */
+    public static boolean bgFpsOn() { return optimize.enabled && optBgFps.get(); }
 
     // ---- Bug fixes in the style of Patcher
     public static final Module fixes = new Module("fixes", "Bug Fixes", Category.UTILITY,
@@ -681,17 +688,19 @@ public final class Modules {
     public static final BoolSetting fixScoreboard = fixes.add(new BoolSetting("scoreboard", "ワールド移動時のスコアボードのエラーでログがあふれるのを防ぐ", true));
 
     // ---- Branding (window title, icon, loading logo, main menu)
-    public static final Module branding = new Module("branding", "FzClient Branding", Category.UTILITY,
-            "名前・アイコン・タイトル画面", true);
+    public static final Module branding = new Module("branding", "Branding", Category.UTILITY,
+            "名前・アイコン・タイトル画面", true).keywords("FzClient Branding");
     public static final TextSetting brandTitle = branding.add(new TextSetting("title", "ウィンドウの名前", "FzClient 1.8.9", 60));
-    public static final BoolSetting fzUsersShowMe = branding.add(new BoolSetting("showme", "自分が FzClient を使っていることをほかの FzClient ユーザーに見せる", true));
-    public static final BoolSetting fzUsersOthers = branding.add(new BoolSetting("others", "ほかの FzClient ユーザーの名前の横にもロゴを出す", true));
     public static final BoolSetting brandSplash = branding.add(new BoolSetting("splash", "起動ロゴと色をFzClientに（次回起動）", true));
     public static final BoolSetting brandIcon = branding.add(new BoolSetting("icon", "ウィンドウアイコンを変える（次回起動）", true));
     public static final BoolSetting brandCustomMenu = branding.add(new BoolSetting("custommenu", "オリジナルのタイトル画面（動く背景）", true));
     public static final BoolSetting brandMenuTitle = branding.add(new BoolSetting("menutitle", "バニラ画面の題字をFzClientに", true));
     public static final ColorSetting brandMenuColor = branding.add(new ColorSetting("menucolor", "バニラのタイトル画面の文字の色", 0xFF5CE1E6));
     public static final BoolSetting brandLine = branding.add(new BoolSetting("brandline", "タイトル画面にバージョンを表示", true));
+    // the logo next to names (FzUsers): its own section, last (saved by key, so the new order changes nothing saved)
+    public static final HeaderSetting fzUsersHead = branding.add(new HeaderSetting("h_users", "FzClient ユーザーのロゴ"));
+    public static final BoolSetting fzUsersShowMe = branding.add(new BoolSetting("showme", "自分が FzClient を使っていることをほかの FzClient ユーザーに見せる", true));
+    public static final BoolSetting fzUsersOthers = branding.add(new BoolSetting("others", "ほかの FzClient ユーザーの名前の横にもロゴを出す", true));
 
     // ---- Reconnect
     public static final Module reconnect = new Module("reconnect", "Reconnect", Category.SERVER,
@@ -700,8 +709,8 @@ public final class Modules {
     public static final SliderSetting reconnectDelay = reconnect.add(new SliderSetting("delay", "自動再接続までの秒数", 1, 30, 1, 5, "秒"));
 
     // ---- Screenshot helper
-    public static final Module screenshot = new Module("screenshot", "Screenshot Helper", Category.UTILITY,
-            "スクショを保存＆コピー", true);
+    public static final Module screenshot = new Module("screenshot", "Screenshot", Category.UTILITY,
+            "スクショを保存＆コピー", true).keywords("Screenshot Helper");
     public static final BoolSetting screenshotCopy = screenshot.add(new BoolSetting("copy", "クリップボードにコピーする", true));
     public static final BoolSetting screenshotAsync = screenshot.add(new BoolSetting("async", "裏で保存して、撮る瞬間のカクつきをなくす", true));
     public static final BoolSetting screenshotPreview = screenshot.add(new BoolSetting("preview", "撮ったスクショのプレビューを出す", true));
@@ -722,18 +731,18 @@ public final class Modules {
 
     // ---- Death coordinates
     public static final Module deathCoords = new Module("deathcoords", "Death Coordinates", Category.UTILITY,
-            "死亡座標をチャットに表示", true);
+            "死亡座標をチャットに表示", true).keywords("Death Info");
 
     // ---- Name Hider (your own name is drawn as another name, on your screen only)
-    public static final Module nameHider = new Module("namehider", "Name Hider", Category.UTILITY,
-            "自分の名前を画面の上だけ別の名前にする（録画・スクショ用）", false);
+    public static final Module nameHider = new Module("namehider", "Nick Hider", Category.UTILITY,
+            "自分の名前を画面の上だけ別の名前にする（録画・スクショ用）", false).keywords("Name Hider");
     public static final TextSetting nameHiderName = nameHider.add(new TextSetting("name", "表示する名前", "You", 16));
     public static final TextSetting nameHiderExtra = nameHider.add(new TextSetting("extra", "ほかにも隠す名前（ニックなど・カンマ区切り）", "", 80).secret());
     public static final BoolSetting nameHiderSkin = nameHider.add(new BoolSetting("skin", "自分のスキンもデフォルト（Steve）にする", false));
 
     // ---- Discord Rich Presence
-    public static final Module discord = new Module("discord", "Discord", Category.UTILITY,
-            "Discordにプレイ中表示", true);
+    public static final Module discord = new Module("discord", "Discord RPC", Category.UTILITY,
+            "Discordにプレイ中表示", true).keywords("Discord Rich Presence");
     public static final BoolSetting discordServer = discord.add(new BoolSetting("server", "サーバーのアドレスを表示", true));
     public static final BoolSetting discordMode = discord.add(new BoolSetting("mode", "スコアボードの題名（BED WARSなど）を表示", true));
 
@@ -909,7 +918,7 @@ public final class Modules {
      * "クライアント設定" instead of their own category. Add an id here to move another module there.
      */
     public static final List<String> CLIENT_SETTINGS = Arrays.asList(
-            "branding", "theme", "borderless", "screenshot", "guiscale", "menusound", "language", "glassui");
+            "branding", "theme", "borderless", "rawinput", "screenshot", "guiscale", "menusound", "language", "glassui");
 
     public static boolean isClientSetting(Module m) {
         return CLIENT_SETTINGS.contains(m.id);
@@ -926,7 +935,7 @@ public final class Modules {
         if (clientPage == null) {
             Module page = new Module("clientsettings", "Client Settings", Category.UTILITY, "クライアント全体の設定", true).alwaysOn();
             // most used first: the look of the menus, language, then the rest
-            String[] order = {"glassui", "language", "theme", "menusound", "branding", "borderless", "guiscale", "screenshot"};
+            String[] order = {"glassui", "language", "theme", "menusound", "branding", "borderless", "rawinput", "guiscale", "screenshot"};
             List<String> ids = new ArrayList<String>(Arrays.asList(order));
             for (String id : CLIENT_SETTINGS) if (!ids.contains(id)) ids.add(id);
             for (String id : ids) {
@@ -950,6 +959,6 @@ public final class Modules {
     }
 
     public static final List<Module> FEATURES = new ArrayList<Module>(Arrays.asList(
-            sprint, fullbright, tnt, animations, itemPhysics, nametags, saturation, debugScreen, motionBlur, guiScale, borderless, winKey, noLoading, timeChanger, colorGrade, customSky, hotbar, zoom, snaplook, itemPos, rawInput, dropLock, partyDetect, partyWarp, requeue, hypixel, billiards, watchlist, stats, cheatDetect, recruit, cosmetics, skinLayers, hitbox, hitDelayFix, blockOutline, launcherKeys, overlays, heightLimit, autoGG, autoGL, partyCallout, bgFps, performance, optimize, fixes, chat, translate, chatAlerts, relay, discord, reconnect, screenshot, lowHp, particles, deathCoords, nameHider, branding, menuSound, language, glassUi, theme));
+            sprint, fullbright, tnt, animations, itemPhysics, nametags, saturation, debugScreen, motionBlur, guiScale, borderless, winKey, noLoading, timeChanger, colorGrade, hotbar, zoom, snaplook, itemPos, rawInput, dropLock, partyDetect, partyWarp, requeue, hypixel, billiards, watchlist, stats, levelheadMod, cheatDetect, recruit, cosmetics, skinLayers, hitbox, hitDelayFix, blockOutline, launcherKeys, overlays, hurtCamMod, heightLimit, autoGG, partyCallout, optimize, fixes, chat, translate, chatAlerts, relay, discord, reconnect, screenshot, lowHp, particles, deathCoords, nameHider, branding, menuSound, language, glassUi, theme));
 
 }

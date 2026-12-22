@@ -44,7 +44,7 @@ public final class PlayerStatus {
             return false;
         }
         if (StatsApi.hypixelKey().isEmpty()) {
-            say(mc, "§c" + Lang.t("Hypixel API キーがありません。Overlay の設定の「Hypixel API キー」に入れると使えます"));
+            say(mc, "§c" + Lang.t("Hypixel API キーがありません。Stats Overlay の設定の「Hypixel API キー」に入れると使えます"));
             return false;
         }
         return true;

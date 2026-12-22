@@ -17,7 +17,8 @@ public class StatusPanel extends HudElement {
     private final ColorSetting textColor;
 
     public StatusPanel(float defX, float defY) {
-        super("status", "Movement", "Flying・Sprintingなどの移動状態", defX, defY);
+        super("status", "Sprint Status", "Flying・Sprintingなどの移動状態", defX, defY);
+        keywords("Movement", "Toggle Sprint");
         withBackground();
         showToggled = add(new BoolSetting("toggled", "(Toggled) を表示", true));
         hideStanding = add(new BoolSetting("hideidle", "止まっている時は隠す", false));

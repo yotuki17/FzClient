@@ -646,7 +646,7 @@ public final class AntiCheat implements Params.Listener {
         for (Check c : f.checks) if (enabled(c)) sb.append(' ').append(c.colour).append(c.code);
         if (sb.length() == 2) return;
         String text = sb.toString();
-        float lift = distSq < 100 && p.getWorldScoreboard().getObjectiveInDisplaySlot(2) != null ? 0.276f : 0f;
+        float lift = dev.fzkc.fzhud.feature.Nametags.belowLift(p, distSq);   // the below-name score line (its height follows the nametag look)
         drawMark(mc, rm, text, e.x, e.y + p.height + 0.5 + lift + dev.fzkc.fzhud.feature.Levelhead.lift(p, distSq) + 0.3, e.z);
     }
 

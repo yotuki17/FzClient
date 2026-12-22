@@ -220,10 +220,9 @@ HEXは文字欄に #RRGGBB で入力	Type a HEX color as #RRGGBB
 手に持っている道具も表示	Show the held item too
 耐久を%で表示	Durability in %
 残りに応じて色を変える	Color by remaining durability
-時計と移動速度	Clock and movement speed
-時計を表示	Show clock
+今の時刻を表示	Shows the current time
+移動速度を表示	Shows your movement speed
 24時間表記	24-hour clock
-速度を表示	Show speed
 文字の色	Text color
 画面上の方角コンパス	Compass at the top of the screen
 幅	Width
@@ -402,10 +401,10 @@ F11を枠なし全画面に	F11 = borderless window
 GUIを×4以上にできる	GUI scale x4 and above
 キーを押してズーム	Hold a key to zoom
 ブロック枠の色・太さ	Block outline style
-被ダメ時の揺れ・FOV・炎	Hurt cam, hit FOV, fire
+炎を低く・消す、カボチャの視界を消す	Lowers or hides the fire, removes the pumpkin view
 被弾時のFOV（＋広げる/－狭める/0オフ）	Hit FOV (+ widen / - narrow / 0 off)
-ゲーム終了時に自動でgg	Auto gg after games
-非アクティブ時にFPSを下げる	Lower FPS when unfocused
+試合終了で gg・開始のカウントダウンで gl を自動で送る	Sends gg when a game ends and gl at the start countdown
+ウィンドウが非アクティブの時は FPS を下げる	Lower the FPS while the window is not focused
 名前・アイコン・タイトル画面	Window title, icon, menu
 起動ロゴと色をFzClientに（次回起動）	FzClient loading logo & colors (next launch)
 ウィンドウアイコンを変える（次回起動）	Change the window icon (next launch)
@@ -632,7 +631,7 @@ Bed Wars の時だけ（スコアボードで判定）	Only in Bed Wars (detecte
 そのほか	Other
 Alt を押している間は何でも捨てられる	Hold Alt to drop anything
 止めた時に画面に知らせる	Show a notice when a drop is stopped
-ドロップ保護: このアイテムは捨てられません（Alt を押しながらなら捨てられます）	Drop Protection: this item can't be dropped (hold Alt to drop it)
+ドロップ保護: このアイテムは捨てられません（Alt を押しながらなら捨てられます）	Drop Prevention: this item cannot be dropped (hold Alt to drop it)
 タブで送り先も変える（パーティ = /pc、ギルド = /gc、個人 = /r）	Tabs also choose where you send (Party = /pc, Guild = /gc, DMs = /r)
 空の下半分（地平線より下）も表示する。カスタムスカイの下が切れる時に	Also show the sky below the horizon (when a custom sky is cut off at the bottom)
 リキッドグラス	Liquid glass
@@ -782,8 +781,8 @@ GL エラーの確認を省く（毎フレームの待ちが減る）	Skip GL er
 マウスの遅れを直す（狙った所にちゃんと当たる）	Fix mouse delay (hits land where you aim)
 サーバーのリソースパックを使った攻撃を防ぐ	Block the server resource pack exploit
 ホログラム（浮いている文字）を軽く描く	Draw holograms (floating text) the light way
-遠くの物・壁の向こうの物を描かずに軽くする（見え方が少し変わる）	Lighter by not drawing far-away things and things behind walls (looks a little different)
-見た目を変えずに軽くする（OptiFine と一緒に使える）	Lighter without changing the look (works next to OptiFine)
+遠く・壁の向こうを描かずに軽くする（見え方が少し変わる）	Skip far away and hidden things for more FPS (looks a little different)
+FPS を上げる（見た目そのままの軽量化・描く量を減らす・FPS 上限）	More FPS (same-look tweaks, draw less, FPS caps)
 パフォーマンス	Performance
 メモリ	Memory
 パーティクル	Particles
@@ -796,8 +795,8 @@ CPU（PC 全体）	CPU (whole PC)
 フレーム時間	Frame time
 Alt+X / Esc で閉じる	Alt+X / Esc to close
 すべての設定を開く	Open all settings
-Performance（遠く・壁の向こうを描かない）	Performance (skip far / hidden things)
-Optimization（見た目を変えずに軽く）	Optimization (lighter, same look)
+Performance（軽量化）	Performance (lighter)
+描く量を減らす（遠く・壁の向こう）	Draw less (far away, behind walls)
 Particles（殴った時の粒子を増やす）	Particles (more hit particles)
 オーバーレイ（Alt と一緒に押す）	Overlay (press with Alt)
 Alt+X で FPS・CPU などを見ながら軽くする設定を切り替える	Alt+X: switch FPS settings while watching FPS, CPU and more
@@ -946,13 +945,13 @@ Coral（Urchin）	Coral (Urchin)
 スキンで調べる	By skin
 数字で調べる	By numbers
 タブとチャットに統計とタグを表示・/fzstats で詳しい統計・デニック	Stats and tags in the tab list and chat, detailed stats with /fzstats, denick
-このゲームの統計は Bordic にありません（Overlay → データ・API で Hypixel API か Bedlify に）	Bordic has no stats for this game (Overlay → Data & API: pick Hypixel API or Bedlify)
+このゲームの統計は Bordic にありません（Stats Overlay → データ・API で Hypixel API か Bedlify に）	Bordic has no stats for this game (Stats Overlay → Data & API: pick Hypixel API or Bedlify)
 タブとチャットに統計とタグを表示・/pv で詳しい統計・デニック	Stats and tags in the tab list and chat, detailed stats with /pv, denick
 /pv コマンド	/pv command
 /pv の表示	Show /pv in
 画面	Window
 名前を入力して Enter	Name, then Enter
-モード別の統計は Bordic にありません（Overlay → データ・API で Hypixel API か Bedlify に）	Bordic has no per-mode stats (Overlay → Data & API: pick Hypixel API or Bedlify)
+モード別の統計は Bordic にありません（Stats Overlay → データ・API で Hypixel API か Bedlify に）	Bordic has no per-mode stats (Stats Overlay → Data & API: pick Hypixel API or Bedlify)
 このモードの記録がありません	No record for this mode
 今日・今週・今月の数字は Overall だけです	Today / this week / this month is only for Overall
 {0} 分前	{0} min ago
@@ -1299,7 +1298,7 @@ Discord 連携を確認できていません	Could not check the Discord link ye
 画面の真ん中に大きく出す	Show a big title in the middle of the screen
 いなくなった時もチャットで知らせる	Also tell me in chat when they leave
 チャットで発言した時も知らせる（ロビー・パーティ・ギルド・DM）	Also warn when they talk in the chat (lobby, party, guild, DMs)
-ニックでも、デニックで本名が分かったら知らせる（Overlay のデニックを使う）	Also alert for nicks once denick finds their real name (uses the Overlay's denick)
+ニックでも、デニックで本名が分かったら知らせる（Stats Overlay のデニックを使う）	Also alert for nicks once denick finds their real name (uses the Stats Overlay denick)
 ウォッチリストの人のうち、今ここにいる人	Watchlist players who are here right now
 ウォッチリスト・選んだ人がロビーや試合にいたら知らせる・テスター以上	Watchlist: alerts when players you picked are in your lobby or game - testers and above
 <add|remove|note|list|where> [名前] [メモ]	<add|remove|note|list|where> [name] [memo]
@@ -1318,7 +1317,7 @@ Watchlist がオフです。メニューの Hypixel → Watchlist でオンに�
 ウォッチリスト	Watchlist
 ここにいる	here
 クリックで外すコマンドを入れる	Click to fill in the remove command
-Hypixel API キーがありません。Overlay の設定の「Hypixel API キー」に入れると使えます	No Hypixel API key. Put one in the Overlay settings ("Hypixel API key") to use this
+Hypixel API キーがありません。Stats Overlay の設定の「Hypixel API キー」に入れると使えます	No Hypixel API key. Put one in the Stats Overlay settings ("Hypixel API key") to use this
 調べています	Looking up
 調べられませんでした	Could not look that up
 Hypixel API キーが正しくないか、期限が切れています	The Hypixel API key is wrong or has expired
@@ -1541,8 +1540,7 @@ Hypixel のロビーで「2/4」みたいな募集をした人の名前を全体
 募集拾いを再開しました	Recruit pickup resumed
 募集を拾ったよ	Picked up a recruit
 10分で{0}回送ったので、少しのあいだ募集拾いを止めます	Sent {0} times in 10 minutes, pausing recruit pickup for a while
-レベルヘッド	Levelhead
-名前の上に Bed Wars の星・Duels の称号・Hypixel レベルを表示（Hypixel・このモジュールがオフでも動く）	Bed Wars star / Duels title / Hypixel level above names (Hypixel, works even with this module off)
+名前の上に Bed Wars の星・Duels の称号・Hypixel レベル（Stats Overlay の統計を使う）	Bed Wars star, Duels title or Hypixel level above names (uses the Stats Overlay stats)
 自分にも出す（F5）	Show it on yourself too (F5)
 何もないときは Hypixel レベルを出す	Show the Hypixel network level when there is nothing else
 4 文字のコード	4-letter code
@@ -1743,9 +1741,9 @@ Bed Wars で連勝を隠している人は Aurora の推定を ~12 のように�
 自分で選んだプレイヤーがロビーや試合にいたら知らせる・/watch add 名前 で追加	Tells you when a player you picked is in your lobby or game - add with /watch add name
 <add|remove|note|list|import> [名前] [メモ]	<add|remove|note|list|import> [name] [memo]
 <add|remove|list> [名前]	<add|remove|list> [name]
-Discord VC・FzClient VC の表示は、排他フルスクリーンの上では見えません。設定 →「Borderless」をオンにして、F11 で全画面にし直してください	Discord VC and FzClient VC cannot be seen over exclusive fullscreen. Turn on Borderless in the settings, then go fullscreen again with F11
+Discord VC・FzClient VC の表示は、排他フルスクリーンの上では見えません。設定 →「Borderless Fullscreen」をオンにして、F11 で全画面にし直してください	Discord VC and FzClient VC cannot be seen over exclusive fullscreen. Turn on Borderless Fullscreen in the settings, then go fullscreen again with F11
 FzClient VC の表示は、全画面（F11）の上では見えません。F11 でウィンドウに戻すと表示されます	FzClient VC cannot be seen over fullscreen (F11). Press F11 again to go back to a window and it shows
-試合開始のカウントダウンで自動でgl	Auto gl at the game start countdown
+試合開始（Auto GL）	Game start (Auto GL)
 カウントダウンの残り何秒で送る	Send when the countdown is at
 サーバーを移動	Switch server
 別のサーバーへ	To another server
@@ -1756,7 +1754,7 @@ FzClient VC の表示は、全画面（F11）の上では見えません。F11 �
 もう一度クリックで移動	Click again to join
 アドレスを入力 (例: mc.hypixel.net)	Server address (e.g. mc.hypixel.net)
 移動する	Join
-Bed Wars の試合開始時に、狙うべきチームを1つだけパーティチャットに送る（パーティの時だけ・Overlay の統計を使う）	At the Bed Wars start, send the one team to go for in party chat (only in a party, uses the Overlay stats)
+Bed Wars の試合開始時に、狙うべきチームを1つだけパーティチャットに送る（パーティの時だけ・Stats Overlay の統計を使う）	At the Bed Wars start, send the one team to go for in party chat (only in a party, uses the Stats Overlay stats)
 強さの基準（FKDR・自分のチームは見ない）	How strong (FKDR, your own team is skipped)
 sweat と言う FKDR（チームの誰か1人がこれ以上）	FKDR for sweat (anyone on the team at or above)
 チーム名だけ言う FKDR（誰か1人がこれ以上）	FKDR for just the team name (anyone at or above)
@@ -1812,30 +1810,17 @@ sweat のチーム	Sweat team
 色かぶり（＋でマゼンタ）	Tint (+ is magenta)
 周辺減光	Vignette
 シャープ	Sharpen
-空・地平線・夕焼け・雲・星の色を変える（軽い・クラッシュしない）	Changes the colours of the sky, horizon, sunset, clouds and stars (light, no crashes)
-バニラ（色は変えない）	Vanilla (colours unchanged)
-晴天	Clear sky
-夕焼け	Sunset
-夜空	Night sky
-紫	Purple
-強さ（バニラとの混ぜ具合）	Strength (mix with vanilla)
-空	Sky
-昼の空の色	Day sky colour
-昼の地平線の色	Day horizon colour
-夜の空の色	Night sky colour
-夜の地平線の色	Night horizon colour
-朝焼け・夕焼けの色	Sunrise and sunset colour
-朝焼け・夕焼けの強さ	Sunrise and sunset strength
-昼の雲の色	Day cloud colour
-夜の雲の色	Night cloud colour
-星の明るさ	Star brightness
-星の数	Number of stars
-星の大きさ	Star size
-太陽の大きさ	Sun size
-月の大きさ	Moon size
-動作	Behaviour
-地平線（霧）の色も変える（遠くの景色の色も変わる）	Also change the horizon (fog) colour (tints distant terrain too)
-雲の色を変える	Change cloud colour
-通常の世界（オーバーワールド）だけ	Overworld only
-リソースパックのカスタムスカイがある時はそちらを優先	Let a resource pack custom sky win when there is one
-雨・雷の時は暗くする	Darken in rain and thunder
+被ダメ時の画面の揺れと FOV	Screen shake and FOV when you get hit
+試合終了（Auto GG）	Game end (Auto GG)
+試合終了で送る（Auto GG）	Send at the end of a game (Auto GG)
+試合開始で送る（Auto GL）	Send at the start of a game (Auto GL)
+見た目そのまま	Same look
+上限（下げると見た目が変わる）	Limits (lower values change the look)
+描く量を減らす	Draw less
+FPS 上限	FPS caps
+FzClient ユーザーのロゴ	FzClient user logo
+オーバーレイと録画のキーの Ctrl / Shift / Alt	Ctrl / Shift / Alt for the overlay and recording keys
+カクつきの原因をログに記録する（調査用・軽い）	Log what causes stutters (for checking, light)
+記録するカクつきの長さ（これ以上）	Shortest stutter to log
+最新版	Latest
+見た目が「カスタム」の時の設定	Settings used when Look is Custom

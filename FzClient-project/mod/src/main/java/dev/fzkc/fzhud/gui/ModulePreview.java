@@ -164,6 +164,16 @@ final class ModulePreview {
         }
         if (m == Modules.nametags) {
             String name = Minecraft.getMinecraft().getSession() != null ? Minecraft.getMinecraft().getSession().getUsername() : "Player";
+            if (dev.fzkc.fzhud.feature.Nametags.latest()) {
+                // the latest versions' look: square 25 % black box, 1 pixel around, no shadow
+                float nw = R.width(name), ty = footY - 2.25f * size - 11;
+                R.rect(footX - nw / 2f - 1, ty, nw + 1, 10, R.alpha(0x3F000000, o));
+                boolean ns = R.noShadow;
+                R.noShadow = true;
+                R.textCentered(name, footX, ty + 1, R.alpha(0xFFFFFFFF, o));
+                R.noShadow = ns;
+                return;
+            }
             float tw = R.width(name) + 6, ty = footY - 2.25f * size - 12;
             int bg = (Modules.tagBgColor.get() & 0xFFFFFF) | ((int) (Modules.tagOpacity.get() / 100f * 255) << 24);
             R.rounded(footX - tw / 2f, ty, tw, 11, Modules.tagRadius.get(), R.alpha(bg, o));

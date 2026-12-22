@@ -634,31 +634,34 @@ public final class LauncherLink {
 
     // ---------------------------------------------------------------- what the overlay shows
 
-    /** A whole module or one of its settings. */
+    /** A whole module or one of its settings (greyed out while its module, or the switch it sits under, is off). */
     private static final class Switch {
         final String label;
         final Module module;
         final BoolSetting setting;
         final Module owner;
+        /** The switch this one only matters under (Performance's "draw less"), or null. */
+        final BoolSetting parent;
 
-        Switch(String label, Module module) { this(label, module, null, null); }
-        Switch(String label, BoolSetting setting, Module owner) { this(label, null, setting, owner); }
-        private Switch(String label, Module module, BoolSetting setting, Module owner) {
-            this.label = label; this.module = module; this.setting = setting; this.owner = owner;
+        Switch(String label, Module module) { this(label, module, null, null, null); }
+        Switch(String label, BoolSetting setting, Module owner) { this(label, null, setting, owner, null); }
+        Switch(String label, BoolSetting setting, Module owner, BoolSetting parent) { this(label, null, setting, owner, parent); }
+        private Switch(String label, Module module, BoolSetting setting, Module owner, BoolSetting parent) {
+            this.label = label; this.module = module; this.setting = setting; this.owner = owner; this.parent = parent;
         }
 
         boolean on() { return module != null ? module.enabled : setting.value; }
         void set(boolean on) { if (module != null) module.enabled = on; else setting.value = on; }
-        boolean live() { return owner == null || owner.enabled; }
+        boolean live() { return (owner == null || owner.enabled) && (parent == null || parent.value); }
     }
 
     /** The switches that change the FPS most. */
     private static final Switch[] SWITCHES = {
-            new Switch("Performance（遠く・壁の向こうを描かない）", Modules.performance),
-            new Switch("壁の向こうのモブ・アイテムを描かない", Modules.perfCull, Modules.performance),
-            new Switch("雨・雪を描かない", Modules.perfNoWeather, Modules.performance),
-            new Switch("雲を描かない", Modules.perfNoClouds, Modules.performance),
-            new Switch("Optimization（見た目を変えずに軽く）", Modules.optimize),
+            new Switch("Performance（軽量化）", Modules.optimize),
+            new Switch("描く量を減らす（遠く・壁の向こう）", Modules.perfReduce, Modules.optimize),
+            new Switch("壁の向こうのモブ・アイテムを描かない", Modules.perfCull, Modules.optimize, Modules.perfReduce),
+            new Switch("雨・雪を描かない", Modules.perfNoWeather, Modules.optimize, Modules.perfReduce),
+            new Switch("雲を描かない", Modules.perfNoClouds, Modules.optimize, Modules.perfReduce),
             new Switch("ホログラム（浮いている文字）を軽く描く", Modules.optHolograms, Modules.optimize),
             new Switch("エンチャントの光沢を描かない", Modules.optNoGlint, Modules.optimize),
             new Switch("モーションブラー", Modules.motionBlur),

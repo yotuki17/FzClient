@@ -146,7 +146,18 @@ public final class PerfScene {
         if (has("hudoff") || has("alloff")) for (Module m : FzHud.elements) if (m.toggleable) m.enabled = false;
         if (has("alloff")) for (Module m : Modules.FEATURES) if (m.toggleable) m.enabled = false;
         if (has("optoff")) Modules.optimize.enabled = false;
-        if (has("perfon") || has("perfcull")) Modules.performance.enabled = true;
+        if (has("perfon") || has("perfcull")) {
+            // the old Performance module is Performance's "draw less" switch now (util/Relayout)
+            if (has("optoff")) {
+                // the old Optimization OFF with Performance ON: the module on, its same-look settings doing nothing
+                Modules.optHolograms.value = Modules.optGlErrors.value = Modules.optFont.value = Modules.optSky.value = false;
+                Modules.optItemCache.value = Modules.optNoParticles.value = Modules.optNoGlint.value = false;
+                Modules.optTileDist.set(64);
+                Modules.optParticles.set(4000);
+            }
+            Modules.optimize.enabled = true;
+            Modules.perfReduce.value = true;
+        }
         if (has("perfcull")) Modules.perfCull.value = true;
         if (has("noitemcache")) Modules.optItemCache.value = false;   // Optimization "アイテムの描画をキャッシュ" off
         // off-<module id>: that one module off (e.g. off-motionblur, off-skinlayers)
@@ -154,7 +165,7 @@ public final class PerfScene {
             if (!v.startsWith("off-")) continue;
             for (Module m : all()) if (m.id.equals(v.substring(4))) m.enabled = false;
         }
-        Modules.bgFps.enabled = false;   // the test window is usually not in front
+        Modules.optBgFps.value = false;   // the test window is usually not in front
         Modules.borderless.enabled = false;   // a test window must never cover the screen
         mc.thePlayer.inventory.currentItem = 0;
         mc.gameSettings.renderDistanceChunks = 10;

@@ -33,7 +33,7 @@ import java.util.UUID;
  * other games, or a player with no star / title) the Hypixel network level is drawn instead ("何もないときは").
  * Only cached stats are drawn; once a second the players nearby are handed to the stats queue (StatsApi.prefetch:
  * cached, deduplicated, batched on Bordic).
- * Works with the FzClient nametags (same bubble) and the vanilla ones (Specials.Post is posted by both).
+ * Works with the FzClient nametags (drawn in their look) and the vanilla ones (Specials.Post is posted by both).
  */
 public final class Levelhead {
     /** DevTest: act as if on Hypixel. */
@@ -57,7 +57,7 @@ public final class Levelhead {
 
     /** Is a line drawn anywhere right now: on Hypixel, located, not a replay, and turned on. */
     private static boolean active() {
-        if (!Modules.levelhead.get() || !Modules.stats.enabled) return false;
+        if (!Modules.levelheadMod.enabled || !Modules.stats.enabled) return false;
         if (!devOn && !Stats.onHypixel()) return false;
         if (!Stats.located || Stats.replay) return false;
         return gameLine() != null || Modules.levelheadNetwork.get();
@@ -155,13 +155,13 @@ public final class Levelhead {
         } else if (!nameShown(p, false)) {
             return -1f;
         }
-        return Nametags.belowLift(p, distSq) + Nametags.LINE;
+        return Nametags.belowLift(p, distSq) + Nametags.lineStep();
     }
 
     /** For the cheat mark (AntiCheat): how much higher it goes because a levelhead line is drawn for p. */
     public static float lift(EntityPlayer p, double distSq) {
         if (!active() || offset(p, distSq) < 0f) return 0f;
-        return text(p).isEmpty() ? 0f : Nametags.LINE;
+        return text(p).isEmpty() ? 0f : Nametags.lineStep();
     }
 
     @SubscribeEvent

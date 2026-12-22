@@ -22,6 +22,6 @@ public abstract class MixinTextureMap {
 
     @Inject(require = 0, method = "updateAnimations", at = @At("HEAD"), cancellable = true)
     private void fzhud$noAnimations(CallbackInfo ci) {
-        if (Modules.performance.enabled && Modules.perfNoAnim.get()) ci.cancel();
+        if (Modules.reduceOn() && Modules.perfNoAnim.get()) ci.cancel();
     }
 }

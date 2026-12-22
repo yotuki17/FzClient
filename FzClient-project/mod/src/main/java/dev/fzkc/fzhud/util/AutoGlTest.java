@@ -8,7 +8,7 @@ import net.minecraftforge.common.MinecraftForge;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-/** Dev check (-Dfzclient.uitest=autogl): Auto GL sends once, at the chosen countdown line, only for system lines. */
+/** Dev check (-Dfzclient.uitest=autogl): Auto GG's gl half (Auto GL) sends once, at the chosen countdown line, only for system lines. */
 public final class AutoGlTest {
     private static final Logger LOG = LogManager.getLogger("FzClient-DevTest");
     private static int pass, fail, before;
@@ -34,7 +34,9 @@ public final class AutoGlTest {
 
     public static void tick(Minecraft mc, int w) {
         if (w == 40) {
-            Modules.autoGL.enabled = true;
+            Modules.autoGG.enabled = true;   // Auto GL is the gl half of Auto GG since 2.0.9
+            Modules.autoGGOn.value = false;
+            Modules.autoGLOn.value = true;
             Modules.autoGLHypixelOnly.value = false;
             Modules.autoGLText.value = "gl";
             Modules.autoGLAt.set(5);
@@ -54,7 +56,7 @@ public final class AutoGlTest {
         }
         if (w == 140) {
             check("not sent twice in the same lobby", sent() == before + 1);
-            Modules.autoGL.enabled = false;
+            Modules.autoGLOn.value = false;   // the gl switch off (the module stays on)
             before = sent();
         }
         if (w == 141) {

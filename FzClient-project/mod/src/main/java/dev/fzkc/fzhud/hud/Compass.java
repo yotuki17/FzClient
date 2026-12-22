@@ -17,7 +17,8 @@ public class Compass extends HudElement {
     private final BoolSetting numbers, readout;
 
     public Compass(float defX, float defY) {
-        super("compass", "Compass", "画面上の方角コンパス", defX, defY);
+        super("compass", "Direction HUD", "画面上の方角コンパス", defX, defY);
+        keywords("Compass", "Direction");
         widthSetting = add(new SliderSetting("width", "幅", 100, 320, 5, 200, ""));
         zoom = add(new SliderSetting("zoom", "目盛りの間隔", 0.8, 3.0, 0.1, 1.4, "x"));
         smooth = add(new SliderSetting("smooth", "回転の追従の速さ", 4, 40, 1, 16, ""));

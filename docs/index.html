@@ -266,7 +266,7 @@ code.long { white-space: normal; overflow-wrap: anywhere; }
     <a class="brand" href="#top"><img src="img/bird.png" alt=""><span>FzClient</span></a>
     <nav aria-label="On this page">
       <a href="#features">Features</a>
-      <a href="#overlay">Overlay</a>
+      <a href="#overlay">Stats Overlay</a>
       <a href="#fair">Fair play</a>
       <a href="#discord">Discord</a>
       <a href="#launcher">Launcher</a>
@@ -295,7 +295,7 @@ code.long { white-space: normal; overflow-wrap: anywhere; }
           </a>
           <a class="btn ghost" href="#features">See features</a>
         </div>
-        <div class="meta"><span>Latest <b>v2.0.8</b></span><span>Minecraft <b>1.8.9</b></span><span>Forge</span><span>Windows 10 / 11</span><span>macOS 11+ (M1 or later)</span></div>
+        <div class="meta"><span>Latest <b>v2.0.9</b></span><span>Minecraft <b>1.8.9</b></span><span>Forge</span><span>Windows 10 / 11</span><span>macOS 11+ (M1 or later)</span></div>
       </div>
       <div class="shot"><img src="img/menu.webp" alt="The FzClient title screen over a sepia panorama: favourite servers on the left, the logo with Singleplayer and Multiplayer in the middle, Settings, Cosmetics and Gallery on the right" width="1600" height="899"></div>
     </div>
@@ -323,7 +323,7 @@ code.long { white-space: normal; overflow-wrap: anywhere; }
           <span class="tag">HUD</span>
           <h3>Your info, right where you want it</h3>
           <p>Place Keystrokes, CPS, reach, FPS, ping and a compass anywhere on screen, and tune the size, colour and background of each one. Press Right Shift (or type <code>/fz hud</code>) to open the HUD editor straight away: drag to move, scroll to resize, right-click to switch one on or off. While you drag, an element snaps to the edges and centres of the others, with a guide line to line them up. The arrow keys nudge the selected one by 1 pixel (10 with Shift), and pressing R twice resets every position and size. The target HUD only shows up when your hit actually lands, and it catches bow hits too.</p>
-          <ul><li>Keystrokes</li><li>CPS</li><li>Reach</li><li>Compass</li><li>Target HUD</li><li>Bed Wars stats</li><li>Generator timer</li><li>Team upgrades</li><li>Discord VC (Windows)</li></ul>
+          <ul><li>Keystrokes</li><li>CPS</li><li>Reach</li><li>Direction HUD</li><li>Speedometer</li><li>Target HUD</li><li>Bed Wars stats</li><li>Generator timer</li><li>Team upgrades</li><li>Discord VC (Windows)</li></ul>
         </div>
         <div class="hud-pair">
           <div class="shot"><img src="img/hud.webp" alt="HUD in the top right of the game: WASD keys, ping, FPS, TPS, clock and a Bed Wars scoreboard" width="600" height="600"></div>
@@ -361,7 +361,7 @@ code.long { white-space: normal; overflow-wrap: anywhere; }
 
       <div class="feature overlay" id="overlay">
         <div>
-          <span class="tag">Overlay</span>
+          <span class="tag">Stats Overlay</span>
           <h3>Know who you are up against</h3>
           <p>Hold Tab and every player in the lobby shows their star, FKDR, win rate and finals right in the tab list, with tags that warn you about snipers and cheaters. In waiting lobbies a Mellow-style line sums up each player as they join, and when someone mentions you or invites you to a party, their stats show up in chat.</p>
           <p>Type <code>/pv name</code> for a full stats window with their skin, every mode and the last 24 hours, 7 days and 30 days. Nicked players on your team can be worked out by elimination from your party, and then show their real name in the tab list and above their head.</p>
@@ -407,7 +407,7 @@ code.long { white-space: normal; overflow-wrap: anywhere; }
         <div class="card">
           <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V9l9-6 9 6v12"/><path d="M9 21v-6h6v6"/></svg></div>
           <h3>A Bed Wars sidekick</h3>
-          <p>In the waiting lobby, FzClient tells you when a party joins and how big it is. Drop Protection stops you from tossing anything except iron, gold, diamonds, emeralds and blocks.</p>
+          <p>In the waiting lobby, FzClient tells you when a party joins and how big it is. Drop Prevention stops you from tossing anything except iron, gold, diamonds, emeralds and blocks.</p>
         </div>
         <div class="card">
           <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M10 2h4"/></svg></div>
@@ -512,11 +512,11 @@ code.long { white-space: normal; overflow-wrap: anywhere; }
         <div class="card">
           <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></div>
           <h3>A faster start</h3>
-          <p>Models and sounds are no longer loaded twice while Forge starts, so the game opens about 5 seconds sooner. You can switch it off under Optimization.</p>
+          <p>Models and sounds are no longer loaded twice while Forge starts, so the game opens about 5 seconds sooner. You can switch it off under Performance.</p>
         </div>
         <div class="card">
           <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4l7 8-7 8M12 4l7 8-7 8"/></svg></div>
-          <h3>Fast World Swap</h3>
+          <h3>No Loading Screen</h3>
           <p>Moving from the lobby into a game or to another server skips the "Downloading terrain" screen and the short dark flash in between.</p>
         </div>
       </div>

@@ -69,7 +69,7 @@ public final class Performance {
         }
         if (mc.theWorld == null) return;
         WorldProvider provider = mc.theWorld.provider;
-        if (!Modules.performance.enabled) {
+        if (!Modules.reduceOn()) {
             restorePlayers();
             restoreEntities();
             restoreRenderers(provider);
@@ -260,14 +260,16 @@ public final class Performance {
     /** End of every frame (RenderTickEvent, phase END): slows the frame down while a menu is open. */
     public static void afterFrame() {
         long now = System.nanoTime();
-        if (Modules.performance.enabled) {
+        if (Modules.optimize.enabled) {   // part of Performance: no cap while it is OFF
             Minecraft mc = Minecraft.getMinecraft();
             int limit = (int) Modules.perfMenuFps.get();
             // in a world, with a menu open (the chat is left alone, typing should feel fluid)
             if (limit < 240 && mc.theWorld != null && mc.currentScreen != null && !(mc.currentScreen instanceof GuiChat)) {
                 long wait = 1000000000L / limit - (now - lastFrame);
                 if (wait > 0) {
+                    dev.fzkc.fzhud.util.HitchWatch.idleStart();   // waiting on purpose: not a hitch
                     LockSupport.parkNanos(wait);
+                    dev.fzkc.fzhud.util.HitchWatch.idleEnd();
                     now = System.nanoTime();
                 }
             }

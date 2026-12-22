@@ -94,11 +94,14 @@
     </div>
     <div class="news glass" data-hb="news">
       <b class="news-l">お知らせ</b>
-      <div class="news-h">FzClient 2.0.8</div>
+      <div class="news-h">FzClient 2.0.9</div>
       <ul>
-        <li>NEW：画面の色調整（明るさ・コントラスト・鮮やかさ・色温度）</li>
-        <li>NEW：カスタムスカイ（空・夕焼け・雲・霧・星の色）</li>
-        <li>NEW：どちらも軽くてシェーダー不要（シェーダー使用中は自動でオフ）</li>
+        <li>修正：人が多いロビーでカクつく問題（3D Skins）</li>
+        <li>NEW：最新版 Minecraft の見た目のネームタグ（Nametags）</li>
+        <li>変更：設定の名前と分類を整理（昔の名前でも検索できる）</li>
+        <li>変更：Performance と Auto GG に似た機能をまとめた</li>
+        <li>NEW：カクつきの原因をログに記録</li>
+        <li>変更：カスタムスカイを削除</li>
       </ul>
     </div>
   </section>
@@ -359,7 +362,7 @@
       <div class="ctl"><label class="chk"><input type="checkbox" id="recSound"> 鳴らす</label></div>
     </div>
     <div class="set">
-      <label>オーバーレイ<small>ゲームの上にランチャーが表示するもの（オフなら表示しません）。位置・大きさ・濃さ<span class="win-only">と Discord VC の表示内容</span>は、ゲーム中に Alt+X →「配置」で変えられます<span class="win-only">。排他フルスクリーンの上には何も表示できないので、FzClient の「Borderless」（F11 で枠なし全画面、最初からオン）を使ってください</span></small></label>
+      <label>オーバーレイ<small>ゲームの上にランチャーが表示するもの（オフなら表示しません）。位置・大きさ・濃さ<span class="win-only">と Discord VC の表示内容</span>は、ゲーム中に Alt+X →「配置」で変えられます<span class="win-only">。排他フルスクリーンの上には何も表示できないので、FzClient の「Borderless Fullscreen」（F11 で枠なし全画面、最初からオン）を使ってください</span></small></label>
       <div class="ctl col"><label class="chk win-only"><input type="checkbox" id="dvcShow"> Discord VC（通話中の人・PC の Discord アプリから読みます）</label>
         <label class="chk"><input type="checkbox" id="hudVc"> FzClient VC（部屋の人）</label>
         <label class="chk win-only"><input type="checkbox" id="hudToast"> 録画の通知（開始・保存など）</label>

@@ -30,8 +30,11 @@ public final class Config {
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Charset UTF8 = Charset.forName("UTF-8");
-    /** Bump when a default needs to be re-applied to existing config files. */
-    private static final int VERSION = 3;
+    /**
+     * Bump when a default needs to be re-applied to existing config files.
+     * 4: the 2.0.9 module list (merged / split modules, see util/Relayout).
+     */
+    public static final int VERSION = 4;
 
     private static File file() {
         return new File(new File(Minecraft.getMinecraft().mcDataDir, "config"), "fzclient.json");
@@ -65,9 +68,8 @@ public final class Config {
 
             int version = root.has("version") ? root.get("version").getAsInt() : 1;
             JsonObject modules = root.has("modules") ? root.getAsJsonObject("modules") : new JsonObject();
-            if (!modules.has("chat")) migrateChat(modules);
-            migrateGlass(modules);
-            migrateSplit(modules);
+            JsonObject elements = root.has("elements") ? root.getAsJsonObject("elements") : new JsonObject();
+            migrate(version, modules, elements);
             for (Module m : allModules()) {
                 if (!modules.has(m.id)) continue;
                 JsonObject o = modules.getAsJsonObject(m.id);
@@ -92,7 +94,6 @@ public final class Config {
                 dev.fzkc.fzhud.feature.KeyCombos.load(root.getAsJsonObject("keybinds"));
             }
 
-            JsonObject elements = root.has("elements") ? root.getAsJsonObject("elements") : new JsonObject();
             for (HudElement e : FzHud.elements) {
                 if (!elements.has(e.id)) continue;
                 JsonObject o = elements.getAsJsonObject(e.id);
@@ -113,6 +114,22 @@ public final class Config {
         } finally {
             if (r != null) try { r.close(); } catch (Exception ignored) {}
         }
+    }
+
+    /**
+     * Every move of saved values from older versions, on the file's "modules" and "elements" before they are read.
+     * A file of this version is left as it is.
+     */
+    public static void migrate(int version, JsonObject modules, JsonObject elements) {
+        if (!modules.has("chat")) migrateChat(modules);
+        migrateGlass(modules);
+        migrateSplit(modules);
+        // v4: Performance / Unfocused FPS into Optimization (now Performance), Auto GL into Auto GG, Hurt Cam,
+        // Levelhead and the Speedometer out of Low Fire, Nametags and the Clock
+        if (version < 4) dev.fzkc.fzhud.util.Relayout.config(modules, elements);
+        // the Nametags look choice: a changed bubble keeps its look ("カスタム"). Any version: it only runs while the
+        // file has no "style" yet (every file saved since has one), so no version bump is needed
+        dev.fzkc.fzhud.util.Relayout.nametagStyle(modules, "settings");
     }
 
     /**
@@ -272,6 +289,16 @@ public final class Config {
     private static String lastSaved;
 
     public static void save() {
+        JsonObject root = snapshot();
+
+        // nothing changed since the last save -> don't touch the disk (menus save every time they close)
+        String json = GSON.toJson(root);
+        if (json.equals(lastSaved)) return;
+        write(json);
+    }
+
+    /** What save() writes, as JSON (nothing is written). */
+    public static JsonObject snapshot() {
         JsonObject root = new JsonObject();
         root.addProperty("version", VERSION);
         JsonObject modules = new JsonObject();
@@ -297,11 +324,10 @@ public final class Config {
         root.add("keybinds", dev.fzkc.fzhud.feature.KeyCombos.save());   // second keys and Ctrl / Shift / Alt
         JsonObject legacyHud = dev.fzkc.fzhud.feature.LauncherLink.legacy();
         if (legacyHud != null) root.add("legacyHud", legacyHud);   // until the launcher has taken it
+        return root;
+    }
 
-        // nothing changed since the last save -> don't touch the disk (menus save every time they close)
-        String json = GSON.toJson(root);
-        if (json.equals(lastSaved)) return;
-
+    private static void write(String json) {
         // write to a temp file and swap it in, so a crash mid-write can't leave a broken config
         File f = file();
         f.getParentFile().mkdirs();

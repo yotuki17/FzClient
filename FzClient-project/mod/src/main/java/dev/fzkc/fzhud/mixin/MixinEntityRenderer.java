@@ -78,7 +78,7 @@ public abstract class MixinEntityRenderer {
     private static float fzhud$kbFov(float partialTicks) {
         float amount = Modules.kbFov.get();
         Minecraft mc = Minecraft.getMinecraft();
-        if (!Modules.overlays.enabled || amount == 0F || mc.thePlayer == null) {
+        if (!Modules.hurtCamMod.enabled || amount == 0F || mc.thePlayer == null) {
             fzhud$hitAt = 0;
             return 0F;
         }
@@ -112,7 +112,7 @@ public abstract class MixinEntityRenderer {
     // ---- Hurt cam: scale (or remove) the screen tilt when you take damage ----
     @Inject(require = 0, method = "hurtCameraEffect", at = @At("HEAD"), cancellable = true)
     private void fzhud$hurtCam(float partialTicks, CallbackInfo ci) {
-        if (!Modules.overlays.enabled) return;
+        if (!Modules.hurtCamMod.enabled) return;
         float strength = Modules.hurtCam.get();
         if (strength >= 0.999F) return;
         ci.cancel();
@@ -138,12 +138,5 @@ public abstract class MixinEntityRenderer {
             at = @At(value = "INVOKE_STRING", target = "Lnet/minecraft/profiler/Profiler;endStartSection(Ljava/lang/String;)V", args = "ldc=gui"))
     private void fzhud$grade(float partialTicks, long nanoTime, CallbackInfo ci) {
         dev.fzkc.fzhud.feature.ColorGrading.afterWorld();
-    }
-
-    // ---- Custom Sky: the sunrise / sunset tint of the fog when looking towards the sun (same colours as the sky)
-    @Redirect(require = 0, method = "updateFogColor",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/WorldProvider;calcSunriseSunsetColors(FF)[F"))
-    private float[] fzhud$fogSunset(net.minecraft.world.WorldProvider provider, float angle, float pt) {
-        return dev.fzkc.fzhud.feature.CustomSky.sunset(provider, provider.calcSunriseSunsetColors(angle, pt));
     }
 }

@@ -43,6 +43,7 @@ public final class SkinLayers3D {
     private static final class Mesh {
         final int lists;   // 6 display lists, one per part
         final boolean legacy;   // 64x32 skin: only the hat exists
+        long used;   // last drawn (ms)
 
         Mesh(int lists, boolean legacy) {
             this.lists = lists;
@@ -50,10 +51,35 @@ public final class SkinLayers3D {
         }
     }
 
-    private static final int MAX = 48;
+    /**
+     * Meshes kept. A full Hypixel lobby has far more than 48 skins in range, and with a smaller cache every frame
+     * rebuilt (and threw away) dozens of them: 50-60 ms frames for as long as you looked at the crowd. Meshes not
+     * drawn for a minute are let go (evict), so outside crowds the cache stays small.
+     */
+    private static final int MAX = 192;
+    private static final long UNUSED_MS = 60_000L;
+    private static final int STALE_PER_SWEEP = 8;
+    private static long lastSweep;
+    /**
+     * New meshes built per frame at most. Each build reads the skin back from the GPU (the driver waits for the GPU
+     * there) and compiles thousands of quads; a lobby burst of new skins is spread over a few frames instead of
+     * landing in one (the waiting ones show the flat layer meanwhile).
+     */
+    private static final int BUILDS_PER_FRAME = 2;
+    private static long buildFrame = -1;
+    private static int builtThisFrame;
+    /** DevTest: meshes built and the time spent building them. */
+    public static int devBuilds;
+    public static long devBuildNs;
     private static final Map<String, Mesh> CACHE = new LinkedHashMap<String, Mesh>(16, .75f, true);
     /** The settings the cached meshes were built with (flat semi-transparent pixels, head and body size). */
     private static String lastShape = "";
+    private static boolean lastFlat;
+    private static float lastHead, lastBody;
+    /** The last skin asked for and its cache key. */
+    private static ResourceLocation lastSkin;
+    private static boolean lastSlim;
+    private static String lastKey;
     /** Skins that could not be read (not uploaded yet): tried again after a moment, not every frame. */
     private static final Map<String, Long> FAILED = new java.util.HashMap<String, Long>();
 
@@ -84,36 +110,79 @@ public final class SkinLayers3D {
         if (skin == null) return null;
         boolean flat = Modules.skinLayersFlatSemi.get();
         float th = Modules.skinLayersHead.get(), tb = Modules.skinLayersBody.get();
-        String shape = flat + "/" + th + "/" + tb;
-        if (!shape.equals(lastShape)) {   // a setting changed: build everything again
+        // compared as values, not as a string built for every part of every player each frame
+        if (flat != lastFlat || th != lastHead || tb != lastBody || lastShape.isEmpty()) {   // a setting changed: build everything again
             clear();
-            lastShape = shape;
+            lastShape = flat + "/" + th + "/" + tb;
+            lastFlat = flat;
+            lastHead = th;
+            lastBody = tb;
         }
-        String key = skin.toString() + (slim ? "#slim" : "#wide");
+        // the six parts of a player ask one after another: the key is made once per player, not once per part
+        String key;
+        if (skin == lastSkin && slim == lastSlim) {
+            key = lastKey;
+        } else {
+            key = skin.toString() + (slim ? "#slim" : "#wide");
+            lastSkin = skin;
+            lastSlim = slim;
+            lastKey = key;
+        }
         Mesh m = CACHE.get(key);
-        if (m != null) return m;
         long now = System.currentTimeMillis();
+        if (m != null) {
+            m.used = now;
+            if (now - lastSweep >= 1000L) evict(now, m);
+            return m;
+        }
         Long failedAt = FAILED.get(key);
         if (failedAt != null && now - failedAt < 2000L) return null;
+        long frame = dev.fzkc.fzhud.util.FrameStats.number();
+        if (frame != buildFrame) {
+            buildFrame = frame;
+            builtThisFrame = 0;
+        }
+        if (builtThisFrame >= BUILDS_PER_FRAME) return null;   // flat this frame, built in one of the next
+        builtThisFrame++;
+        long t0 = System.nanoTime();
         try {
             m = build(skin, slim, flat, th, tb);
         } catch (Throwable t) {
             m = null;
         }
+        devBuilds++;
+        devBuildNs += System.nanoTime() - t0;
         if (m == null) {
             if (FAILED.size() > 256) FAILED.clear();
             FAILED.put(key, now);
             return null;
         }
         FAILED.remove(key);
+        m.used = now;
         CACHE.put(key, m);
-        if (CACHE.size() > MAX) {
-            Iterator<Map.Entry<String, Mesh>> it = CACHE.entrySet().iterator();
+        evict(now, m);
+        return m;
+    }
+
+    /**
+     * Least recently drawn first: everything over the limit, and up to STALE_PER_SWEEP meshes not drawn for a minute.
+     * Also run once a second from the cache hits, so the meshes of a lobby left behind are let go even when nothing
+     * new is built (a few at a time, not hundreds of display lists deleted in one frame).
+     */
+    private static void evict(long now, Mesh keep) {
+        lastSweep = now;
+        int stale = 0;
+        Iterator<Map.Entry<String, Mesh>> it = CACHE.entrySet().iterator();
+        while (it.hasNext()) {
             Mesh old = it.next().getValue();
+            if (old == keep) break;
+            if (CACHE.size() <= MAX) {
+                if (now - old.used < UNUSED_MS || stale >= STALE_PER_SWEEP) break;
+                stale++;
+            }
             it.remove();
             GLAllocation.deleteDisplayLists(old.lists);
         }
-        return m;
     }
 
     public static void clear() {

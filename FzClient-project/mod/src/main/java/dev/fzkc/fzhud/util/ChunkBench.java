@@ -47,7 +47,7 @@ public final class ChunkBench {
         final String name = mc.thePlayer.getName();
         if (w == 20) {
             mc.gameSettings.renderDistanceChunks = 12;
-            dev.fzkc.fzhud.Modules.bgFps.enabled = false;   // the test window is usually behind other windows
+            dev.fzkc.fzhud.Modules.optBgFps.value = false;   // the test window is usually behind other windows
             mc.gameSettings.limitFramerate = 260;   // unlimited
             mc.gameSettings.enableVsync = false;
             mc.gameSettings.pauseOnLostFocus = false;

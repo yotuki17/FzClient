@@ -15,7 +15,7 @@ import net.minecraft.scoreboard.Scoreboard;
 import net.minecraft.scoreboard.Team;
 import org.lwjgl.opengl.GL11;
 
-/** Player nametags with a soft rounded "bubble" background. Same visibility rules as vanilla. */
+/** Player nametags drawn like the latest Minecraft or with a soft rounded "bubble" (see {@link #latest}). Same visibility rules as vanilla. */
 public final class Nametags {
     private Nametags() {}
 
@@ -86,12 +86,36 @@ public final class Nametags {
         return t;
     }
 
+    /**
+     * The "最新版" look follows what the latest Minecraft (1.21.2 and later, still the same in 26.x) does for a name:
+     * <ul>
+     *   <li>scale 0.025 (1.8: 0.02666667), at the same place (height + 0.5 above the feet);</li>
+     *   <li>a square box of 25 % black (text background opacity 0.25 -> (int) (0.25 * 255) = 0x3F alpha), 1 pixel
+     *       around the text, 1 pixel more below than 1.8;</li>
+     *   <li>standing: the box and the text at half white (alpha 0x7F, 1.8 had 0x20) through walls, then the text in
+     *       full white on top (depth tested, no box); sneaking: one depth-tested pass at half white with the box;</li>
+     *   <li>no text shadow; the below-name score line 9 * 1.15 * 0.025 lower, and shown while sneaking too.</li>
+     * </ul>
+     * Unlike the latest version the text stays full bright (it is not dimmed by the light where the player stands),
+     * so names stay easy to read in dark places. The 32 / 64 block range and the below-name 10 block range are the same.
+     */
+    public static boolean latest() {
+        return Modules.tagStyle.get() == 0;
+    }
+
+    private static final float SCALE = 0.02666667f, SCALE_LATEST = 0.025f;
+    /** Through-wall text colour (half white in the latest versions, nearly invisible in 1.8). */
+    private static final int SEE_THROUGH = 0x20FFFFFF, SEE_THROUGH_LATEST = 0x7FFFFFFF;
+    /** The latest versions' default text background: (int) (0.25f * 255f) << 24. */
+    private static final int BG_LATEST = 0x3F000000;
+
     public static void render(EntityPlayer entity, double x, double y, double z) {
         if (!canRender(entity)) return;
         Minecraft mc = Minecraft.getMinecraft();
         RenderManager rm = mc.getRenderManager();
         double distSq = entity == rm.livingPlayer ? 0 : entity.getDistanceSqToEntity(rm.livingPlayer);
-        float range = entity.isSneaking() ? 32f : 64f;
+        boolean sneaking = entity.isSneaking();
+        float range = sneaking ? 32f : 64f;
         if (distSq >= range * range) return;
 
         double baseY = y - (entity.isChild() ? entity.height / 2.0 : 0.0);
@@ -99,7 +123,8 @@ public final class Nametags {
         String name = tag.name;
 
         boolean icon = Modules.tagFzIcon.get() && (entity == mc.thePlayer || dev.fzkc.fzhud.integration.FzUsers.uses(entity.getUniqueID()));
-        if (entity.isSneaking()) {
+        // 1.8 drops the below-name line while sneaking, the latest versions keep it (drawn the sneaking way)
+        if (sneaking && !latest()) {
             label(entity, name, x, baseY, z, true, icon);
             return;
         }
@@ -114,22 +139,32 @@ public final class Nametags {
                     tag.belowTick = tag.tick;
                     tag.belowObjective = below;
                 }
-                label(entity, tag.below, x, baseY, z, false, false);
-                lift = mc.fontRendererObj.FONT_HEIGHT * 1.15f * 0.02666667f;
+                label(entity, tag.below, x, baseY, z, sneaking, false);
+                lift = lineStep();
             }
         }
-        label(entity, name, x, baseY + lift, z, false, icon);
+        label(entity, name, x, baseY + lift, z, sneaking, icon);
     }
 
-    /** One line's height above the one below it (below-name score, name, levelhead line), in blocks. */
+    /** One line's height above the one below it in 1.8 and the custom look (9 * 1.15 * 0.02666667), in blocks. */
     public static final float LINE = 0.276f;
+    /** The same in the latest versions (9 * 1.15 * 0.025). */
+    public static final float LINE_LATEST = 9f * 1.15f * 0.025f;
+
+    /**
+     * One line's height above the one below it (below-name score, name, levelhead line) as drawn now: the latest
+     * look's when FzClient draws the nametags in that look, else 1.8's (also the vanilla tags while Nametags is OFF).
+     */
+    public static float lineStep() {
+        return Modules.nametags.enabled && latest() ? LINE_LATEST : LINE;
+    }
 
     /** How far the name is lifted over the below-name score line (0 when that line is not drawn). */
     public static float belowLift(EntityPlayer entity, double distSq) {
-        return distSq < 100.0 && entity.getWorldScoreboard().getObjectiveInDisplaySlot(2) != null ? LINE : 0f;
+        return distSq < 100.0 && entity.getWorldScoreboard().getObjectiveInDisplaySlot(2) != null ? lineStep() : 0f;
     }
 
-    /** An extra line in the nametag's bubble style (Levelhead); y is the entity's render y plus the line's offset. */
+    /** An extra line in the nametag's current look (Levelhead); y is the entity's render y plus the line's offset. */
     public static void line(EntityPlayer entity, String text, double x, double y, double z) {
         label(entity, text, x, y, z, false, false);
     }
@@ -174,7 +209,8 @@ public final class Nametags {
         Minecraft mc = Minecraft.getMinecraft();
         RenderManager rm = mc.getRenderManager();
         FontRenderer fr = mc.fontRendererObj;
-        float scale = 0.02666667f;
+        boolean latest = latest();
+        float scale = latest ? SCALE_LATEST : SCALE;
         int textW = R.measure(text);
         float extra = icon ? ICON_W + ICON_GAP : 0f;
         int half = (int) ((textW + extra) / 2f);
@@ -187,23 +223,34 @@ public final class Nametags {
         // in front-facing third person (F5 twice) the pitch has to be mirrored, like later vanilla versions do
         GlStateManager.rotate(rm.playerViewX * (mc.gameSettings.thirdPersonView == 2 ? -1f : 1f), 1f, 0f, 0f);
         GlStateManager.scale(-scale, -scale, scale);
-        if (sneaking) GlStateManager.translate(0f, 9.374999f, 0f);
+        // sneaking: 0.25 blocks lower (the 1.8 body crouches that much) in both looks
+        if (sneaking) GlStateManager.translate(0f, latest ? 10f : 9.374999f, 0f);
         GlStateManager.disableLighting();
         GlStateManager.depthMask(false);
         if (!sneaking) GlStateManager.disableDepth();
         GlStateManager.enableBlend();
         GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0);
 
-        drawBackground(entity, half);
-        boolean shadow = Modules.tagShadow.get();
+        boolean shadow;
+        int seeThrough;
+        if (latest) {
+            // square, 1 pixel around: from 1 left of the start to the end of the text, 1 above to 9 below
+            R.rect(-half - 1, -1, tx + textW + half + 1, 10, BG_LATEST);
+            shadow = false;
+            seeThrough = SEE_THROUGH_LATEST;
+        } else {
+            drawBackground(entity, half);
+            shadow = Modules.tagShadow.get();
+            seeThrough = SEE_THROUGH;
+        }
 
         GlStateManager.enableTexture2D();
         if (sneaking) {
             GlStateManager.depthMask(true);
-            fr.drawString(text, tx, 0, 0x20FFFFFF, false);
+            fr.drawString(text, tx, 0, seeThrough, false);
         } else {
             // see-through pass, then the normal pass on top
-            fr.drawString(text, tx, 0, 0x20FFFFFF, false);
+            fr.drawString(text, tx, 0, seeThrough, false);
             GlStateManager.enableDepth();
             GlStateManager.depthMask(true);
             fr.drawString(text, tx, 0, 0xFFFFFFFF, shadow);

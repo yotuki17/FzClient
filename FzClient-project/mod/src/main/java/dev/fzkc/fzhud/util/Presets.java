@@ -123,6 +123,12 @@ public final class Presets {
         // marks a code made after Chat and Overlay were split (see parse2): older versions skip the unknown entry
         header(entries, SPLIT_MARK, T_ON);
         count++;
+        // and after the 2.0.9 module list (see Relayout): a code without it gets its values moved when read
+        header(entries, LAYOUT_MARK, T_ON);
+        count++;
+        // and after the Nametags look choice (see Relayout.nametagStyle): a code without it keeps a changed bubble
+        header(entries, TAGSTYLE_MARK, T_ON);
+        count++;
         for (Module m : all()) {
             if (m == Modules.language || m == Modules.relay) continue;
             if (m.toggleable && m.enabled != m.defaultEnabled) {
@@ -212,8 +218,13 @@ public final class Presets {
             JsonElement e = new JsonParser().parse(new String(raw, UTF8));
             if (!e.isJsonObject() || !e.getAsJsonObject().has("v")) return null;
             JsonObject root = e.getAsJsonObject();
-            // FZ1 codes are all from before the split
-            if (root.has("m") && root.get("m").isJsonObject()) legacySplit(root.getAsJsonObject("m"), true);
+            // FZ1 codes are all from before the split and before the 2.0.9 module list
+            if (root.has("m") && root.get("m").isJsonObject()) {
+                legacySplit(root.getAsJsonObject("m"), true);
+                JsonObject pos = root.has("p") && root.get("p").isJsonObject() ? root.getAsJsonObject("p") : null;
+                Relayout.code(root.getAsJsonObject("m"), pos);
+                Relayout.nametagStyle(root.getAsJsonObject("m"), "s");
+            }
             return root;
         } catch (Exception ex) {
             return null;
@@ -222,6 +233,10 @@ public final class Presets {
 
     /** Entry in every code made after Chat and Overlay were split into more modules (2.0.7). */
     static final String SPLIT_MARK = "fmt:split1";
+    /** Entry in every code made with the 2.0.9 module list (Performance merged, Hurt Cam / Levelhead / Speedometer split out). */
+    static final String LAYOUT_MARK = "fmt:layout2";
+    /** Entry in every code made with the Nametags look choice (Nametags "style"; see Relayout.nametagStyle). */
+    static final String TAGSTYLE_MARK = "fmt:tags2";
 
     /**
      * A code from before the split: Chat OFF (or Overlay OFF) also turned off what is now Translate, Chat Alerts,
@@ -255,25 +270,8 @@ public final class Presets {
         else if (ver == 0x02) body = java.util.Arrays.copyOfRange(data, 1, data.length);
         else return null;
 
-        // what each hash means in this version
-        java.util.Map<Integer, Object[]> byHash = new java.util.HashMap<>();
-        for (Module m : all()) {
-            byHash.put(hash21("m:" + m.id), new Object[]{m, null});
-            for (Setting st : m.settings) byHash.put(hash21(m.id + "." + st.key), new Object[]{m, st});
-        }
-        // codes from before the split name the moved settings by their old module ("chat.trmode"): same setting
-        for (String[] row : Config.SPLIT) {
-            Module nw = null;
-            for (Module m : all()) if (m.id.equals(row[0])) nw = m;
-            if (nw == null) continue;
-            for (int k = 2; k < row.length; k++) {
-                for (Setting st : nw.settings) {
-                    int h = hash21(row[1] + "." + st.key);
-                    if (st.key.equals(row[k]) && !byHash.containsKey(h)) byHash.put(h, new Object[]{nw, st});
-                }
-            }
-        }
-        boolean split = false;
+        java.util.Map<Integer, Object[]> byHash = hashTable();
+        boolean split = false, layout = false, tagStyle = false;
         java.util.Map<Integer, HudElement> posByHash = new java.util.HashMap<>();
         for (HudElement el : FzHud.elements) posByHash.put(hash21("p:" + el.id), el);
 
@@ -293,8 +291,8 @@ public final class Presets {
                 case T_CHROMA: value = new com.google.gson.JsonPrimitive("chroma"); break;
                 case T_NUM: {
                     int n = readVarint(body, at);
-                    if (target != null && target[1] instanceof dev.fzkc.fzhud.config.SliderSetting) {
-                        dev.fzkc.fzhud.config.SliderSetting sl = (dev.fzkc.fzhud.config.SliderSetting) target[1];
+                    if (target != null && target[2] instanceof dev.fzkc.fzhud.config.SliderSetting) {
+                        dev.fzkc.fzhud.config.SliderSetting sl = (dev.fzkc.fzhud.config.SliderSetting) target[2];
                         value = new com.google.gson.JsonPrimitive(sl.min + n * sl.step);
                     } else {
                         value = new com.google.gson.JsonPrimitive(n);
@@ -316,16 +314,18 @@ public final class Presets {
                 default: break;
             }
             if ((h >>> 3) == hash21(SPLIT_MARK)) split = true;
+            if ((h >>> 3) == hash21(LAYOUT_MARK)) layout = true;
+            if ((h >>> 3) == hash21(TAGSTYLE_MARK)) tagStyle = true;
             if (target == null) continue; // a setting this version doesn't have: skipped
-            Module m = (Module) target[0];
-            JsonObject mo = mods.has(m.id) ? mods.getAsJsonObject(m.id) : new JsonObject();
-            mods.add(m.id, mo);
+            String id = (String) target[0];
+            JsonObject mo = mods.has(id) ? mods.getAsJsonObject(id) : new JsonObject();
+            mods.add(id, mo);
             if (target[1] == null) {
                 if (type == T_ON || type == T_OFF) mo.add("e", value);
             } else {
                 JsonObject so = mo.has("s") ? mo.getAsJsonObject("s") : new JsonObject();
                 mo.add("s", so);
-                so.add(((Setting) target[1]).key, value);
+                so.add((String) target[1], value);
             }
         }
         if (!split) legacySplit(mods, false);
@@ -346,7 +346,54 @@ public final class Presets {
             pos.add(el.id, a);
         }
         root.add("p", pos);
+        // a code from before the 2.0.9 module list: its old places (decoded through the ghosts) move to the new ones
+        if (!layout) Relayout.code(mods, pos);
+        if (!tagStyle) Relayout.nametagStyle(mods, "s");
         return root;
+    }
+
+    /**
+     * What each entry hash means in this version: {module id, setting key or null for the module's ON/OFF, the
+     * setting a number is read with (sliders) or null}. Besides every current module and setting:
+     * <ul>
+     *   <li>codes from before the split name the moved settings by their old module ("chat.trmode"): same setting;</li>
+     *   <li>"ghosts" (Relayout.ghosts): the old names of everything the 2.0.9 module list moved or removed
+     *       ("m:performance", "autogl.text", "overlays.kbfov", "clock.speed"...). They decode into the old place
+     *       and Relayout.code moves them; a moved slider is read with its new setting (same min and step).</li>
+     * </ul>
+     * A current name always wins over an old one.
+     */
+    static java.util.Map<Integer, Object[]> hashTable() {
+        java.util.Map<Integer, Object[]> byHash = new java.util.HashMap<>();
+        List<Module> all = all();
+        for (Module m : all) {
+            byHash.put(hash21("m:" + m.id), new Object[]{m.id, null, null});
+            for (Setting st : m.settings) byHash.put(hash21(m.id + "." + st.key), new Object[]{m.id, st.key, st});
+        }
+        for (String[] row : Config.SPLIT) {
+            Module nw = find(all, row[0]);
+            if (nw == null) continue;
+            for (int k = 2; k < row.length; k++) {
+                for (Setting st : nw.settings) {
+                    int h = hash21(row[1] + "." + st.key);
+                    if (st.key.equals(row[k]) && !byHash.containsKey(h)) byHash.put(h, new Object[]{nw.id, st.key, st});
+                }
+            }
+        }
+        for (String[] g : Relayout.ghosts()) {
+            int h = hash21(g[1] == null ? "m:" + g[0] : g[0] + "." + g[1]);
+            if (byHash.containsKey(h)) continue;
+            Setting target = null;
+            Module nw = g[2] == null ? null : find(all, g[2]);
+            if (nw != null) for (Setting st : nw.settings) if (st.key.equals(g[3])) target = st;
+            byHash.put(h, new Object[]{g[0], g[1], target});
+        }
+        return byHash;
+    }
+
+    private static Module find(List<Module> all, String id) {
+        for (Module m : all) if (m.id.equals(id)) return m;
+        return null;
     }
 
     private static int readHeader(byte[] b, int[] at) {

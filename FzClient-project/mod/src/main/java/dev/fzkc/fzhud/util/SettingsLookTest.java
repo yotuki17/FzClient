@@ -65,9 +65,103 @@ public final class SettingsLookTest {
         });
     }
 
+    /**
+     * -Dfzclient.lookonly=cleanup: the 2.0.9 module list only. Every category tab of the module grid, the merged / split
+     * modules' pages and searches for old names, in Japanese and in English.
+     */
+    private static void cleanup() {
+        String[] langs = {"ja", "en"};
+        String[] ids = {"clientsettings", "optimize", "autogg", "hurtcam", "overlays", "levelhead", "nametags", "clock", "speed", "branding"};
+        String[] queries = {"Optimization", "Unfocused", "Overlay", "Name Hider", "Auto GL", "Compass", "Movement"};
+        add(null, new Step() { public void run(Minecraft mc) { ModsScreen.devNoTip = true; } });
+        // the Clock and the Speedometer at their default places (the speed line used to be the Clock's second line)
+        final Module clock = find("clock"), speed = find("speed");
+        if (clock != null && speed != null) {
+            final boolean[] was = {clock.enabled, speed.enabled};
+            add(null, new Step() {
+                public void run(Minecraft mc) {
+                    clock.enabled = speed.enabled = true;
+                    mc.displayGuiScreen(null);
+                }
+            });
+            add(TAG + "_hud_clock_speed", null);
+            add(null, new Step() {
+                public void run(Minecraft mc) {
+                    clock.enabled = was[0];
+                    speed.enabled = was[1];
+                }
+            });
+        }
+        for (int li = 0; li < langs.length; li++) {
+            final int lang = li;
+            add(null, new Step() { public void run(Minecraft mc) { Modules.langChoice.index = lang; } });
+            for (int c = 0; c <= Module.Category.values().length; c++) {
+                final int cat = c;
+                add(null, new Step() {
+                    public void run(Minecraft mc) {
+                        ModsScreen.devShow(cat);
+                        mc.displayGuiScreen(new ModsScreen(null));
+                    }
+                });
+                add(TAG + "_" + langs[li] + "_mods_cat" + c, null);
+                // the cards further down (All, HUD, Hypixel have more than one screen of them)
+                float[] more = c == 0 ? new float[]{400, 800, 1200, 5000} : c == 1 || c == 5 ? new float[]{5000} : new float[0];
+                for (final float to : more) {
+                    add(null, new Step() {
+                        public void run(Minecraft mc) {
+                            if (mc.currentScreen instanceof ModsScreen) ((ModsScreen) mc.currentScreen).devScroll(to);
+                        }
+                    });
+                    add(TAG + "_" + langs[li] + "_mods_cat" + c + "_s" + (int) to, null);
+                }
+            }
+            for (String id : ids) {
+                Module m = find(id);
+                if (m == null) continue;
+                for (int p = 0; p < pages(m); p++) {
+                    openPage(id, p, 0);
+                    add(TAG + "_" + langs[li] + "_" + id + "_p" + p, null);
+                }
+                if (id.equals("clientsettings")) {
+                    // Raw Input sits under Borderless Fullscreen, further down
+                    for (int to : new int[]{500, 1000, 1500, 2000, 5000}) {
+                        openPage(id, 0, to);
+                        add(TAG + "_" + langs[li] + "_" + id + "_s" + to, null);
+                    }
+                }
+                if (id.equals("autogg") || id.equals("nametags") || id.equals("branding")) {
+                    openPage(id, 0, 5000);
+                    add(TAG + "_" + langs[li] + "_" + id + "_end", null);
+                }
+            }
+            for (int qi = 0; qi < queries.length; qi++) {
+                final String q = queries[qi];
+                add(null, new Step() {
+                    public void run(Minecraft mc) {
+                        ModsScreen.devShow(0);
+                        ModsScreen s = new ModsScreen(null);
+                        mc.displayGuiScreen(s);
+                        s.devQuery(q);
+                    }
+                });
+                add(TAG + "_" + langs[li] + "_search_" + q.replace(' ', '_'), null);
+            }
+        }
+        add(null, new Step() {
+            public void run(Minecraft mc) {
+                Modules.langChoice.index = langBefore;
+                ModsScreen.devNoTip = false;
+            }
+        });
+    }
+
     private static void build() {
         if (NARROW_ONLY) {
             narrow();
+            return;
+        }
+        if ("cleanup".equals(System.getProperty("fzclient.lookonly"))) {
+            cleanup();
             return;
         }
         String[] langs = {"ja", "en"};

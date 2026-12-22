@@ -451,7 +451,7 @@ public final class Denick {
         if (myTeam != null) for (NetworkPlayerInfo i : all) if (sameTeam(i, myTeam)) teamSize++;
         // a team that holds everyone (waiting lobby) says nothing: then every nick counts
         boolean useTeam = myTeam != null && teamSize > 1 && teamSize < all.size();
-        if (!useTeam) { pendingPair = null; why("no team (" + myTeam + ", " + teamSize + "/" + all.size() + ")"); return; }   // only your own team: an unknown team could match an enemy
+        if (!useTeam) { pendingPair = null; why("no team (" + myTeam + ", " + teamSize + "/" + all.size() + ")", "no team " + myTeam); return; }   // only your own team: an unknown team could match an enemy
         List<String> nicks = new ArrayList<>();
         Set<String> visible = new HashSet<>();
         for (NetworkPlayerInfo i : all) {
@@ -535,8 +535,16 @@ public final class Denick {
 
     /** Why the party check found nothing, in the log once per change (to see why a nick was not matched). */
     private static void why(String s) {
-        if (s.equals(lastWhy)) return;
-        lastWhy = s;
+        why(s, s);
+    }
+
+    /**
+     * Same, logged when key changes: "no team" is checked every second in every lobby and its numbers change
+     * whenever someone joins or leaves (a waiting lobby filling up wrote a line per player).
+     */
+    private static void why(String s, String key) {
+        if (key.equals(lastWhy)) return;
+        lastWhy = key;
         org.apache.logging.log4j.LogManager.getLogger("FzClient-Denick").info("party check: " + s);
     }
 
@@ -920,9 +928,42 @@ public final class Denick {
         }
     }
 
+    /**
+     * The file is written on a thread of its own: the list only grows (every nick skin ever seen), and writing all of
+     * it on the game thread each time a new nick showed up in a lobby was a stall waiting on the disk. Writes keep
+     * their order (one thread), and one still waiting when the game closes is finished first (shutdown hook).
+     */
+    private static java.util.concurrent.ThreadPoolExecutor skinIo;
+
     private static void saveSkins() {
+        // a copy: the sets keep changing on the game thread while the file is written
+        final Map<String, List<String>> copy = new HashMap<>(SKIN_NICKS.size() * 2);
+        for (Map.Entry<String, Set<String>> e : SKIN_NICKS.entrySet()) copy.put(e.getKey(), new ArrayList<>(e.getValue()));
+        if (skinIo == null) {
+            skinIo = new java.util.concurrent.ThreadPoolExecutor(1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+                    new java.util.concurrent.LinkedBlockingQueue<Runnable>(), r -> {
+                        Thread t = new Thread(r, "FzClient-NickSkins");
+                        t.setDaemon(true);
+                        return t;
+                    });
+            final java.util.concurrent.ThreadPoolExecutor io = skinIo;
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                io.shutdown();
+                try { io.awaitTermination(3, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
+            }, "FzClient-NickSkinsSave"));
+        }
+        // only the newest copy needs writing: older ones still waiting are dropped
+        skinIo.getQueue().clear();
+        try {
+            skinIo.execute(() -> writeSkins(copy));
+        } catch (java.util.concurrent.RejectedExecutionException closing) {
+            writeSkins(copy);   // the game is closing: write it here
+        }
+    }
+
+    private static void writeSkins(Map<String, List<String>> skins) {
         JsonObject o = new JsonObject();
-        for (Map.Entry<String, Set<String>> e : SKIN_NICKS.entrySet()) {
+        for (Map.Entry<String, List<String>> e : skins.entrySet()) {
             JsonArray a = new JsonArray();
             int n = 0;
             // the markers ("*", "=owner") first, so the cap below never drops them

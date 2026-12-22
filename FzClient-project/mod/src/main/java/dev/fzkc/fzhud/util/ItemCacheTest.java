@@ -117,7 +117,7 @@ public final class ItemCacheTest {
 
     private static void setup(Minecraft mc, final MinecraftServer server) {
         Modules.motionBlur.enabled = false;   // blends earlier frames in
-        Modules.bgFps.enabled = false;
+        Modules.optBgFps.value = false;
         Modules.borderless.enabled = false;
         Modules.fullbright.enabled = false;
         Modules.timeChanger.enabled = false;

@@ -301,7 +301,7 @@ function pick(id) {
     : hud.excl ? t(hud.oldDvc ? '全画面（F11）では見えないので、ゲームが表示します。ボーダーレスなら見えます'
       // a Mac has no Borderless (Windows only in FzClient)
       : state.mac ? '全画面（F11）では見えません。F11 でウィンドウに戻すと表示されます'
-        : '排他フルスクリーンでは見えません。FzClient の設定で「Borderless」をオンにしてください') : '';
+        : '排他フルスクリーンでは見えません。FzClient の設定で「Borderless Fullscreen」をオンにしてください') : '';
   popValues();
   popDvc();
   popTop();

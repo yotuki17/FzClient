@@ -12,15 +12,18 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Menu icons (Lucide, ISC license) packed into one small texture: textures/icons.png, 48px cells, 16 per row (768x288).
+ * Menu icons (Lucide, ISC license) packed into one small texture: textures/icons.png, 48px cells, 16 per row (768x336).
+ * Drawn white, 24-unit Lucide grid scaled to 42px with 3px padding, 4px stroke.
  * One texture bind per icon, tinted with any colour (chroma works too).
  */
 public final class Icons {
     private Icons() {}
 
     private static final ResourceLocation ATLAS = new ResourceLocation("fzclient", "textures/icons.png");
-    private static final int CELL = 48, COLS = 16, W = 768, H = 288;
-    private static final String[] KEYS = {   // (mic / mic_off are the last two cells, 86 and 87)
+    private static final int CELL = 48, COLS = 16, W = 768, H = 336;
+    // Cell number = position in this list: only append, never reorder (mic / mic_off are cells 86 and 87,
+    // winkey .. relay are cells 88 .. 110). "performance" and "bgfps" stay although no module uses them now.
+    private static final String[] KEYS = {
             "cat_all",
             "cat_hud",
             "cat_pvp",
@@ -108,7 +111,30 @@ public final class Icons {
             "menusound",
             "clientsettings",
             "mic",
-            "mic_off"
+            "mic_off",
+            "winkey",          // 88 keyboard-off
+            "snaplook",        // rotate-ccw
+            "itempos",         // move-3d
+            "partywarp",       // user-plus
+            "requeue",         // repeat
+            "watchlist",       // binoculars
+            "heightlimit",     // arrow-up-to-line
+            "hypixel",         // eraser (Hypixel Cleanup)
+            "billiards",       // 96 circle-dot
+            "partycallout",    // megaphone
+            "namehider",       // venetian-mask
+            "hurtcam",         // heart-crack
+            "levelhead",       // star
+            "speed",           // gauge
+            "gentimer",        // hourglass
+            "bwteam",          // flag
+            "teamupgrades",    // chevrons-up
+            "debugscreen",     // square-terminal
+            "colorgrade",      // palette
+            "cheatdetect",     // shield-alert
+            "recruit",         // user-search
+            "chatalerts",      // bell-ring
+            "relay"            // 110 webhook
     };
     private static final Map<String, Integer> INDEX = new HashMap<String, Integer>();
 
@@ -119,17 +145,12 @@ public final class Icons {
     /** Stamp.resources when the smooth filter was last set (a resource reload makes a new texture). */
     private static int filteredStamp = -1;
 
-    /** Modules that share another one's picture (the ones split out of Chat and Overlay use the closest one). */
+    /** Ids that share another one's picture (a HUD element uses its feature's icon). */
     private static String alias(String key) {
-        if ("debugscreen".equals(key)) return "coords";
-        if ("fzvc".equals(key)) return "discordvc";
         if ("translate".equals(key)) return "translator";
-        if ("chatalerts".equals(key)) return "chattweaks";
-        if ("recruit".equals(key)) return "menu_multi";
-        if ("relay".equals(key)) return "discord";
-        if ("cheatdetect".equals(key)) return "hitbox";
-        if ("colorgrade".equals(key)) return "fullbright";
-        if ("customsky".equals(key)) return "timechanger";
+        if ("parties".equals(key)) return "partydetect";
+        if ("watchhud".equals(key)) return "watchlist";
+        if ("fzvc".equals(key)) return "discordvc";   // legacy id
         return key;
     }
 

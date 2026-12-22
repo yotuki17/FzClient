@@ -53,6 +53,21 @@
 - サーバー経由でほかの FzClient ユーザーにも見える。保存のときは Mojang の本人確認（session join）を通す。透明のプレイヤーには描かない。
 - 開く場所：タイトル画面の右のカード、Game menu のボタン。左にキャラのプレビュー（ドラッグで回転）。
 
+### モジュール一覧の整理（2.0.9）
+- Optimization・Performance・Unfocused FPS を 1 つの「Performance」に（id は optimize のまま）。ページは「見た目そのまま」「描く量を減らす」「FPS 上限」。昔の Performance の ON/OFF は「描く量を減らす」、Unfocused FPS の ON/OFF は「ウィンドウが非アクティブの時は FPS を下げる」になった。
+- Auto GL は Auto GG にまとめた（gg と gl それぞれにスイッチ）。
+- 分けたもの：Hurt Cam（Low Fire から）、Levelhead（Nametags から）、Speedometer（Clock から）。
+- 名前を Lunar / Feather / Badlion に合わせた：Custom F3、No Loading Screen、Borderless Fullscreen、Hotbar Scroll Limit、ViewModel、3D Skins、Stats Overlay、Drop Prevention、Raw Input（Client Settings へ移動）、Appearance、Block Overlay、Low Fire、Hypixel Cleanup、Branding、Screenshot、Nick Hider、Discord RPC、Direction HUD、Lobby Parties、Watchlist HUD、Sprint Status、Memory Usage。検索は昔の名前でも見つかる（Module.keywords）。
+- 保存した設定と共有コードは util/Relayout が新しい場所へ移す（config の version 4、新しいコードには fmt:layout2 の印）。2.0.8 で新しい設定を読むと、消えたモジュールと新しいモジュールの値は初期値に戻る。
+
+### ロビーのカクつきとネームタグ（2.0.9）
+- 3D Skins のメッシュの作り置きが 48 人分しかなく、人の多いロビーで作り直しが続いて 50〜60 ms のフレームが出ていた。192 人分にして、作るのは 1 フレーム 2 人まで、60 秒描かれなかったものは捨てる。
+- util/HitchWatch：長く止まったフレームの原因（呼び出し元、GC、ワールド移動）を `FzClient-Hitch` としてログに書く。Performance の「FPS 上限」ページで切り替え。
+- Denick のスキン記録の保存は別スレッド。
+- Nametags に「見た目」（最新版 / カスタム）。最新版は 1.21.2 以降の描き方：壁越しの文字が 50 %、四角い 25 % の背景、大きさ 0.025。色や丸みを変えていた設定と共有コードはカスタムのまま（util/Relayout.nametagStyle）。
+- カスタムスカイは削除。
+- 開発用テスト：hitchwatch、lobbyhitch（`-Dfzclient.lhvar=props` で額縁・看板・頭・チェスト）、nametaglook。
+
 ## ランチャー
 - MOD の自動更新（GitHub Releases の fzclient.json / fzclient.jar）、ランチャー自体の自動更新（electron-updater）。
 - MOD ページ：Modrinth と CurseForge から検索・インストール・自動更新。Forge 1.8.9 で動かないもの（全バージョン対応とうたうだけのものも）は出さない。
