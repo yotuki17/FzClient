@@ -49,8 +49,11 @@ public final class History {
     }
 
     private static final Map<String, Player> PLAYERS = new HashMap<>();
-    private static boolean loaded, dirty;
+    private static volatile boolean loaded, dirty;
     private static long savedAt;
+    /** Held while the file is written; the lock of the class (which the game's thread needs) never is. */
+    private static final Object FILE = new Object();
+    private static boolean readAhead;
 
     public enum Period {
         TOTAL("total", "全期間"), DAILY("daily", "過去24時間"), WEEKLY("weekly", "過去7日"), MONTHLY("monthly", "過去30日");
@@ -102,6 +105,11 @@ public final class History {
             this.partial = partial;
             this.late = late;
         }
+    }
+
+    /** The same on the history's own thread: a whole lobby at once (its copies of numbers, its calendar) takes a while. */
+    static void recordLater(PlayerData d) {
+        if (Modules.statsHistory.get()) IO.execute(() -> record(d));
     }
 
     static synchronized void record(PlayerData d) {
@@ -193,6 +201,14 @@ public final class History {
 
     /** Called every few seconds: writes the file when something changed (at most once a minute). */
     static void tick() {
+        if (!readAhead && Modules.statsHistory.get()) {   // the file can be big: read it at the title screen, not at the first look-up
+            readAhead = true;
+            IO.execute(() -> {
+                synchronized (History.class) {
+                    load();
+                }
+            });
+        }
         long now = System.currentTimeMillis();
         if (!dirty || now - savedAt < 60_000L) return;
         savedAt = now;
@@ -205,13 +221,40 @@ public final class History {
         return t;
     });
 
-    static synchronized void save() {
-        if (!loaded || !dirty) return;
-        dirty = false;
+    /** The game closes: what this thread still has to record first. */
+    static void close() {
+        try {
+            IO.submit(() -> { }).get(3, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (Exception late) {
+            // without it then
+        }
+        save();
+    }
+
+    /** Not on the game's thread while playing. */
+    static void save() {
+        synchronized (FILE) {
+            Map<String, Player> copy;
+            synchronized (History.class) {
+                if (!loaded || !dirty) return;
+                dirty = false;
+                copy = new HashMap<>(PLAYERS.size() * 2);
+                for (Map.Entry<String, Player> e : PLAYERS.entrySet()) {
+                    Player p = new Player();
+                    p.name = e.getValue().name;
+                    p.snaps.addAll(e.getValue().snaps);   // (a snapshot itself never changes)
+                    copy.put(e.getKey(), p);
+                }
+            }
+            if (!write(copy)) dirty = true;   // tried again a minute later
+        }
+    }
+
+    private static boolean write(Map<String, Player> all) {
         JsonObject root = new JsonObject();
         root.addProperty("v", 1);
         JsonObject players = new JsonObject();
-        for (Map.Entry<String, Player> e : PLAYERS.entrySet()) {
+        for (Map.Entry<String, Player> e : all.entrySet()) {
             JsonObject p = new JsonObject();
             p.addProperty("n", e.getValue().name);
             JsonArray snaps = new JsonArray();
@@ -231,10 +274,14 @@ public final class History {
         try (Writer w = new OutputStreamWriter(new FileOutputStream(tmp), StandardCharsets.UTF_8)) {
             w.write(root.toString());
         } catch (Exception e) {
-            return;
+            return false;
         }
-        if (f.exists() && !f.delete()) return;
-        tmp.renameTo(f);
+        try {
+            dev.fzkc.fzhud.util.FileJobs.replace(tmp, f);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private static void load() {

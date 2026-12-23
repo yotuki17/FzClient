@@ -62,13 +62,13 @@ public final class SpotifyTimeline {
     private static int quickExits;
     /** Set when we stopped the helper ourselves because nothing was showing the bar. */
     private static volatile boolean stoppedIdle;
-    private static boolean hookAdded;
+    private static volatile boolean starting, hookAdded;
 
     /** Called while the bar is drawn: keeps the helper running. */
     public static void keepAlive() {
         long now = System.currentTimeMillis();
         wantedUntil = now + 5000L;
-        if (failed || now < nextCheck) return;
+        if (failed || starting || now < nextCheck) return;
         nextCheck = now + 1000L;
         if (helper != null) {
             if (helper.isAlive()) return;
@@ -82,22 +82,25 @@ public final class SpotifyTimeline {
             failed = true;
             return;
         }
-        int pid = pid();
-        if (pid <= 0) {
-            failed = true;
-            return;
-        }
+        starting = true;
+        stoppedIdle = false;
+        startedAt = now;
+        Thread t = new Thread(SpotifyTimeline::start, "FzClient-SpotifyTimeline");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** On a thread of its own (Windows and its virus scanner take a while to start a program), which then reads. */
+    private static void start() {
+        Process p = null;
         try {
+            int pid = pid();
+            if (pid <= 0) throw new IllegalStateException("no process id");
             ProcessBuilder pb = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                     "-WindowStyle", "Hidden", "-Command", SCRIPT.replace("%PID%", String.valueOf(pid)));
             pb.redirectErrorStream(true);
-            stoppedIdle = false;
-            startedAt = now;
-            helper = pb.start();
-            final Process p = helper;
-            Thread reader = new Thread(() -> read(p), "FzClient-SpotifyTimeline");
-            reader.setDaemon(true);
-            reader.start();
+            p = pb.start();
+            helper = p;
             if (!hookAdded) {
                 // one hook for whichever helper is running when the game closes
                 hookAdded = true;
@@ -108,7 +111,12 @@ public final class SpotifyTimeline {
             }
         } catch (Throwable t) {
             failed = true;
+            if (p != null) p.destroy();
+            return;
+        } finally {
+            starting = false;
         }
+        read(p);
     }
 
     private static void read(Process p) {

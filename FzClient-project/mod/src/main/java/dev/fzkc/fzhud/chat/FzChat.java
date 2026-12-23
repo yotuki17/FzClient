@@ -384,6 +384,7 @@ public class FzChat extends GuiNewChat {
 
     /** Remembers where the chat is drawn this frame: the smooth chat slide and other mods can move it. */
     private void rememberOrigin() {
+        if (!getChatOpen()) return;   // only the mouse needs it, and asking makes the graphics driver catch up first
         try {
             MATRIX.clear();
             org.lwjgl.opengl.GL11.glGetFloat(org.lwjgl.opengl.GL11.GL_MODELVIEW_MATRIX, MATRIX);

@@ -115,7 +115,7 @@ public final class Stats {
     }
 
     /** Writes the stats history now (game closing). */
-    public static void saveHistory() { History.save(); }
+    public static void saveHistory() { History.close(); }
 
     /** The last answer of onHypixel and what it was worked out from (asked every frame while Tab is open). */
     private static String hyIp, hyBrand;

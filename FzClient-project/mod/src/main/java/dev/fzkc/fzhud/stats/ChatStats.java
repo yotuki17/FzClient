@@ -522,7 +522,7 @@ public class ChatStats {
     }
 
     /** The UUID behind a name in chat; for a nick that has been denicked, the real player's. */
-    static UUID idOf(String name) {
+    public static UUID idOf(String name) {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.thePlayer != null && mc.thePlayer.sendQueue != null) {
             net.minecraft.client.network.NetworkPlayerInfo info = mc.thePlayer.sendQueue.getPlayerInfo(name);

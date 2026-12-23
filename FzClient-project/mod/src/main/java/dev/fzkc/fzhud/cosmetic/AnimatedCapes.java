@@ -25,7 +25,8 @@ import java.util.Map;
  * and smoke go behind the moon, the clouds and the trees.
  * <p>
  * One texture per cape, shared by everyone wearing it, redrawn at most 20 times a second and only while it is
- * drawn somewhere (a cape nobody shows costs nothing). Everything here runs on the render thread.
+ * drawn somewhere (a cape nobody shows costs nothing). Everything here runs on the render thread, except for reading
+ * the picture the first time: opening the Cosmetics page needs all of them at once, and that was a pause of 0.15 s.
  */
 public final class AnimatedCapes {
     private AnimatedCapes() {}
@@ -48,7 +49,8 @@ public final class AnimatedCapes {
         DynamicTexture tex;
         ResourceLocation rl;
         long drawnAt;
-        boolean failed;
+        volatile boolean read;    // the picture is here (base, sky and the stars are filled in)
+        volatile boolean failed;
         boolean fullUpload;    // last upload was a whole (anaglyph) one: the next normal one is whole too
 
         Cape(String id) { this.id = id; }
@@ -64,7 +66,8 @@ public final class AnimatedCapes {
     }
 
     /**
-     * The texture of an animated cape, brought up to date (null when id is not one, or its picture is missing).
+     * The texture of an animated cape, brought up to date (null when id is not one, its picture is missing, or it is
+     * still being read: a moment the first time).
      * Called while drawing: the cape layer, the Cosmetics page tiles and the previews.
      */
     public static ResourceLocation texture(String id) {
@@ -73,9 +76,15 @@ public final class AnimatedCapes {
         if (c == null) {
             c = new Cape(id);
             capes.put(id, c);
-            load(c);
+            readLater(c);
         }
         if (c.failed) return null;
+        if (c.rl == null) {
+            // one new cape per frame: its first upload is the whole picture
+            if (!c.read || newIn == dev.fzkc.fzhud.util.FrameStats.number()) return null;
+            newIn = dev.fzkc.fzhud.util.FrameStats.number();
+            if (!upload(c)) return null;
+        }
         long now = System.currentTimeMillis();
         if (now - c.drawnAt >= FRAME_MS) {
             c.drawnAt = now;
@@ -89,7 +98,52 @@ public final class AnimatedCapes {
         return c.rl;
     }
 
-    private static void load(Cape c) {
+    private static long newIn = -1;
+    private static java.util.concurrent.ThreadPoolExecutor reader;
+
+    /** Whether this cape will not be drawn at all (its picture is missing or odd). */
+    static boolean failed(String id) {
+        Cape c = capes.get(id);
+        return c != null && c.failed;
+    }
+
+    private static void readLater(final Cape c) {
+        if (reader == null) {
+            reader = new java.util.concurrent.ThreadPoolExecutor(1, 1, 10, java.util.concurrent.TimeUnit.SECONDS,
+                    new java.util.concurrent.LinkedBlockingQueue<Runnable>(), r -> {
+                Thread t = new Thread(r, "FzClient-Capes");
+                t.setDaemon(true);
+                return t;
+            });
+            reader.allowCoreThreadTimeOut(true);
+        }
+        reader.execute(() -> read(c));
+    }
+
+    /** Not on the render thread. */
+    private static void read(Cape c) {
+        for (int left = 10; ; left--) {
+            try {
+                load(c);
+                return;
+            } catch (Exception notThere) {
+                // while the resource packs are being exchanged there is nothing for a moment: that is not the cape's end
+                if (left > 0) try {
+                    Thread.sleep(200);
+                    continue;
+                } catch (InterruptedException e) {
+                    // the game closes
+                }
+            } catch (Throwable odd) {
+                // no cape
+            }
+            c.failed = true;
+            return;
+        }
+    }
+
+    /** The picture and what is worked out from it. */
+    private static void load(Cape c) throws Exception {
         InputStream in = null;
         try {
             Minecraft mc = Minecraft.getMinecraft();
@@ -108,13 +162,25 @@ public final class AnimatedCapes {
                 }
             }
             if ("starry".equals(c.id)) loadStars(c);
-            c.tex = new DynamicTexture(img);   // the first upload is the whole picture
-            c.fullUpload = mc.gameSettings != null && mc.gameSettings.anaglyph;
-            c.rl = mc.getTextureManager().getDynamicTextureLocation("fzclient_cape_" + c.id, c.tex);
-        } catch (Throwable t) {
-            c.failed = true;
+            c.read = true;
         } finally {
             if (in != null) try { in.close(); } catch (Exception ignored) { }
+        }
+    }
+
+    /** Its texture, with the whole picture in it. */
+    private static boolean upload(Cape c) {
+        try {
+            Minecraft mc = Minecraft.getMinecraft();
+            c.tex = new DynamicTexture(c.w, c.w / 2);
+            System.arraycopy(c.base, 0, c.tex.getTextureData(), 0, c.base.length);
+            c.tex.updateDynamicTexture();
+            c.fullUpload = mc.gameSettings != null && mc.gameSettings.anaglyph;
+            c.rl = mc.getTextureManager().getDynamicTextureLocation("fzclient_cape_" + c.id, c.tex);
+            return true;
+        } catch (Throwable t) {
+            c.failed = true;
+            return false;
         }
     }
 

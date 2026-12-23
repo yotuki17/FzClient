@@ -52,8 +52,6 @@ public final class PetFx {
         final float[] layerRgb;
         /** Translucent second layer (the slime's outer gel). */
         final boolean layerBlend;
-        /** Rides on the shoulder instead of floating beside you. */
-        final boolean shoulder;
         /** Extra size in the Cosmetics tiles (tiny pets). */
         final float guiMul;
         /** Today's Minecraft texture to use once fetched (MobTextures), or null. */
@@ -70,7 +68,6 @@ public final class PetFx {
             this.layerTex = null;
             this.layerRgb = null;
             this.layerBlend = false;
-            this.shoulder = true;
             this.guiMul = guiMul;
         }
 
@@ -83,44 +80,47 @@ public final class PetFx {
             this.layerTex = layerTex == null ? null : new ResourceLocation("textures/entity/" + layerTex);
             this.layerRgb = layerRgb;
             this.layerBlend = layerBlend;
-            this.shoulder = false;
             this.guiMul = 1f;
             this.mobTex = null;
         }
     }
 
-    private static Kind[] kinds;
+    /** In the order of Equip.PETS (index 0 = none). Made when first drawn: not all of them in the frame of the first pet. */
+    private static final Kind[] KINDS = new Kind[Equip.PETS.length];
 
-    /** In the order of Equip.PETS (index 0 = none). */
     private static Kind kind(String id) {
-        if (kinds == null) {
-            float[] red = EntitySheep.getDyeRgb(EnumDyeColor.RED), pink = EntitySheep.getDyeRgb(EnumDyeColor.PINK);
-            kinds = new Kind[]{
-                    null,
-                    new Kind(new ModelWolf(), "wolf/wolf_tame.png", 0.8f, true, new ModelWolf(), "wolf/wolf_collar.png", red, false),
-                    new Kind(new ModelOcelot(), "cat/red.png", 0.9f, true, null, null, null, false),
-                    new Kind(new ModelChicken(), "chicken.png", 1.05f, true, null, null, null, false),
-                    new Kind(new ModelPig(), "pig/pig.png", 0.8f, true, null, null, null, false),
-                    new Kind(new ModelSheep2(), "sheep/sheep.png", 0.75f, true, new ModelSheep1(), "sheep/sheep_fur.png", pink, false),
-                    new Kind(new ModelSlime(16), "slime/slime.png", 0.5f, false, new ModelSlime(0), "slime/slime.png", null, true),
-                    new Kind(new ModelBlaze(), "blaze.png", 0.3f, false, null, null, null, false),
-                    new Kind(new ModelGhast(), "ghast/ghast.png", 0.26f, false, null, null, null, false),
-                    new Kind(new ModelSnowMan(), "snowman.png", 0.32f, false, null, null, null, false),
-                    new Kind(new ModelCreeper(), "creeper/creeper.png", 0.34f, false, null, null, null, false),
-                    axolotl("axolotl_lucy", PetModels.axolotlSkin("axolotl", 0xFFF4A9CB, 0xFFDD4C8E)),
-                    axolotl("axolotl_gold", PetModels.axolotlSkin("axolotl_gold", 0xFFF5CF52, 0xFFE58A26)),
-                    axolotl("axolotl_blue", PetModels.axolotlSkin("axolotl_blue", 0xFF6577E2, 0xFF3E4CC0)),
-                    parrot("parrot_red_blue", PetModels.parrotSkin("parrot", 0xFFE5281F, 0xFF2D5AD4, 0xFFF2C12E, 0)),
-                    parrot("parrot_blue", PetModels.parrotSkin("parrot_blue", 0xFF2E73E0, 0xFF1E3E9E, 0xFF30B8C8, 0xFFF2C230)),
-                    axolotl("axolotl_wild", PetModels.axolotlSkin("axolotl_wild", 0xFF7A5A3C, 0xFF5A3E28)),
-                    axolotl("axolotl_cyan", PetModels.axolotlSkin("axolotl_cyan", 0xFFDDF1F4, 0xFFE9A5C8)),
-                    parrot("parrot_green", PetModels.parrotSkin("parrot_green", 0xFF5DBB2F, 0xFF2F6E1A, 0xFFF2C12E, 0)),
-                    parrot("parrot_yellow_blue", PetModels.parrotSkin("parrot_yellow", 0xFF3FA9E8, 0xFF2D5AD4, 0xFFF2C12E, 0xFFF2C12E)),
-                    parrot("parrot_grey", PetModels.parrotSkin("parrot_grey", 0xFFA8A8A8, 0xFF6E6E6E, 0xFFE8E8E8, 0)),
-            };
+        for (int i = 1; i < KINDS.length; i++) {
+            if (!Equip.PETS[i].equals(id)) continue;
+            if (KINDS[i] == null) KINDS[i] = make(id);
+            return KINDS[i];
         }
-        for (int i = 1; i < Equip.PETS.length && i < kinds.length; i++) if (Equip.PETS[i].equals(id)) return kinds[i];
         return null;
+    }
+
+    private static Kind make(String id) {
+        switch (id) {
+            case "dog": return new Kind(new ModelWolf(), "wolf/wolf_tame.png", 0.8f, true, new ModelWolf(), "wolf/wolf_collar.png", EntitySheep.getDyeRgb(EnumDyeColor.RED), false);
+            case "cat": return new Kind(new ModelOcelot(), "cat/red.png", 0.9f, true, null, null, null, false);
+            case "chick": return new Kind(new ModelChicken(), "chicken.png", 1.05f, true, null, null, null, false);
+            case "pig": return new Kind(new ModelPig(), "pig/pig.png", 0.8f, true, null, null, null, false);
+            case "sheep": return new Kind(new ModelSheep2(), "sheep/sheep.png", 0.75f, true, new ModelSheep1(), "sheep/sheep_fur.png", EntitySheep.getDyeRgb(EnumDyeColor.PINK), false);
+            case "slime": return new Kind(new ModelSlime(16), "slime/slime.png", 0.5f, false, new ModelSlime(0), "slime/slime.png", null, true);
+            case "blaze": return new Kind(new ModelBlaze(), "blaze.png", 0.3f, false, null, null, null, false);
+            case "ghast": return new Kind(new ModelGhast(), "ghast/ghast.png", 0.26f, false, null, null, null, false);
+            case "snowman": return new Kind(new ModelSnowMan(), "snowman.png", 0.32f, false, null, null, null, false);
+            case "creeper": return new Kind(new ModelCreeper(), "creeper/creeper.png", 0.34f, false, null, null, null, false);
+            case "axolotl": return axolotl("axolotl_lucy", PetModels.axolotlSkin("axolotl", 0xFFF4A9CB, 0xFFDD4C8E));
+            case "axolotl_gold": return axolotl("axolotl_gold", PetModels.axolotlSkin("axolotl_gold", 0xFFF5CF52, 0xFFE58A26));
+            case "axolotl_blue": return axolotl("axolotl_blue", PetModels.axolotlSkin("axolotl_blue", 0xFF6577E2, 0xFF3E4CC0));
+            case "parrot": return parrot("parrot_red_blue", PetModels.parrotSkin("parrot", 0xFFE5281F, 0xFF2D5AD4, 0xFFF2C12E, 0));
+            case "parrot_blue": return parrot("parrot_blue", PetModels.parrotSkin("parrot_blue", 0xFF2E73E0, 0xFF1E3E9E, 0xFF30B8C8, 0xFFF2C230));
+            case "axolotl_wild": return axolotl("axolotl_wild", PetModels.axolotlSkin("axolotl_wild", 0xFF7A5A3C, 0xFF5A3E28));
+            case "axolotl_cyan": return axolotl("axolotl_cyan", PetModels.axolotlSkin("axolotl_cyan", 0xFFDDF1F4, 0xFFE9A5C8));
+            case "parrot_green": return parrot("parrot_green", PetModels.parrotSkin("parrot_green", 0xFF5DBB2F, 0xFF2F6E1A, 0xFFF2C12E, 0));
+            case "parrot_yellow": return parrot("parrot_yellow_blue", PetModels.parrotSkin("parrot_yellow", 0xFF3FA9E8, 0xFF2D5AD4, 0xFFF2C12E, 0xFFF2C12E));
+            case "parrot_grey": return parrot("parrot_grey", PetModels.parrotSkin("parrot_grey", 0xFFA8A8A8, 0xFF6E6E6E, 0xFFE8E8E8, 0));
+            default: return null;
+        }
     }
 
     private static Kind axolotl(String tex, ResourceLocation painted) {
@@ -133,8 +133,7 @@ public final class PetFx {
 
     /** A pet that rides on the shoulder (axolotl, parrot) rather than floating. */
     public static boolean shoulder(String id) {
-        Kind k = id == null || id.isEmpty() ? null : kind(id);
-        return k != null && k.shoulder;
+        return id != null && (id.startsWith("axolotl") || id.startsWith("parrot"));
     }
 
     /**
@@ -225,7 +224,7 @@ public final class PetFx {
     private static final WeakHashMap<EntityPlayer, Sim> SIMS = new WeakHashMap<EntityPlayer, Sim>();
     private static int ticks;
 
-    public PetFx() {}
+    public PetFx() { MobTextures.readAhead(); }
 
     @SubscribeEvent
     public void onTick(TickEvent.ClientTickEvent event) {

@@ -7,13 +7,19 @@ import net.minecraft.client.model.ModelRenderer;
 import net.minecraft.client.renderer.GLAllocation;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.client.renderer.ThreadDownloadImageData;
 import net.minecraft.client.renderer.WorldRenderer;
+import net.minecraft.client.renderer.texture.ITextureObject;
+import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.fml.relauncher.ReflectionHelper;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 
+import java.awt.image.BufferedImage;
+import java.lang.reflect.Field;
 import java.nio.IntBuffer;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -24,7 +30,7 @@ import java.util.Map;
  * sitting on top of the body instead of a flat shell. Built once per skin into display lists, so drawing it costs
  * about the same as the flat layer.
  * <ul>
- *   <li>The pixels are read back from the skin texture the game already has (any skin, downloaded or default).</li>
+ *   <li>The pixels are those the game keeps of a downloaded skin; of any other skin the texture is read back.</li>
  *   <li>Semi-transparent pixels can stay flat (setting), because see-through cubes look muddy.</li>
  *   <li>The cubes on the edge of a face grow by one pixel sideways so the corners of the layer are closed.</li>
  * </ul>
@@ -61,12 +67,13 @@ public final class SkinLayers3D {
     private static final int STALE_PER_SWEEP = 8;
     private static long lastSweep;
     /**
-     * New meshes built per frame at most. Each build reads the skin back from the GPU (the driver waits for the GPU
-     * there) and compiles thousands of quads; a lobby burst of new skins is spread over a few frames instead of
-     * landing in one (the waiting ones show the flat layer meanwhile).
+     * New meshes built per frame at most, and only one when it took longer than that. A build compiles thousands of
+     * quads; a lobby burst of new skins is spread over a few frames instead of landing in one (the waiting ones show
+     * the flat layer meanwhile).
      */
     private static final int BUILDS_PER_FRAME = 2;
-    private static long buildFrame = -1;
+    private static final long BUILD_NS = 1_000_000L;
+    private static long buildFrame = -1, frameNs;
     private static int builtThisFrame;
     /** DevTest: meshes built and the time spent building them. */
     public static int devBuilds;
@@ -106,13 +113,17 @@ public final class SkinLayers3D {
         return true;
     }
 
+    private static int lastResources;
+
     private static Mesh mesh(ResourceLocation skin, boolean slim) {
         if (skin == null) return null;
         boolean flat = Modules.skinLayersFlatSemi.get();
         float th = Modules.skinLayersHead.get(), tb = Modules.skinLayersBody.get();
         // compared as values, not as a string built for every part of every player each frame
-        if (flat != lastFlat || th != lastHead || tb != lastBody || lastShape.isEmpty()) {   // a setting changed: build everything again
+        // a setting changed, or the resource packs (they can have default skins of their own): build everything again
+        if (flat != lastFlat || th != lastHead || tb != lastBody || lastShape.isEmpty() || lastResources != dev.fzkc.fzhud.util.Stamp.resources) {
             clear();
+            lastResources = dev.fzkc.fzhud.util.Stamp.resources;
             lastShape = flat + "/" + th + "/" + tb;
             lastFlat = flat;
             lastHead = th;
@@ -141,8 +152,9 @@ public final class SkinLayers3D {
         if (frame != buildFrame) {
             buildFrame = frame;
             builtThisFrame = 0;
+            frameNs = 0;
         }
-        if (builtThisFrame >= BUILDS_PER_FRAME) return null;   // flat this frame, built in one of the next
+        if (builtThisFrame >= BUILDS_PER_FRAME || frameNs > BUILD_NS) return null;   // flat this frame, built in one of the next
         builtThisFrame++;
         long t0 = System.nanoTime();
         try {
@@ -150,8 +162,10 @@ public final class SkinLayers3D {
         } catch (Throwable t) {
             m = null;
         }
+        t0 = System.nanoTime() - t0;
+        frameNs += t0;
         devBuilds++;
-        devBuildNs += System.nanoTime() - t0;
+        devBuildNs += t0;
         if (m == null) {
             if (FAILED.size() > 256) FAILED.clear();
             FAILED.put(key, now);
@@ -206,18 +220,14 @@ public final class SkinLayers3D {
     }
 
     private static Mesh build(ResourceLocation skin, boolean slim, boolean flatSemi, float th, float tb) {
-        Minecraft mc = Minecraft.getMinecraft();
-        mc.getTextureManager().bindTexture(skin);
-        int w = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH);
-        int h = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
-        if (w < 64 || h < 32 || w > 1024 || h > 1024) return null;
-        IntBuffer buf = BufferUtils.createIntBuffer(w * h);
-        GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, buf);
-        int[] px = new int[w * h];
-        buf.get(px);
-        int k = w / 64;   // HD skins: one cube per 64x64 pixel, sampled from its top-left texel
-        boolean legacy = h * 2 <= w;
-        Skin s = new Skin(px, w, h, k);
+        TextureManager textures = Minecraft.getMinecraft().getTextureManager();
+        textures.bindTexture(skin);
+        ITextureObject texture = textures.getTexture(skin);
+        if (coming(texture)) return null;
+        Skin s = kept(texture);
+        if (s == null) s = readBack();
+        if (s == null) return null;
+        boolean legacy = s.h * 2 <= s.w;
 
         int lists = GLAllocation.generateDisplayLists(6);
         for (int part = 0; part < 6; part++) {
@@ -233,15 +243,89 @@ public final class SkinLayers3D {
         return new Mesh(lists, legacy);
     }
 
+    private static Field image, uploaded;
+    private static boolean looked;
+
+    private static void look() {
+        if (looked) return;
+        looked = true;
+        try {
+            image = ReflectionHelper.findField(ThreadDownloadImageData.class, "bufferedImage", "field_110560_d");
+            uploaded = ReflectionHelper.findField(ThreadDownloadImageData.class, "textureUploaded", "field_110559_g");
+        } catch (Throwable otherGame) {
+            // read back then
+        }
+    }
+
+    /**
+     * A skin that is still being downloaded: until it is there, the game has the picture of the default skin under its
+     * name (two players with the same new skin: the second one is drawn with it at once). The flat layer then, and
+     * another try two seconds later.
+     */
+    private static boolean coming(ITextureObject texture) {
+        if (!(texture instanceof ThreadDownloadImageData)) return false;
+        look();
+        try {
+            return uploaded != null && !uploaded.getBoolean(texture);
+        } catch (IllegalAccessException e) {
+            return false;
+        }
+    }
+
+    /**
+     * The game keeps the picture of a downloaded skin after handing it to the graphics card. Reading the texture back
+     * instead means waiting until the card has finished everything it was told so far: a few ms for every player who
+     * comes into view. Null for other textures (the default skins) or when there is no picture.
+     */
+    private static Skin kept(ITextureObject texture) {
+        // (red / cyan 3D glasses change the colours on the way to the card)
+        if (!(texture instanceof ThreadDownloadImageData) || Minecraft.getMinecraft().gameSettings.anaglyph) return null;
+        try {
+            look();
+            BufferedImage img = image == null ? null : (BufferedImage) image.get(texture);
+            if (img == null) return null;
+            int w = img.getWidth(), h = img.getHeight();
+            return fits(w, h) ? new Skin(img.getRGB(0, 0, w, h, null, 0, w), w, h) : null;
+        } catch (Throwable otherGame) {
+            return null;
+        }
+    }
+
+    /** The pixels of the texture that is bound, or null when it is no skin. */
+    private static Skin readBack() {
+        int w = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH);
+        int h = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
+        if (!fits(w, h)) return null;
+        IntBuffer buf = BufferUtils.createIntBuffer(w * h);
+        GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, buf);
+        int[] px = new int[w * h];
+        buf.get(px);
+        return new Skin(px, w, h);
+    }
+
+    private static boolean fits(int w, int h) { return w >= 64 && h >= 32 && w <= 1024 && h <= 1024; }
+
+    /** DevTest: the skin's pixels both ways (from memory, null when not kept; from the texture) and the ns each took. */
+    public static Object[] devPixels(ResourceLocation skin) {
+        TextureManager textures = Minecraft.getMinecraft().getTextureManager();
+        textures.bindTexture(skin);
+        long t0 = System.nanoTime();
+        Skin a = kept(textures.getTexture(skin));
+        long t1 = System.nanoTime();
+        Skin b = readBack();
+        long t2 = System.nanoTime();
+        return new Object[]{a == null ? null : a.px, b == null ? null : b.px, t1 - t0, t2 - t1};
+    }
+
     private static final class Skin {
         final int[] px;
         final int w, h, k;
 
-        Skin(int[] px, int w, int h, int k) {
+        Skin(int[] px, int w, int h) {
             this.px = px;
             this.w = w;
             this.h = h;
-            this.k = k;
+            this.k = w / 64;   // HD skins: one cube per 64x64 pixel, sampled from its top-left texel
         }
 
         /** ARGB of skin pixel (x, y) in 64-wide coordinates. */

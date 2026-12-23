@@ -285,16 +285,19 @@ public final class Config {
         modules.add("chat", chat);
     }
 
-    /** JSON of the last successful save (skip writing when nothing changed). */
-    private static String lastSaved;
+    /** JSON of the last save, written or on its way (skip writing when nothing changed); null after one that failed. */
+    private static volatile String lastSaved;
+    private static final dev.fzkc.fzhud.util.FileJobs.Newest<String> FILE = new dev.fzkc.fzhud.util.FileJobs.Newest<String>(Config::write);
 
+    /** Takes the settings as they are now; the file is written in the background (closing a menu must not wait for it). */
     public static void save() {
         JsonObject root = snapshot();
 
         // nothing changed since the last save -> don't touch the disk (menus save every time they close)
         String json = GSON.toJson(root);
         if (json.equals(lastSaved)) return;
-        write(json);
+        lastSaved = json;
+        FILE.write(json);
     }
 
     /** What save() writes, as JSON (nothing is written). */
@@ -338,10 +341,9 @@ public final class Config {
             w.write(json);
             w.close();
             w = null;
-            if (f.exists() && !f.delete()) throw new java.io.IOException("cannot replace " + f);
-            if (!tmp.renameTo(f)) throw new java.io.IOException("cannot rename " + tmp);
-            lastSaved = json;
+            dev.fzkc.fzhud.util.FileJobs.replace(tmp, f);
         } catch (Exception ex) {
+            lastSaved = null;   // the next save writes, changed or not
             System.err.println("[FzClient] Could not save config: " + ex);
         } finally {
             if (w != null) try { w.close(); } catch (Exception ignored) {}

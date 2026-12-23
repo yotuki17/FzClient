@@ -122,7 +122,7 @@ public final class Performance {
                     in.streak = 0;
                 } else if ((e.getEntityId() + ticks) % 3 == 0) {
                     // each entity is checked every 3rd tick, spread over the ticks so the work stays even
-                    in.streak = occluded(mc.theWorld, eye, e) ? in.streak + 1 : 0;
+                    in.streak = !named(e) && occluded(mc.theWorld, eye, e) ? in.streak + 1 : 0;
                 }
                 hidden = in.streak >= 2;
             } else {
@@ -198,18 +198,46 @@ public final class Performance {
         hiddenPlayers.clear();
     }
 
+    // ---------------------------------------------------------------- invisible, but not for everybody
+
+    private static int seeTick = -1;
+    private static boolean seesAll, seesTeam;
+
+    /** The game draws the body of this invisible entity see-through: for spectators, and in a team that is set to see its own. */
+    public static boolean drawnSeeThrough(Entity e) {
+        EntityPlayer self = Minecraft.getMinecraft().thePlayer;
+        if (self == null) return false;
+        if (seeTick != dev.fzkc.fzhud.util.Stamp.ticks) {   // asked for every line of a lobby in every frame
+            seeTick = dev.fzkc.fzhud.util.Stamp.ticks;
+            seesAll = self.isSpectator();
+            net.minecraft.scoreboard.Team team = self.getTeam();
+            seesTeam = team != null && team.getSeeFriendlyInvisiblesEnabled();
+        }
+        return seesAll || seesTeam && !e.isInvisibleToPlayer(self);
+    }
+
     // ---------------------------------------------------------------- occlusion culling
 
-    /** True when all three sample points of the entity are behind solid blocks. */
+    /** Its name (a hologram's text...) is drawn above it, and shows through walls: such an entity is never hidden. */
+    private static boolean named(Entity e) { return e.getAlwaysRenderNameTag() && e.hasCustomName(); }
+
+    /** True when all sample points of the entity are behind solid blocks: three up its middle, for a big one its corners too. */
     private static boolean occluded(World world, Vec3 eye, Entity e) {
         AxisAlignedBB bb = e.getEntityBoundingBox();
         double cx = (bb.minX + bb.maxX) / 2.0, cz = (bb.minZ + bb.maxZ) / 2.0, cy = (bb.minY + bb.maxY) / 2.0;
         double dx = cx - eye.xCoord, dy = cy - eye.yCoord, dz = cz - eye.zCoord;
         if (dx * dx + dy * dy + dz * dz < 25.0) return false; // closer than 5 blocks: never hidden
         // the first point that can be seen ends the check
-        return blocked(world, eye, new Vec3(cx, cy, cz))
-                && blocked(world, eye, new Vec3(cx, bb.maxY - 0.05, cz))
-                && blocked(world, eye, new Vec3(cx, bb.minY + 0.05, cz));
+        if (!blocked(world, eye, new Vec3(cx, cy, cz))
+                || !blocked(world, eye, new Vec3(cx, bb.maxY - 0.05, cz))
+                || !blocked(world, eye, new Vec3(cx, bb.minY + 0.05, cz))) return false;
+        if (bb.maxX - bb.minX <= 1.0 && bb.maxZ - bb.minZ <= 1.0) return true;
+        // a big slime, a ghast, a large painting: a pillar in front of its middle hides little of it
+        for (int i = 0; i < 8; i++) {
+            if (!blocked(world, eye, new Vec3((i & 1) == 0 ? bb.minX + 0.05 : bb.maxX - 0.05, (i & 2) == 0 ? bb.minY + 0.05 : bb.maxY - 0.05,
+                    (i & 4) == 0 ? bb.minZ + 0.05 : bb.maxZ - 0.05))) return false;
+        }
+        return true;
     }
 
     /** Is there a solid block between the two points? Glass, leaves, fences... are looked through. */

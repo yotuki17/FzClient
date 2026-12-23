@@ -552,6 +552,11 @@ class Game {
       else jvmExtras.push(a);
     }
     const env = { ...process.env, FZCLIENT_STDIN: '1' };
+    // (see optimize.js jvmTuning; what the player has in this variable already comes last and wins)
+    if (opts.jvmTuning && opts.jvmTuning.length) {
+      env._JAVA_OPTIONS = [...opts.jvmTuning, process.env._JAVA_OPTIONS].filter(Boolean).join(' ');
+      this.log('[launch] in _JAVA_OPTIONS: ' + opts.jvmTuning.join(' '));
+    }
     const vars = {
       auth_player_name: acc.name,
       version_name: FORGE_VERSION,

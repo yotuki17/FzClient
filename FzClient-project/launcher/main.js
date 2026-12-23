@@ -1876,7 +1876,7 @@ async function launchGame() {
     child = await game.launch({
       account: acc, memoryMb: gameMemMb(s.memoryMb), width: winDim(s.width, 640, 7680, 1280), height: winDim(s.height, 360, 4320, 720), fullscreen: s.fullscreen,
       jvmArgs: s.jvmArgs, bundledJar: mod && mod.jar, launcherVersion: app.getVersion(),
-      optimizeJvm: !!s.optimizeJvm, jvmExtras: [...(s.optimizeJvm ? optimize.jvmExtras() : []), ...(linkProp ? [linkProp] : []), ...(ticket ? ['-Dfzclient.ticket=' + ticket] : [])],
+      optimizeJvm: !!s.optimizeJvm, jvmTuning: s.optimizeJvm ? optimize.jvmTuning(s.jvmArgs) : [], jvmExtras: [...(s.optimizeJvm ? optimize.jvmExtras() : []), ...(linkProp ? [linkProp] : []), ...(ticket ? ['-Dfzclient.ticket=' + ticket] : [])],
       highPriority: s.gamePriority === 'high',
       affinityMask: !MAC && s.gameX3d && optimize.cacheCores() ? optimize.cacheCores().mask : 0,
       onProgress: (stage, done, total, bytesDone, bytesTotal) => {

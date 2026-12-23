@@ -308,7 +308,7 @@ public final class StatsApi {
         PlayerData d = e.data;
         if (d == null || d.nicked) return;
         if ("Bordic".equals(d.source)) topUp(id, name, e, d);
-        History.record(d);
+        History.recordLater(d);   // (this runs on the game's thread, for a whole tab list at once)
     }
 
     /** Quiet fetches keep any copy up to 10 minutes, whatever source it came from (no rank upgrades). */

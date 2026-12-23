@@ -114,7 +114,9 @@ public final class Denick {
     private static final Set<String> ANNOUNCED = new HashSet<>();
     /** Skin hash -> nicks seen wearing it; two or more = one of Hypixel's nick skins. Saved between sessions. */
     private static final Map<String, Set<String>> SKIN_NICKS = new HashMap<>();
-    private static boolean skinsLoaded, skinsDirty;
+    private static boolean skinsDirty;
+    /** The file with them: 0 = not asked for yet, 1 = being read, 2 = here (game thread only). */
+    private static int skinsState;
 
     /** Number lookups per nick: candidates from finals and from beds (null = not asked yet). */
     private static final class Numbers {
@@ -169,7 +171,7 @@ public final class Denick {
         if (!on()) return;
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.thePlayer == null || mc.thePlayer.sendQueue == null) return;
-        loadSkins();
+        if (!skinsHere()) return;   // looked at a second later
         for (NetworkPlayerInfo info : mc.thePlayer.sendQueue.getPlayerInfoMap()) {
             if (!isNick(info)) continue;
             String nick = info.getGameProfile().getName();
@@ -912,53 +914,49 @@ public final class Denick {
         return new File(new File(Minecraft.getMinecraft().mcDataDir, "config"), "fzclient-nickskins.json");
     }
 
-    private static void loadSkins() {
-        if (skinsLoaded) return;
-        skinsLoaded = true;
+    /** False while the file is still being read (on the files' thread, so the game does not wait for the disk). */
+    private static boolean skinsHere() {
+        if (skinsState == 0) {
+            skinsState = 1;
+            dev.fzkc.fzhud.util.FileJobs.run(() -> {
+                final Map<String, Set<String>> file = readSkins();
+                Minecraft.getMinecraft().addScheduledTask(() -> {
+                    SKIN_NICKS.putAll(file);
+                    skinsState = 2;
+                });
+            });
+        }
+        return skinsState == 2;
+    }
+
+    private static Map<String, Set<String>> readSkins() {
+        Map<String, Set<String>> skins = new HashMap<>();
         File f = skinsFile();
-        if (!f.isFile()) return;
+        if (!f.isFile()) return skins;
         try (Reader r = new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8)) {
             JsonObject o = new JsonParser().parse(r).getAsJsonObject();
             for (Map.Entry<String, JsonElement> e : o.entrySet()) {
                 Set<String> s = new HashSet<>();
                 for (JsonElement n : e.getValue().getAsJsonArray()) s.add(n.getAsString());
-                SKIN_NICKS.put(e.getKey(), s);
+                skins.put(e.getKey(), s);
             }
         } catch (Exception ignored) {
         }
+        return skins;
     }
 
     /**
-     * The file is written on a thread of its own: the list only grows (every nick skin ever seen), and writing all of
-     * it on the game thread each time a new nick showed up in a lobby was a stall waiting on the disk. Writes keep
-     * their order (one thread), and one still waiting when the game closes is finished first (shutdown hook).
+     * The file is written in the background: the list only grows (every nick skin ever seen), and writing all of it on
+     * the game thread each time a new nick showed up in a lobby was a stall waiting on the disk.
      */
-    private static java.util.concurrent.ThreadPoolExecutor skinIo;
+    private static final dev.fzkc.fzhud.util.FileJobs.Newest<Map<String, List<String>>> SKINS_FILE =
+            new dev.fzkc.fzhud.util.FileJobs.Newest<>(Denick::writeSkins);
 
     private static void saveSkins() {
         // a copy: the sets keep changing on the game thread while the file is written
         final Map<String, List<String>> copy = new HashMap<>(SKIN_NICKS.size() * 2);
         for (Map.Entry<String, Set<String>> e : SKIN_NICKS.entrySet()) copy.put(e.getKey(), new ArrayList<>(e.getValue()));
-        if (skinIo == null) {
-            skinIo = new java.util.concurrent.ThreadPoolExecutor(1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
-                    new java.util.concurrent.LinkedBlockingQueue<Runnable>(), r -> {
-                        Thread t = new Thread(r, "FzClient-NickSkins");
-                        t.setDaemon(true);
-                        return t;
-                    });
-            final java.util.concurrent.ThreadPoolExecutor io = skinIo;
-            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-                io.shutdown();
-                try { io.awaitTermination(3, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
-            }, "FzClient-NickSkinsSave"));
-        }
-        // only the newest copy needs writing: older ones still waiting are dropped
-        skinIo.getQueue().clear();
-        try {
-            skinIo.execute(() -> writeSkins(copy));
-        } catch (java.util.concurrent.RejectedExecutionException closing) {
-            writeSkins(copy);   // the game is closing: write it here
-        }
+        SKINS_FILE.write(copy);
     }
 
     private static void writeSkins(Map<String, List<String>> skins) {

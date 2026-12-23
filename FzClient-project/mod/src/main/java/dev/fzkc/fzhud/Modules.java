@@ -638,6 +638,11 @@ public final class Modules {
     /** NVIDIA + shader pack: no waiting for the driver thread at every entity (feature/DriverWait). */
     public static final BoolSetting optDriverWait = optimize.add(new BoolSetting("driverwait", "シェーダー使用中のドライバーの待ちをなくす（NVIDIA・戻すには再起動）", true));
     public static final BoolSetting optFont = optimize.add(new BoolSetting("font", "文字の描画を使い回す（同じ文字を毎フレーム作り直さない）", true));
+    public static final BoolSetting optSoundQueue = optimize.add(new BoolSetting("soundqueue", "音の読み込みでゲームを止めない（初めて鳴る音で固まらない）", true));
+    public static final BoolSetting optLight = optimize.add(new BoolSetting("light", "明るさの計算を速くする（結果は同じ）", true));
+    public static final BoolSetting optWarm = optimize.add(new BoolSetting("warm", "よく使う部品をタイトル画面で先に読み込む（初めて使うときに止まらない）", true));
+    public static final BoolSetting optFontPages = optimize.add(new BoolSetting("fontpages", "文字や大きな画像を先に用意する（初めて出るときに止まらない）", true));
+    public static final BoolSetting optChunkGrid = optimize.add(new BoolSetting("chunkgrid", "ワールドを移動したときの準備を速くする", true));
     public static final BoolSetting optSky = optimize.add(new BoolSetting("sky", "空の色を毎フレーム計算し直さない（Forge の不具合を直す）", true));
     /** Item model vertices kept after the first time (ItemCache): the same picture, fewer vertices sent each frame. */
     public static final BoolSetting optItemCache = optimize.add(new BoolSetting("itemcache", "アイテムの描画をキャッシュ（戦闘中の FPS アップ）", true));
@@ -876,6 +881,14 @@ public final class Modules {
     public static final BoolSetting recruit4 = recruit.add(new BoolSetting("recruit4", "○/4 の募集を拾う", false));
     public static final TextSetting recruitWords = recruit.add(new TextSetting("recruitwords", "キーワード（空 = 全部・, 区切りでどれか1つを含む募集だけ）", "", 60));
     public static final TextSetting recruitExclude = recruit.add(new TextSetting("recruitexclude", "除外ワード（, 区切り・どれか1つでも入っていたら拾わない）", "", 60));
+    public static final HeaderSetting recruitHeadStats = recruit.add(new HeaderSetting("h_recruitstats", "募集した人の Bed Wars の成績で絞る（0 = 絞らない）"));
+    public static final SliderSetting recruitMinStar = recruit.add(new SliderSetting("recruitminstar", "星がこれ以上", 0, 1000, 10, 0, "✫"));
+    public static final SliderSetting recruitMaxStar = recruit.add(new SliderSetting("recruitmaxstar", "星がこれ以下", 0, 1000, 10, 0, "✫"));
+    public static final SliderSetting recruitMinFkdr = recruit.add(new SliderSetting("recruitminfkdr", "FKDR がこれ以上", 0, 20, 0.5, 0, ""));
+    public static final SliderSetting recruitMaxFkdr = recruit.add(new SliderSetting("recruitmaxfkdr", "FKDR がこれ以下", 0, 20, 0.5, 0, ""));
+    public static final SliderSetting recruitMinWlr = recruit.add(new SliderSetting("recruitminwlr", "WLR がこれ以上", 0, 10, 0.5, 0, ""));
+    public static final BoolSetting recruitUnknown = recruit.add(new BoolSetting("recruitunknown", "成績がわからない人（ニックなど）も拾う", false));
+    public static final HeaderSetting recruitHeadSend = recruit.add(new HeaderSetting("h_recruitsend", "送り方"));
     public static final SliderSetting recruitDelay = recruit.add(new SliderSetting("recruitdelay", "拾うまでの待ち時間", 0, 10, 0.5, 0, "秒"));
     public static final SliderSetting recruitWait = recruit.add(new SliderSetting("recruitwait", "同じ人には何分あける", 1, 30, 1, 5, "分"));
     public static final BoolSetting recruitNotice = recruit.add(new BoolSetting("recruitnotice", "送った時にチャットで知らせる", true));

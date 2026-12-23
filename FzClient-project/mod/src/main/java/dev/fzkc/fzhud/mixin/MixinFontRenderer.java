@@ -24,7 +24,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * Name Hider (see NameHider): a text with your name in it is drawn, and measured, with the other name.
  */
 @Mixin(FontRenderer.class)
-public abstract class MixinFontRenderer {
+public abstract class MixinFontRenderer implements dev.fzkc.fzhud.util.FontPages.Source {
     @Shadow protected float posX;
     @Shadow protected float posY;
     @Shadow private float red;
@@ -32,8 +32,15 @@ public abstract class MixinFontRenderer {
     @Shadow private float green;
     @Shadow private float alpha;
     @Shadow private boolean unicodeFlag;
+    @Shadow private int textColor;
+    @Shadow private boolean randomStyle;
+    @Shadow private boolean boldStyle;
+    @Shadow private boolean italicStyle;
+    @Shadow private boolean underlineStyle;
+    @Shadow private boolean strikethroughStyle;
 
     @Shadow private void renderStringAtPos(String text, boolean shadow) {}
+    @Shadow private ResourceLocation getUnicodePageLocation(int page) { return null; }
     @Shadow(remap = false) protected abstract void bindTexture(ResourceLocation location);
 
     @Unique private final FontCache fzhud$cache = new FontCache();
@@ -44,6 +51,28 @@ public abstract class MixinFontRenderer {
     @Unique private boolean fzhud$recording;
     @Unique private boolean fzhud$inside;
     @Unique private boolean fzhud$renamed;
+    /** Not a colour: shows whether the text that is being recorded sets one. */
+    @Unique private static final int FZHUD$NONE = Integer.MIN_VALUE;
+    /** Parts of fzhud$styles(): random letters; lines through or under the text. */
+    @Unique private static final int FZHUD$RANDOM = 1, FZHUD$LINES = 2 | 4;
+
+    /**
+     * The styles that are on. The game switches them off once before it draws a text's shadow, not again before the text
+     * itself: what "a \u00a7lb" leaves on makes its "a" bold too. The same text without a shadow looks different then.
+     */
+    @Unique
+    private int fzhud$styles() {
+        return (randomStyle ? 1 : 0) | (strikethroughStyle ? 2 : 0) | (underlineStyle ? 4 : 0) | (boldStyle ? 8 : 0) | (italicStyle ? 16 : 0);
+    }
+
+    @Unique
+    private void fzhud$setStyles(int s) {
+        randomStyle = (s & 1) != 0;
+        strikethroughStyle = (s & 2) != 0;
+        underlineStyle = (s & 4) != 0;
+        boldStyle = (s & 8) != 0;
+        italicStyle = (s & 16) != 0;
+    }
 
     @Inject(require = 0, method = "renderStringAtPos", at = @At("HEAD"), cancellable = true)
     private void fzhud$cached(String text, boolean shadow, CallbackInfo ci) {
@@ -64,12 +93,15 @@ public abstract class MixinFontRenderer {
         }
         if (!FontCache.on()) return;
         if (!Minecraft.getMinecraft().isCallingFromMinecraftThread()) return;   // the loading screen draws on its own thread
+        if (FontCache.glowing()) return;
+        int style = fzhud$styles();
+        if ((style & FZHUD$RANDOM) != 0) return;
         if (FontCache.shadersWorld()) {   // OptiFine shaders
-            if (fzhud$cachedShader(text, shadow)) ci.cancel();
+            if (fzhud$cachedShader(text, shadow, style)) ci.cancel();
             return;
         }
         FontCache c = fzhud$cache;
-        FontCache.Entry e = c.find(text, shadow, unicodeFlag, red, green, blue, alpha);
+        FontCache.Entry e = c.find(text, shadow, unicodeFlag, style, red, green, blue, alpha);
         float x = posX, y = posY;
         if (e != null && e.list != 0) {
             GL11.glPushMatrix();
@@ -77,6 +109,8 @@ public abstract class MixinFontRenderer {
             GL11.glCallList(e.list);
             GL11.glPopMatrix();
             posX = x + e.width;
+            if (e.coloured) textColor = e.color;
+            fzhud$setStyles(e.after);
             GlStateManager.resetColor();
             if (e.tex >= 0) GlStateManager.bindTexture(e.tex);
             ci.cancel();
@@ -84,7 +118,7 @@ public abstract class MixinFontRenderer {
         }
         if (e == null) {
             // first time: drawn the normal way (that also loads the letter pictures it needs)
-            if (text.indexOf("\u00a7k") < 0 && text.indexOf("\u00a7K") < 0) c.note(text, shadow, unicodeFlag, red, green, blue, alpha);
+            if (text.indexOf("\u00a7k") < 0 && text.indexOf("\u00a7K") < 0) c.note(text, shadow, unicodeFlag, style, red, green, blue, alpha);
             return;
         }
         // second time: record it. Not while someone else is recording a list of their own.
@@ -97,6 +131,8 @@ public abstract class MixinFontRenderer {
         GL11.glTranslatef(x, y, 0f);
         posX = 0f;
         posY = 0f;
+        int color = textColor;
+        textColor = FZHUD$NONE;
         GL11.glNewList(list, GL11.GL_COMPILE_AND_EXECUTE);
         fzhud$inside = true;
         try {
@@ -106,6 +142,7 @@ public abstract class MixinFontRenderer {
             GL11.glEndList();
             GL11.glPopMatrix();
         }
+        fzhud$keepColor(e, color);
         float w = posX;
         posX = x + w;
         posY = y;
@@ -122,6 +159,15 @@ public abstract class MixinFontRenderer {
         ci.cancel();
     }
 
+    /** After a recording: the colour the text leaves behind, or the one from before when it has no colour code; and the styles. */
+    @Unique
+    private void fzhud$keepColor(FontCache.Entry e, int before) {
+        e.coloured = textColor != FZHUD$NONE;
+        if (e.coloured) e.color = textColor;
+        else textColor = before;
+        e.after = fzhud$styles();
+    }
+
     /**
      * A text in the world with a shader pack. Binding a texture there also binds its normal and specular pictures and
      * sets shader values, for every letter. So the bind stays outside of the recording: only texts whose letters are
@@ -130,9 +176,10 @@ public abstract class MixinFontRenderer {
      * True = drawn.
      */
     @Unique
-    private boolean fzhud$cachedShader(String text, boolean shadow) {
+    private boolean fzhud$cachedShader(String text, boolean shadow, int style) {
+        if ((style & FZHUD$LINES) != 0) return false;
         FontCache c = fzhud$world;
-        FontCache.Entry e = c.find(text, shadow, unicodeFlag, red, green, blue, alpha);
+        FontCache.Entry e = c.find(text, shadow, unicodeFlag, style, red, green, blue, alpha);
         if (e != null && e.refused) return false;
         float x = posX, y = posY;
         if (e != null && e.list != 0) {
@@ -142,12 +189,14 @@ public abstract class MixinFontRenderer {
             GL11.glCallList(e.list);
             GL11.glPopMatrix();
             posX = x + e.width;
+            if (e.coloured) textColor = e.color;
+            fzhud$setStyles(e.after);
             GlStateManager.resetColor();
             return true;
         }
         if (e == null) {
             if (!FontCache.plainStyle(text)) return false;
-            e = c.note(text, shadow, unicodeFlag, red, green, blue, alpha);
+            e = c.note(text, shadow, unicodeFlag, style, red, green, blue, alpha);
             if (e == null) return false;
             // first time: drawn the normal way while the pictures it uses are noted
             fzhud$watched = e;
@@ -169,6 +218,8 @@ public abstract class MixinFontRenderer {
         GL11.glTranslatef(x, y, 0f);
         posX = 0f;
         posY = 0f;
+        int color = textColor;
+        textColor = FZHUD$NONE;
         GL11.glNewList(list, GL11.GL_COMPILE_AND_EXECUTE);
         fzhud$watched = e;
         fzhud$inside = fzhud$recording = true;
@@ -180,6 +231,7 @@ public abstract class MixinFontRenderer {
             GL11.glEndList();
             GL11.glPopMatrix();
         }
+        fzhud$keepColor(e, color);
         e.width = posX;
         posX = x + e.width;
         posY = y;
@@ -187,6 +239,15 @@ public abstract class MixinFontRenderer {
         if (e.refused) GL11.glDeleteLists(list, 1);
         else e.list = list;
         return true;
+    }
+
+    @Override
+    public ResourceLocation fzhud$page(int page) { return getUnicodePageLocation(page); }
+
+    /** Performance "日本語などの文字の画像を先に用意する" (see FontPages). */
+    @Inject(require = 0, method = "loadGlyphTexture", at = @At("HEAD"))
+    private void fzhud$readAhead(int page, CallbackInfo ci) {
+        if (Minecraft.getMinecraft().isCallingFromMinecraftThread()) dev.fzkc.fzhud.util.FontPages.use(page, this);
     }
 
     /** (Forge's method) Which letter pictures a text uses; while recording, the one bound already is not bound again. */
@@ -210,6 +271,7 @@ public abstract class MixinFontRenderer {
         if (Minecraft.getMinecraft().isCallingFromMinecraftThread()) {
             fzhud$cache.clear();
             fzhud$world.clear();
+            dev.fzkc.fzhud.util.FontPages.reload();
         }
     }
 }

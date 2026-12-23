@@ -44,6 +44,16 @@ final class RecruitFilter {
         return !hasWords(include) || containsAny(text, include);
     }
 
+    /** The value is inside the limits (0 = no limit; the two the wrong way round count as swapped). */
+    static boolean within(double v, double min, double max) {
+        if (max > 0 && min > max) {
+            double t = min;
+            min = max;
+            max = t;
+        }
+        return v + 1e-6 >= min && (max <= 0 || v - 1e-6 <= max);
+    }
+
     /** The post seen at {@code at} may be sent now (its delay is over). */
     static boolean ready(long now, long at, long delayMs) {
         return now - at >= delayMs;

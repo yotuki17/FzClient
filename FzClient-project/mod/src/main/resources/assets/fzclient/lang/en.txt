@@ -1152,6 +1152,11 @@ Bordic のデータが30分より古い時は Hypixel API / Urchin のキーで�
 /rq と打つと、同じゲームにもう一度入る（Hypixel）	Type /rq to join the same game again (Hypixel)
 ロビーで描くプレイヤーの数（近い順・100 = 全員）	Players drawn in lobbies (nearest first, 100 = everyone)
 水・溶岩・炎などのテクスチャのアニメーションを止める	Stop texture animations (water, lava, fire...)
+文字や大きな画像を先に用意する（初めて出るときに止まらない）	Read letters and big pictures ahead (no pause when they first show up)
+ワールドを移動したときの準備を速くする	Get ready faster after a change of world
+音の読み込みでゲームを止めない（初めて鳴る音で固まらない）	Never stop the game to load a sound (no pause when a sound is heard for the first time)
+明るさの計算を速くする（結果は同じ）	Faster light checks (same result)
+よく使う部品をタイトル画面で先に読み込む（初めて使うときに止まらない）	Load often used parts on the title screen (no pause when they are first used)
 文字の描画を使い回す（同じ文字を毎フレーム作り直さない）	Reuse drawn text (the same text is not rebuilt every frame)
 起動を速くする（Forge の二重の読み込みを省く・次の起動から）	Start faster (skips what Forge loads twice, from the next start)
 空の色を毎フレーム計算し直さない（Forge の不具合を直す）	Do not work out the sky colour again every frame (fixes a Forge bug)
@@ -1529,6 +1534,14 @@ Hypixel のロビーで「2/4」みたいな募集をした人の名前を全体
 ○/4 の募集を拾う	Pick up ○/4 posts
 キーワード（空 = 全部・, 区切りでどれか1つを含む募集だけ）	Keywords (empty = any; comma separated, the post must contain one)
 除外ワード（, 区切り・どれか1つでも入っていたら拾わない）	Exclude words (comma separated; a post with any of them is skipped)
+募集した人の Bed Wars の成績で絞る（0 = 絞らない）	Filter by the poster's Bed Wars stats (0 = no limit)
+星がこれ以上	Minimum stars
+星がこれ以下	Maximum stars
+FKDR がこれ以上	Minimum FKDR
+FKDR がこれ以下	Maximum FKDR
+WLR がこれ以上	Minimum WLR
+成績がわからない人（ニックなど）も拾う	Also pick up players with unknown stats (nicks etc.)
+送り方	Sending
 拾うまでの待ち時間	Delay before picking up
 同じ人には何分あける	Wait before picking the same player again
 分	 min

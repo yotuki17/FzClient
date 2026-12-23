@@ -7,7 +7,6 @@ import com.google.gson.JsonPrimitive;
 import dev.fzkc.fzhud.Modules;
 import dev.fzkc.fzhud.integration.FzUsers;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.entity.AbstractClientPlayer;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.ResourceLocation;
@@ -245,17 +244,16 @@ public final class Cosmetics {
         return others.get(p.getUniqueID());
     }
 
-    /** The cape to draw for this player, or null to keep the normal one (called from the cape mixin). */
-    public static ResourceLocation cape(AbstractClientPlayer p) {
-        Equip e = of(p);
-        if (e == null || e.cape.isEmpty()) return null;
-        return capeTexture(e.cape);
-    }
-
-    /** The texture of a built-in cape id (null for none). */
+    /** The texture of a built-in cape id (null for none, or {@link #capeComing}). */
     public static ResourceLocation capeTexture(String id) {
         ResourceLocation moving = AnimatedCapes.texture(id);   // the capes that move (brought up to date)
-        return moving != null ? moving : BUILTIN.get(id);
+        // (still being read: nothing yet, instead of loading its picture a second time)
+        return moving != null || capeComing(id) ? moving : BUILTIN.get(id);
+    }
+
+    /** Asked when there is no texture: this cape's picture is still being read, so no other cape should be shown instead. */
+    public static boolean capeComing(String id) {
+        return AnimatedCapes.has(id) && !AnimatedCapes.failed(id);
     }
 
 

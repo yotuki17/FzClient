@@ -328,6 +328,7 @@ final class MellowGapTest {
         ClientCommandHandler.instance.executeCommand(mc.thePlayer, "/tagignore add Alex");
         ClientCommandHandler.instance.executeCommand(mc.thePlayer, "/tagignore list");
         check("tagignore: list", chatHas(mc, "Alex") && TagIgnore.names().contains("Alex"), TagIgnore.names().toString());
+        FileJobs.finish(5000);
         check("tagignore: saved to config", new File(new File(mc.mcDataDir, "config"), "fzclient-tagignore.json").isFile(), "");
     }
 

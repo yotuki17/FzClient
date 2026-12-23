@@ -18,6 +18,7 @@ import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.Inflater;
 
 /**
@@ -36,6 +37,8 @@ final class MobTextures {
             "axolotl/axolotl_lucy", "axolotl/axolotl_gold", "axolotl/axolotl_blue", "axolotl/axolotl_wild", "axolotl/axolotl_cyan",
             "parrot/parrot_red_blue", "parrot/parrot_blue", "parrot/parrot_green", "parrot/parrot_yellow_blue", "parrot/parrot_grey"};
 
+    /** Read already, not drawn yet. */
+    private static final Map<String, BufferedImage> READ = new ConcurrentHashMap<String, BufferedImage>();
     private static final Map<String, ResourceLocation> LOADED = new HashMap<String, ResourceLocation>();
     private static volatile boolean started, ready;
 
@@ -61,7 +64,7 @@ final class MobTextures {
 
     private static ResourceLocation load(String name) {
         try {
-            BufferedImage img = ImageIO.read(file(name));
+            BufferedImage img = READ.remove(name);
             if (img == null) return null;
             DynamicTexture t = new DynamicTexture(img);
             return Minecraft.getMinecraft().getTextureManager().getDynamicTextureLocation("fzclient_mob_" + name.replace('/', '_'), t);
@@ -75,17 +78,38 @@ final class MobTextures {
         return true;
     }
 
+    /** While the game starts: the pictures fetched earlier are read in the background (nothing is fetched here). */
+    static void readAhead() {
+        dev.fzkc.fzhud.util.FileJobs.run(new Runnable() {
+            @Override
+            public void run() {
+                if (!allCached()) return;
+                readAll();
+                ready = true;
+            }
+        });
+    }
+
+    private static void readAll() {
+        for (String n : NAMES) {
+            try {
+                BufferedImage img = ImageIO.read(file(n));
+                if (img != null) READ.put(n, img);
+            } catch (Exception broken) {
+                // that pet keeps the painted look
+            }
+        }
+    }
+
     private static void start() {
         started = true;
-        if (allCached()) {
-            ready = true;
-            return;
-        }
+        if (ready) return;
         Thread t = new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
-                    fetch();
+                    if (!allCached()) fetch();
+                    readAll();
                     ready = true;
                 } catch (Throwable ignored) {
                     // offline or blocked: keep the painted look (tried again next launch)

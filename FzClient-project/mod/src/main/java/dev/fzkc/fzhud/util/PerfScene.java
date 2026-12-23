@@ -101,6 +101,8 @@ public final class PerfScene {
 
     public static void tick(Minecraft mc, int w) {
         tickW = w;
+        if (tickStart != 0 && phaseIdx >= 0) tickMs.add((System.nanoTime() - tickStart) / 1e6f);
+        tickStart = 0;
         final MinecraftServer server = MinecraftServer.getServer();
         if (server == null) return;
         final String name = mc.thePlayer.getName();
@@ -121,6 +123,7 @@ public final class PerfScene {
             if (phaseIdx >= 0) shot(mc, "perfprof_" + NAMES[phaseIdx] + ".png");
             phaseIdx = now;
             startPhase();
+            SpikeTrace.skip();
         }
         boolean tab = phaseIdx == 2;
         KeyBinding.setKeyBindState(mc.gameSettings.keyBindPlayerList.getKeyCode(), tab);
@@ -168,7 +171,7 @@ public final class PerfScene {
         Modules.optBgFps.value = false;   // the test window is usually not in front
         Modules.borderless.enabled = false;   // a test window must never cover the screen
         mc.thePlayer.inventory.currentItem = 0;
-        mc.gameSettings.renderDistanceChunks = 10;
+        mc.gameSettings.renderDistanceChunks = Integer.getInteger("fzclient.perfrd", 10);
         mc.gameSettings.limitFramerate = has("cap240") ? 240 : has("cap144") ? 144 : 260;   // 260 = unlimited
         mc.gameSettings.enableVsync = false;
         mc.gameSettings.pauseOnLostFocus = false;
@@ -533,7 +536,15 @@ public final class PerfScene {
         gcPauses = 0;
         gcPauseSum = 0;
         chunkUpdates = 0;
+        tickMs.clear();
+        tickStart = 0;
     }
+    /** How long every client tick took in this phase (a frame with a tick in it is that much longer). */
+    private static final List<Float> tickMs = new ArrayList<Float>();
+    private static long tickStart;
+
+    /** Start of a client tick. */
+    static void tickStart() { tickStart = System.nanoTime(); }
 
     private static void report(Minecraft mc, String name) {
         if (frames.size() < 20) return;
@@ -559,6 +570,16 @@ public final class PerfScene {
                         + " | GC %d (%d ms, max pause %d ms, notif %d) | main-thread alloc %.1f MB (%.1f KB/frame, %.0f MB/s) | %s",
                 name, n, sum / n, 1000 * n / sum, med, s.get(Math.min(n - 1, (int) (n * 0.99))), 1000 * k1 / w1, w1 / k1, 1000 * k01 / w01, w01 / k01, s.get(n - 1), over2x, over10, over20,
                 g[0] - gcCountAt, g[1] - gcTimeAt, gcMaxPause, gcPauses, allocMB, allocMB * 1024 / n, allocMB / (sum / 1000), mc.renderGlobal.getDebugInfoEntities()));
+        if (!tickMs.isEmpty()) {
+            List<Float> t = new ArrayList<Float>(tickMs);
+            java.util.Collections.sort(t);
+            float all = 0;
+            for (float f : t) all += f;
+            int c = t.size();
+            LOG.info(String.format(Locale.ROOT, "perfprof %s ticks: %d, avg %.2f ms, median %.2f, p90 %.2f, p99 %.2f, max %.1f ms", name, c, all / c,
+                    t.get(c / 2), t.get((int) (c * 0.9)), t.get(Math.min(c - 1, (int) (c * 0.99))), t.get(c - 1)));
+        }
+        SpikeTrace.summary(name);
         if (PROF) top(name, n);
         if (SAMPLE) Sampler.report(name);
         // counters of the experiment mixins, when that jar is used (merged into the target classes)

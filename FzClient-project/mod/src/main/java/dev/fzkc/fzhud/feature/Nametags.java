@@ -39,10 +39,13 @@ public final class Nametags {
         }
         RenderManager rm = mc.getRenderManager();
         boolean selfOk = entity != rm.livingPlayer
-                || (Modules.tagSelf.get() && mc.gameSettings.thirdPersonView != 0);
+                || (Modules.tagSelf.get() && mc.gameSettings.thirdPersonView != 0 && !inInventory);
         return Minecraft.isGuiEnabled() && selfOk && !entity.isInvisibleToPlayer(self)
                 && entity.riddenByEntity == null;
     }
+
+    /** Your picture in the inventory is being drawn: the game shows no name there. */
+    public static boolean inInventory;
 
     /**
      * A player's tag texts, rebuilt once per tick instead of every frame. Getting a player's display name builds

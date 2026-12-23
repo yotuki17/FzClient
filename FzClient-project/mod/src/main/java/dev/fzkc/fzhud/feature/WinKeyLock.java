@@ -38,11 +38,14 @@ public final class WinKeyLock {
     /** Starts of the helper allowed in one game session (it should never die; don't loop if it can't run). */
     private static final int MAX_STARTS = 5;
 
-    private static boolean locked, startDone, failed;
-    private static Process helper;
-    private static OutputStream helperIn;
-    private static int starts, sent = -1, ticks;
-    private static volatile boolean ready;
+    private static boolean locked, startDone;
+    private static int starts, ticks;
+    /** The helper is being started, on a thread of its own: these are not touched here meanwhile. */
+    private static volatile boolean starting;
+    private static volatile boolean failed, ready;
+    private static volatile Process helper;
+    private static volatile OutputStream helperIn;
+    private static volatile int sent = -1;
 
     @SubscribeEvent
     public void onTick(TickEvent.ClientTickEvent event) {
@@ -63,10 +66,10 @@ public final class WinKeyLock {
                         + EnumChatFormatting.YELLOW + Lang.t(locked ? "Windows キーを無効にしました" : "Windows キーを使えるようにしました")));
             }
         }
-        if (failed) return;
+        if (failed || starting) return;
         if (on && (helper == null || ++ticks % 40 == 0 && !alive())) start();
         int want = on && locked ? (Modules.winKeyCombos.get() ? 2 : 1) : 0;
-        if (helperIn != null && want != sent) send(want);
+        if (!starting && helperIn != null && want != sent) send(want);
     }
 
     /** True while the Windows keys are swallowed (for the settings / HUD). */
@@ -100,6 +103,15 @@ public final class WinKeyLock {
             LOG.warn("Windows key lock: the helper keeps stopping, giving up for this session");
             return;
         }
+        starting = true;
+        Thread t = new Thread(WinKeyLock::run, "FzClient-WinKey");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** Starts the helper (Windows and its virus scanner take a while for that), then writes what it says into the log. */
+    private static void run() {
+        Process p;
         try {
             String javaHome = System.getProperty("java.home");
             File java = new File(javaHome, "bin/javaw.exe");
@@ -115,31 +127,32 @@ public final class WinKeyLock {
             cmd.add(cp);
             cmd.add(WinKeyHelper.class.getName());
             cmd.add(String.valueOf(pid()));
-            final Process p = new ProcessBuilder(cmd).start();
-            helper = p;
-            helperIn = p.getOutputStream();
-            sent = -1;
+            ProcessBuilder pb = new ProcessBuilder(cmd);
+            pb.environment().remove("_JAVA_OPTIONS");   // the launcher's options for the game itself
+            p = pb.start();
             ready = false;
-            Thread log = new Thread(() -> {
-                try {
-                    BufferedReader r = new BufferedReader(new InputStreamReader(p.getErrorStream(), StandardCharsets.UTF_8));
-                    String line;
-                    while ((line = r.readLine()) != null) {
-                        if (line.contains("ready")) ready = true;
-                        LOG.info(line);
-                    }
-                } catch (Exception ignored) {
-                    // ended
-                }
-                LOG.info("Windows key lock: helper ended");
-            }, "FzClient-WinKey");
-            log.setDaemon(true);
-            log.start();
+            sent = -1;
+            helperIn = p.getOutputStream();
+            helper = p;
             p.getInputStream().close();   // it writes nothing there
         } catch (Throwable t) {
             failed = true;
             LOG.warn("Windows key lock unavailable: " + t);
+            return;
+        } finally {
+            starting = false;
         }
+        try {
+            BufferedReader r = new BufferedReader(new InputStreamReader(p.getErrorStream(), StandardCharsets.UTF_8));
+            String line;
+            while ((line = r.readLine()) != null) {
+                if (line.contains("ready")) ready = true;
+                LOG.info(line);
+            }
+        } catch (Exception ignored) {
+            // ended
+        }
+        LOG.info("Windows key lock: helper ended");
     }
 
     /** The jar (or folder) a class was loaded from. */

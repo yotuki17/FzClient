@@ -199,11 +199,10 @@ public class FzMainMenu extends FzScreen {
 
         // stands still; only dragging it turns it (see drag())
         float age = (now % 1000000L) / 50f;
-        ResourceLocation cape = mine.cape.isEmpty() ? null : dev.fzkc.fzhud.cosmetic.Cosmetics.capeTexture(mine.cape);
         dev.fzkc.fzhud.cosmetic.AuraFx.draw2D(skinFx, x, foot, s, 0f);
         boolean shoulder = dev.fzkc.fzhud.cosmetic.PetFx.shoulder(mine.pet);
         dev.fzkc.fzhud.cosmetic.PlayerPreview.shoulderPet = shoulder ? mine.pet : null;
-        dev.fzkc.fzhud.cosmetic.PlayerPreview.draw(x, foot, s, skinYaw, cape, age);
+        dev.fzkc.fzhud.cosmetic.PlayerPreview.draw(x, foot, s, skinYaw, mine.cape, age);
         dev.fzkc.fzhud.cosmetic.PlayerPreview.shoulderPet = null;
         dev.fzkc.fzhud.cosmetic.HaloFx.draw2D(mine.halo, x, foot, s);
         // the pet floats by the right shoulder, like in the cosmetics screen

@@ -5,6 +5,7 @@ import com.google.gson.JsonParser;
 import dev.fzkc.fzhud.Modules;
 import dev.fzkc.fzhud.render.R;
 import dev.fzkc.fzhud.stats.Stats;
+import dev.fzkc.fzhud.util.FileJobs;
 import dev.fzkc.fzhud.util.Lang;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ScaledResolution;
@@ -92,6 +93,7 @@ public class HeightLimit {
     public void onTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END || !Modules.heightLimit.enabled) return;
         Minecraft mc = Minecraft.getMinecraft();
+        if (mc.thePlayer != null) load();   // read before the first message about a limit, also with both displays off
         if (++tick % 10 == 0) {
             try { waiting = dev.fzkc.fzhud.stats.Encounters.waiting(mc); } catch (Throwable e) { waiting = false; }
         }
@@ -116,7 +118,7 @@ public class HeightLimit {
         Integer was = limits.get(k);
         if (was != null && was <= y) return;
         limits.put(k, y);
-        save();
+        FileJobs.run(HeightLimit::save);   // (after the reading of the file: load() gave that job first)
         poke.offer(Boolean.TRUE);   // share it
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.thePlayer != null) {
@@ -202,22 +204,18 @@ public class HeightLimit {
         return new File(new File(Minecraft.getMinecraft().mcDataDir, "config"), FILE);
     }
 
+    /** Reads both files on the files' thread (they are there a moment later), then keeps the shared list fresh. */
     private static synchronized void load() {
         if (loaded) return;
         loaded = true;
-        read(new File(file().getParentFile(), SHARED_FILE), shared);
-        sync = new Thread(HeightLimit::syncLoop, "FzClient-HeightLimits");
-        sync.setDaemon(true);
-        sync.start();
-        File f = file();
-        if (!f.isFile()) return;
-        try (Reader r = new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8)) {
-            JsonObject o = new JsonParser().parse(r).getAsJsonObject();
-            for (Map.Entry<String, com.google.gson.JsonElement> e : o.entrySet()) {
-                try { limits.put(e.getKey(), e.getValue().getAsInt()); } catch (Exception ignored) { }
-            }
-        } catch (Exception ignored) {
-        }
+        final File own = file();
+        FileJobs.run(() -> {
+            read(new File(own.getParentFile(), SHARED_FILE), shared);
+            read(own, limits);
+            sync = new Thread(HeightLimit::syncLoop, "FzClient-HeightLimits");
+            sync.setDaemon(true);
+            sync.start();
+        });
     }
 
     private static void read(File f, Map<String, Integer> into) {
@@ -225,7 +223,8 @@ public class HeightLimit {
         try (Reader r = new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8)) {
             JsonObject o = new JsonParser().parse(r).getAsJsonObject();
             for (Map.Entry<String, com.google.gson.JsonElement> e : o.entrySet()) {
-                try { into.put(e.getKey(), e.getValue().getAsInt()); } catch (Exception ignored) { }
+                // (one learned while the file was being read: the lower one counts, as always)
+                try { into.merge(e.getKey(), e.getValue().getAsInt(), Math::min); } catch (Exception ignored) { }
             }
         } catch (Exception ignored) {
         }

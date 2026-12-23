@@ -85,8 +85,33 @@ public final class HitchWatch {
         lastWorld = mc.theWorld;
         lastGui = mc.currentScreen;
         lastStart = now;
+        if (pictures != 0) {
+            pictures = 0;
+            picturesNs = longestNs = 0;
+            longest = null;
+        }
         idleNs = 0;
         frameStart = now;   // last: the watch thread reads this before pending
+    }
+
+    // pictures loaded in this frame (client thread)
+    private static int pictures;
+    private static long picturesNs, longestNs, pictureFrom;
+    private static Object longest;
+
+    /** A picture is about to be read from the resource packs (or another kind of texture to be set up). */
+    public static void pictureStart() {
+        pictureFrom = System.nanoTime();
+    }
+
+    public static void pictureEnd(Object at) {
+        long t = System.nanoTime() - pictureFrom;
+        pictures++;
+        picturesNs += t;
+        if (t > longestNs) {
+            longestNs = t;
+            longest = at;
+        }
     }
 
     /** A wait on purpose (FPS cap) begins on the client thread: it is not counted as a hitch. */
@@ -118,7 +143,7 @@ public final class HitchWatch {
     /** What the client thread knows at the end of a slow frame. */
     private static final class Slow {
         long start, end, idle, cpuEnd = -1;
-        String world, gui, where;
+        String world, gui, where, pictures;
         int dim, players, entities;
         boolean shaders;
     }
@@ -141,6 +166,9 @@ public final class HitchWatch {
         r.gui = g == lastGui || was.equals(now2) ? now2 : was + "->" + now2;
         r.where = w == null ? "menu" : mc.isSingleplayer() ? "sp" : "mp";
         r.shaders = OptiFineInfo.isShaders();
+        if (picturesNs > 5_000_000L) {
+            r.pictures = String.format(Locale.ROOT, "%d in %.0f ms, longest %.0f ms %s", pictures, picturesNs / 1e6, longestNs / 1e6, longest);
+        }
         return r;
     }
 
@@ -346,7 +374,7 @@ public final class HitchWatch {
                     ms, total, lastMin, hint, r.where, r.world, r.dim, r.gui, r.players, r.entities, r.shaders ? "on" : "off",
                     gcMs, gcCount, cpu, s);
             String body = "  top: " + (frames.length() == 0 ? "(no samples)" : frames.toString())
-                    + (fzTop != null ? "\n  fz: " + fzTop : "");
+                    + (fzTop != null ? "\n  fz: " + fzTop : "") + (r.pictures != null ? "\n  pictures: " + r.pictures : "");
 
             if (lastLog != 0 && r.end - lastLog < LOG_EVERY_NS) {
                 held++;

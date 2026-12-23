@@ -504,6 +504,27 @@ function jvmExtras() {
   return ['-XX:+DisableExplicitGC', '-XX:+ParallelRefProcEnabled', '-XX:+PerfDisableSharedMem', '-XX:+UseStringDeduplication'];
 }
 
+/**
+ * The options that make a cleaning pause in play short (measured: 8 ms -> 2 to 3 ms on 16 cores). They reach Java
+ * through _JAVA_OPTIONS, which wins over the command line. The command line stays as it was: Discord forgets a game
+ * added by hand when it changes (see game.js).
+ * - what survived two cleanings stays where it is then, instead of being copied again up to 15 times
+ * - 8 cleaning threads at most: Java takes up to 23 on a big processor, and waiting for the last ones to wake up
+ *   takes longer than the work
+ * - without string deduplication and parallel reference work, which cost more in every pause than they save here
+ * - room for the classes of a modded game from the start: every step it grows by is a whole marking round
+ * An option the player has set (Java の引数) is left to them. So is one that belongs to it: Java does not start with
+ * more marking than cleaning threads, or with a first age above the highest.
+ */
+function jvmTuning(playerArgs) {
+  const all = ['-XX:MaxTenuringThreshold=2', '-XX:MetaspaceSize=256M', '-XX:-UseStringDeduplication', '-XX:-ParallelRefProcEnabled'];
+  if (os.cpus().length > 8) all.push('-XX:ParallelGCThreads=8');
+  const partner = { MaxTenuringThreshold: 'InitialTenuringThreshold', ParallelGCThreads: 'ConcGCThreads' };
+  const name = a => (/^-XX:[+-]?(\w+)/.exec(a) || [])[1];
+  const theirs = new Set([playerArgs, process.env._JAVA_OPTIONS, process.env.JAVA_TOOL_OPTIONS].join(' ').split(/\s+/).map(name).filter(Boolean));
+  return all.filter(a => !theirs.has(name(a)) && !theirs.has(partner[name(a)]));
+}
+
 /** Clears the DNS cache (no administrator needed). */
 async function flushDns() {
   await runScript('ipconfig /flushdns | Out-Null; Add-Content -Encoding UTF8 -Path $FZ_OUT -Value ok');
@@ -550,4 +571,4 @@ Add-Content -Encoding UTF8 -Path $FZ_OUT -Value ("exit=" + $p.ExitCode)`;
   };
 }
 
-module.exports = { debugInfo, lastState, setJavaPath, status, change, recommended, jvmExtras, cacheCores, flushDns, measure, TWEAK_IDS: TWEAKS.map(t => t.id) };
+module.exports = { debugInfo, lastState, setJavaPath, status, change, recommended, jvmExtras, jvmTuning, cacheCores, flushDns, measure, TWEAK_IDS: TWEAKS.map(t => t.id) };

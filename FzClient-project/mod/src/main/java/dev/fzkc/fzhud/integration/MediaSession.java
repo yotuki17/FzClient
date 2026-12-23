@@ -40,6 +40,12 @@ public final class MediaSession {
     private static int quickExits;
     private static volatile boolean stoppedIdle;
     private static boolean hookAdded;
+    /** The helper is being started. */
+    private static volatile boolean starting;
+    /** Keys pressed meanwhile (P, N, B): sent as soon as it runs. */
+    private static final StringBuilder waitingKeys = new StringBuilder();
+    /** The app asked for last. */
+    private static int wantedFilter;
     private static String script;
 
     private static int pid() {
@@ -69,7 +75,8 @@ public final class MediaSession {
     public static synchronized void keepAlive(int filter) {
         long now = System.currentTimeMillis();
         wantedUntil = now + 5000L;
-        if (failed) return;
+        wantedFilter = filter;
+        if (failed || starting) return;
         if (filter != helperFilter && helper != null) {
             // another app was picked: start over with the new filter
             stoppedIdle = true;
@@ -91,37 +98,63 @@ public final class MediaSession {
             failed = true;
             return;
         }
-        int pid = pid();
-        if (pid <= 0) {
-            failed = true;
-            return;
-        }
+        starting = true;
+        stoppedIdle = false;
+        startedAt = now;
+        helperFilter = filter;
+        Thread t = new Thread(() -> start(filter), "FzClient-MediaSession");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** On a thread of its own (Windows and its virus scanner take a while to start a program), which then reads. */
+    private static void start(int filter) {
+        Process p = null;
         try {
+            int pid = pid();
+            if (pid <= 0) throw new IllegalStateException("no process id");
             String s = script().replace("%PID%", String.valueOf(pid)).replace("%FILTER%", String.valueOf(filter));
             String encoded = Base64.getEncoder().encodeToString(s.getBytes(StandardCharsets.UTF_16LE));
             ProcessBuilder pb = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                     "-WindowStyle", "Hidden", "-EncodedCommand", encoded);
             pb.redirectErrorStream(true);
-            stoppedIdle = false;
-            startedAt = now;
-            helperFilter = filter;
-            final Process p = pb.start();
-            helper = p;
-            helperIn = p.getOutputStream();
-            Thread reader = new Thread(() -> read(p), "FzClient-MediaSession");
-            reader.setDaemon(true);
-            reader.start();
-            if (!hookAdded) {
-                hookAdded = true;
-                Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-                    Process h = helper;
-                    if (h != null) h.destroy();
-                }));
+            p = pb.start();
+            synchronized (MediaSession.class) {
+                starting = false;
+                if (wantedFilter != filter) {   // another app was picked meanwhile: the keys are for that one
+                    p.destroy();
+                    helper = null;
+                    nextCheck = 0;
+                    keepAlive(wantedFilter);
+                    return;
+                }
+                helper = p;
+                helperIn = p.getOutputStream();
+                try {
+                    for (int i = 0; i < waitingKeys.length(); i++) send(waitingKeys.charAt(i));
+                } catch (java.io.IOException endedAlready) {
+                    // keepAlive() sees that and starts it again
+                }
+                waitingKeys.setLength(0);
+                if (!hookAdded) {
+                    hookAdded = true;
+                    Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                        Process h = helper;
+                        if (h != null) h.destroy();
+                    }));
+                }
             }
         } catch (Throwable t) {
-            failed = true;
+            synchronized (MediaSession.class) {
+                failed = true;
+                starting = false;
+                waitingKeys.setLength(0);
+            }
+            if (p != null) p.destroy();
             System.err.println("[FzClient] Media controls unavailable: " + t);
+            return;
         }
+        read(p);
     }
 
     /** No app (or another app picked): forget the song too, so the HUD never shows another app's song. */
@@ -215,15 +248,20 @@ public final class MediaSession {
     /** Sends P (play / pause), N (next) or B (previous) to the app the helper picked. */
     public static void command(int filter, char c) {
         keepAlive(filter);
-        OutputStream in = helperIn;
-        Process p = helper;
-        if (in == null || p == null || !p.isAlive()) return;
         try {
             synchronized (MediaSession.class) {
-                in.write(new byte[]{(byte) c, '\n'});
-                in.flush();
+                if (starting) waitingKeys.append(c);
+                else send(c);
             }
         } catch (Throwable ignored) {
         }
+    }
+
+    private static void send(char c) throws java.io.IOException {
+        OutputStream in = helperIn;
+        Process p = helper;
+        if (in == null || p == null || !p.isAlive()) return;
+        in.write(new byte[]{(byte) c, '\n'});
+        in.flush();
     }
 }

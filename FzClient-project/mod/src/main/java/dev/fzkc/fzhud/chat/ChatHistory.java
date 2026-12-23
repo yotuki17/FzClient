@@ -126,8 +126,7 @@ public final class ChatHistory {
             Writer w = new OutputStreamWriter(Files.newOutputStream(tmp.toPath()), UTF8);
             w.write(data.toString());
             w.close();
-            if (f.exists()) f.delete();
-            tmp.renameTo(f);
+            dev.fzkc.fzhud.util.FileJobs.replace(tmp, f);
         } catch (Throwable ignored) {
         }
     }

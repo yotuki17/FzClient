@@ -55,8 +55,11 @@ public final class FrameStats {
 
     // ---------------------------------------------------------------- CPU
 
-    private static long cpuAt, cpuTimeAt;
-    private static float gameCores = -1, systemLoad = -1;
+    private static volatile long cpuAt;
+    private static long cpuTimeAt;   // (the asking thread's)
+    private static volatile float gameCores = -1, systemLoad = -1;
+    private static volatile boolean asking;
+    private static java.util.concurrent.ThreadPoolExecutor asker;
 
     /**
      * Logical processors of the whole PC. NUMBER_OF_PROCESSORS is Windows' own count; Java's availableProcessors()
@@ -72,10 +75,27 @@ public final class FrameStats {
         return Runtime.getRuntime().availableProcessors();
     }
 
-    /** Samples the CPU use twice a second. */
+    /**
+     * Samples the CPU use twice a second. The question goes out on a thread of its own: Windows mostly answers at
+     * once, but it has also taken half a second, and the game stood still for as long.
+     */
     public static void sampleCpu() {
+        if (asking || System.nanoTime() - cpuAt < 500_000_000L) return;
+        if (asker == null) {
+            asker = new java.util.concurrent.ThreadPoolExecutor(1, 1, 5, java.util.concurrent.TimeUnit.SECONDS,
+                    new java.util.concurrent.LinkedBlockingQueue<Runnable>(), r -> {
+                Thread t = new Thread(r, "FzClient-CpuUse");
+                t.setDaemon(true);
+                return t;
+            });
+            asker.allowCoreThreadTimeOut(true);   // the overlay is closed most of the time
+        }
+        asking = true;
+        asker.execute(FrameStats::ask);
+    }
+
+    private static void ask() {
         long now = System.nanoTime();
-        if (now - cpuAt < 500_000_000L) return;
         try {
             java.lang.management.OperatingSystemMXBean os = java.lang.management.ManagementFactory.getOperatingSystemMXBean();
             if (os instanceof com.sun.management.OperatingSystemMXBean) {
@@ -88,6 +108,7 @@ public final class FrameStats {
             }
         } catch (Throwable ignored) { }
         cpuAt = now;
+        asking = false;
     }
 
     /** Cores the game kept busy (1.0 = one whole core), -1 = unknown yet. */

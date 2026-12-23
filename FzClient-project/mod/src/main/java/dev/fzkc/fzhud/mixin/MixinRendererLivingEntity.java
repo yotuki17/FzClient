@@ -30,6 +30,7 @@ public abstract class MixinRendererLivingEntity {
         if (!(entity instanceof EntityArmorStand) || !entity.isInvisible()) return;
         if (!Modules.optimize.enabled || !Modules.optHolograms.get()) return;
         for (ItemStack s : ((EntityArmorStand) entity).getInventory()) if (s != null) return;
+        if (dev.fzkc.fzhud.feature.Performance.drawnSeeThrough(entity)) return;
         ci.cancel();
         ((RendererLivingEntity) (Object) this).renderName(entity, x, y, z);
     }

@@ -36,10 +36,9 @@ import java.util.*;
  * <p>
  * Only RenderItem.renderModel is replaced, i.e. one vertex batch of quads. The copy holds the exact bytes that batch
  * sends (position, texture coordinates, the per-vertex colour = the tint / glint colour of the quad, the normal) and is
- * drawn with exactly the vertex-array calls the Tessellator makes, so the GPU gets the same calls with the same data.
- * (Display lists and vertex buffers on the GPU were tried first: with them the driver reads the byte normals in
- * another way and lit block items came out up to 1 colour step different.) Everything else stays live GL state set by
- * the caller: the bound texture, the texture matrix (glint scrolling), the lightmap coordinates (light level /
+ * drawn with the vertex-array calls the Tessellator makes, from a buffer on the graphics card (see drawStored; some
+ * lit pixels come out 1 colour step of 255 different, because the driver reads the byte normals in another way there).
+ * Everything else stays live GL state set by the caller: the bound texture, the texture matrix (glint scrolling), the lightmap coordinates (light level /
  * brightness), lighting, blend, the matrices.
  * <p>
  * Safety rules, so the picture is exactly the same as without the cache:
@@ -332,7 +331,9 @@ public final class ItemCache {
         return shaderAttribs != null;
     }
 
+    /** 0 = not on the graphics card: {@link #drawBuffer} then. */
     private static int store(ByteBuffer buf) {
+        if (!OpenGlHelper.vboSupported) return 0;
         int id = OpenGlHelper.glGenBuffers();
         if (id == 0) return 0;
         OpenGlHelper.glBindBuffer(OpenGlHelper.GL_ARRAY_BUFFER, id);
@@ -347,12 +348,14 @@ public final class ItemCache {
     }
 
     /**
-     * {@link #drawBuffer} for a shader pack: the vertices stay on the graphics card. Sending them again for each of
+     * {@link #drawBuffer} with the vertices staying on the graphics card (without a shader pack too: a driver that works on
+     * its own thread has to wait for every draw from the game's memory, a third of the frame in a fight). Sending them again for each of
      * 1500 held items was most of the frame in a decorated lobby.
      */
     private static void drawStored(int vbo, int count, VertexFormat f) {
         int stride = f.getNextOffset();
-        boolean extra = stride == SHADER_STRIDE;
+        // (asked here too: in the frame a shader pack is switched on, "shaders" is still off but the vertices are the pack's)
+        boolean extra = stride == SHADER_STRIDE && shaderReady();
         List<VertexFormatElement> els = f.getElements();
         OpenGlHelper.glBindBuffer(OpenGlHelper.GL_ARRAY_BUFFER, vbo);
         for (int i = 0, n = els.size(); i < n; i++) {
@@ -619,7 +622,7 @@ public final class ItemCache {
         final int[][] tints = new int[MAX_VARIANTS][];
         final ByteBuffer[] bufs = new ByteBuffer[MAX_VARIANTS];
         final int[] counts = new int[MAX_VARIANTS];
-        /** With a shader pack: the same bytes in a buffer on the graphics card (0 = none). */
+        /** The same bytes in a buffer on the graphics card (0 = none). */
         final int[] vbos = new int[MAX_VARIANTS];
         final VertexFormat[] formats = new VertexFormat[MAX_VARIANTS];
 
@@ -660,7 +663,7 @@ public final class ItemCache {
             colors[i] = color;
             tints[i] = t;
             bufs[i] = buf;
-            vbos[i] = shaders ? store(buf) : 0;
+            vbos[i] = store(buf);
             counts[i] = count;
             formats[i] = f;
         }

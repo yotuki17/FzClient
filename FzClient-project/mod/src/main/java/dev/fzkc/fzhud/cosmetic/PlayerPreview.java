@@ -81,12 +81,12 @@ public final class PlayerPreview {
     /**
      * Draws the player standing at (x, footY); size = screen units per block (the player is 2 blocks tall).
      * Turned by yaw degrees (0 = facing you).
-     * cape = cape texture or null.
+     * cape = the id of an FzClient cape, or "" for your own cape.
      */
-    public static void draw(float x, float footY, float size, float yaw, ResourceLocation cape, float age) {
-        Minecraft mc = Minecraft.getMinecraft();
-        ResourceLocation s = ownSkin();
-        drawSkin(s, slim, x, footY, size, yaw, cape != null ? cape : ownCape, age);
+    public static void draw(float x, float footY, float size, float yaw, String cape, float age) {
+        ResourceLocation s = ownSkin(), c = cape.isEmpty() ? null : Cosmetics.capeTexture(cape);
+        if (c == null && !Cosmetics.capeComing(cape)) c = ownCape;
+        drawSkin(s, slim, x, footY, size, yaw, c, age);
     }
 
     /** Same as {@link #draw}, with any skin (another player's). */

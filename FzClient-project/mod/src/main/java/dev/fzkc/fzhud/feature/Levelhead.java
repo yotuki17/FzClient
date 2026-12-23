@@ -148,7 +148,7 @@ public final class Levelhead {
         Minecraft mc = Minecraft.getMinecraft();
         boolean self = p == mc.thePlayer;
         if (self) {
-            if (!Modules.levelheadSelf.get() || mc.gameSettings.thirdPersonView == 0 || !Minecraft.isGuiEnabled()
+            if (!Modules.levelheadSelf.get() || mc.gameSettings.thirdPersonView == 0 || Nametags.inInventory || !Minecraft.isGuiEnabled()
                     || p.isInvisibleToPlayer(mc.thePlayer)) return -1f;
             // without a name drawn, the line takes the name's place
             if (!nameShown(p, true)) return 0f;

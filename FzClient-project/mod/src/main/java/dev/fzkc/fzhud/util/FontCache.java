@@ -17,6 +17,8 @@ public final class FontCache {
     public static final class Entry {
         String text;
         boolean shadow, unicode;
+        /** The styles (bold, italic...) that were on already when it began. */
+        int style;
         float r, g, b, a;
         /** The display list (0 = seen once, not kept yet). */
         public int list;
@@ -24,6 +26,11 @@ public final class FontCache {
         public float width;
         /** The texture the list leaves bound (-1 = it binds none). */
         public int tex = -1;
+        /** The colour of its last colour code: the font keeps that, and a text of several lines goes on with it. */
+        public boolean coloured;
+        public int color;
+        /** The styles that are on after it: the game goes on with them (a text's shadow comes first, then the text itself). */
+        public int after;
         /** World texts with a shader pack: the picture all letters are in; refused = never kept. */
         public net.minecraft.util.ResourceLocation picture;
         public boolean refused;
@@ -71,7 +78,12 @@ public final class FontCache {
         if (!shadersLooked) {
             shadersLooked = true;
             try {
-                Class<?> c = Class.forName("net.optifine.shaders.Shaders");
+                Class<?> c;
+                try {
+                    c = Class.forName("net.optifine.shaders.Shaders");
+                } catch (ClassNotFoundException old) {
+                    c = Class.forName("shadersmod.client.Shaders");   // OptiFine L5 and older
+                }
                 shaderPack = c.getField("shaderPackLoaded");
                 shaderWorld = c.getField("isRenderingWorld");
             } catch (Throwable noOptiFine) {
@@ -87,16 +99,47 @@ public final class FontCache {
         }
     }
 
+    private static java.lang.reflect.Field glow;
+    private static boolean glowLooked;
+
+    /**
+     * OptiFine draws a block or mob with glowing parts (a resource pack with "emissive" pictures) a second time, and
+     * then gives an empty picture for every one that does not glow. A text recorded there would stay invisible, and a
+     * recorded one would glow: so the text is drawn the normal way then.
+     */
+    public static boolean glowing() {
+        if (!glowLooked) {
+            glowLooked = true;
+            try {
+                java.lang.reflect.Field f = Class.forName("net.optifine.EmissiveTextures").getDeclaredField("renderEmissive");
+                f.setAccessible(true);
+                glow = f;
+            } catch (Throwable noOptiFine) {
+                // or one without this
+            }
+        }
+        try {
+            return glow != null && glow.getBoolean(null);
+        } catch (IllegalAccessException e) {
+            return false;
+        }
+    }
+
     /** Buckets by the text's hash; the few entries of one text (colours, shadow) hang in a chain. */
     private final Map<String, Entry> map = new HashMap<String, Entry>();
     private int purgedAt, fullAt = -1, size;
+    private boolean customColors;
 
     /** The entry of this text and look, or null when it was never drawn. */
-    public Entry find(String text, boolean shadow, boolean unicode, float r, float g, float b, float a) {
+    public Entry find(String text, boolean shadow, boolean unicode, int style, float r, float g, float b, float a) {
         int now = Stamp.ticks;
+        if (customColors != OptiFineInfo.customColors()) {
+            clear();
+            customColors = OptiFineInfo.customColors();
+        }
         if (now - purgedAt >= 200 || now < purgedAt) purge(now, 600);
         for (Entry e = map.get(text); e != null; e = e.next) {
-            if (e.shadow == shadow && e.unicode == unicode && e.r == r && e.g == g && e.b == b && e.a == a) {
+            if (e.shadow == shadow && e.unicode == unicode && e.style == style && e.r == r && e.g == g && e.b == b && e.a == a) {
                 e.used = now;
                 return e;
             }
@@ -113,7 +156,7 @@ public final class FontCache {
     }
 
     /** Remembers that this text was drawn once. */
-    public Entry note(String text, boolean shadow, boolean unicode, float r, float g, float b, float a) {
+    public Entry note(String text, boolean shadow, boolean unicode, int style, float r, float g, float b, float a) {
         if (size > 6000) {
             // full (rainbow or fading texts are new in every frame): clean up once a tick at most, not for every text
             int now = Stamp.ticks;
@@ -126,6 +169,7 @@ public final class FontCache {
         e.text = text;
         e.shadow = shadow;
         e.unicode = unicode;
+        e.style = style;
         e.r = r;
         e.g = g;
         e.b = b;
@@ -159,7 +203,7 @@ public final class FontCache {
         }
     }
 
-    /** Throws everything away (the font's pictures changed). */
+    /** Throws everything away (the font's pictures or colours changed). */
     public void clear() {
         for (Entry head : map.values()) {
             for (Entry e = head; e != null; e = e.next) if (e.list != 0) GL11.glDeleteLists(e.list, 1);

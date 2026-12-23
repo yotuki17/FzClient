@@ -223,6 +223,8 @@ public class FzHud {
         MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.feature.HypixelCleanup());   // boss bar, lobby lines... (titles: MixinNetHandlerPlayClient)
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.feature.Requeue.Command());
         FMLCommonHandler.instance().bus().register(new dev.fzkc.fzhud.feature.Watchlist());   // tells you when a player you picked is here
+        dev.fzkc.fzhud.feature.Watchlist.readAhead();
+        dev.fzkc.fzhud.stats.TagIgnore.readAhead();
         MinecraftForge.EVENT_BUS.register(new dev.fzkc.fzhud.feature.Watchlist.ChatWatch());   // ... or talks in the chat
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(new dev.fzkc.fzhud.feature.Watchlist.Command());
         Object levelhead = new dev.fzkc.fzhud.feature.Levelhead();   // Bed Wars star / Duels title / Hypixel level over nametags
@@ -352,6 +354,11 @@ public class FzHud {
     @SubscribeEvent
     public void onOverlay(RenderGameOverlayEvent.Post event) {
         if (event.type != RenderGameOverlayEvent.ElementType.ALL) return;
+        drawElements(event);
+        dev.fzkc.fzhud.feature.AsyncScreenshot.PreviewHud.draw(event.resolution);
+    }
+
+    private void drawElements(RenderGameOverlayEvent.Post event) {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.gameSettings.showDebugInfo || mc.currentScreen instanceof EditScreen
                 || mc.currentScreen instanceof dev.fzkc.fzhud.gui.StatsScreen) return;
@@ -382,6 +389,9 @@ public class FzHud {
         Minecraft mc = Minecraft.getMinecraft();
         borderlessAtStart(mc);
         Tracker.tick();
+        dev.fzkc.fzhud.util.FontPages.tick(mc);
+        dev.fzkc.fzhud.util.SoundQueue.tick();
+        dev.fzkc.fzhud.util.ClassWarmup.tick(mc);
         Gameplay.tick(toggleSneakKey);
         TntTimer.tick();
         dev.fzkc.fzhud.integration.NowPlaying.tick();   // music keys (Spotify / YouTube Music / Apple Music)
@@ -586,6 +596,7 @@ public class FzHud {
         if (event.phase == TickEvent.Phase.END) {
             Performance.afterFrame();
             dev.fzkc.fzhud.util.FrameStats.frame();
+            dev.fzkc.fzhud.feature.AsyncScreenshot.frame();
             dev.fzkc.fzhud.util.Perf.frame();
             dev.fzkc.fzhud.util.Win32Window.update(org.lwjgl.opengl.Display.isActive());
             dev.fzkc.fzhud.feature.LauncherLink.frame();

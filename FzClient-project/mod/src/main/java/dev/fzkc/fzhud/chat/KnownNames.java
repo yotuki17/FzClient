@@ -70,6 +70,9 @@ public final class KnownNames {
     private static boolean loaded;
     private static volatile boolean dirty;
 
+    /** The file is read while the game starts, not in the middle of the first chat line. */
+    public KnownNames() { load(); }
+
     /** "/f list" or "/g list" pages are being printed (the lines after the header). */
     private long friendListUntil, dotListUntil;
     private String dotListKind;
@@ -217,8 +220,10 @@ public final class KnownNames {
 
     /** A /f or /g list page teaches dozens of names at once: write the file once, a few seconds after a change. */
     private static final long SAVE_DELAY_MS = 3000L;
-    private static long changedAt;
+    private static volatile long changedAt;
     private static boolean hooked;
+    /** Saves on their way (the files' thread writes them). */
+    private static final java.util.concurrent.atomic.AtomicInteger saving = new java.util.concurrent.atomic.AtomicInteger();
 
     private static void changed() {
         if (!dirty) changedAt = System.currentTimeMillis();
@@ -259,18 +264,20 @@ public final class KnownNames {
         if (!loaded) return;
         String now = accountId();
         if (now.equals(loadedFor)) return;
-        long t = System.currentTimeMillis();
-        if (t - switchTryAt < 5000L) return;
-        switchTryAt = t;
+        if (saving.get() > 0) return;   // the old account's names are being written: a moment
+        if (dirty) {   // they come first; not written (file busy / disk error): they stay, tried again in 5 s
+            long t = System.currentTimeMillis();
+            if (t - switchTryAt < 5000L) return;
+            switchTryAt = t;
+            save();
+            return;
+        }
         synchronized (KnownNames.class) {
-            save();   // the old account's section
-            if (dirty) return;   // not saved (file busy / disk error): keep the old names and try again in 5 s
             friends.clear();
             guild.clear();
             party.clear();
             dms.clear();
             requests.clear();
-            dirty = false;
             loaded = false;
             load();
         }
@@ -354,49 +361,56 @@ public final class KnownNames {
         }
     }
 
-    /** Synchronized: also run by the shutdown hook. Only this account's section of the file is replaced. */
+    /** The names as they are now go to the files' thread. Synchronized: also run by the shutdown hook. */
     private static synchronized void save() {
         if (!dirty || loadedFor == null) return;
+        final String account = loadedFor;
+        final List<String> f = new ArrayList<String>(friends.values()), g = new ArrayList<String>(guild.values());
         dirty = false;
-        try {
-            File file = file();
-            JsonObject o = readFile();
-            if (o == null) {
-                // a broken file holds the other accounts' names too: keep a copy before writing a new one
-                File bad = new File(file.getPath() + ".bad");
-                bad.delete();
-                file.renameTo(bad);
-                o = new JsonObject();
-            }
-            JsonObject accounts = o.has("accounts") && o.get("accounts").isJsonObject() ? o.getAsJsonObject("accounts") : new JsonObject();
-            JsonObject mine = new JsonObject();
-            JsonArray f = new JsonArray(), g = new JsonArray();
-            for (String n : friends.values()) f.add(new com.google.gson.JsonPrimitive(n));
-            for (String n : guild.values()) g.add(new com.google.gson.JsonPrimitive(n));
-            mine.add("friends", f);
-            mine.add("guild", g);
-            accounts.add(loadedFor, mine);
-            o.remove("friends");   // the old shared lists: now in an account section
-            o.remove("guild");
-            o.add("accounts", accounts);
-            file.getParentFile().mkdirs();
-            // written next to it and then moved over it: a crash mid-write cannot leave a half file
-            File tmp = new File(file.getPath() + ".tmp");
-            OutputStream out = new FileOutputStream(tmp);
+        saving.incrementAndGet();
+        dev.fzkc.fzhud.util.FileJobs.run(() -> {
             try {
-                out.write(o.toString().getBytes(StandardCharsets.UTF_8));
+                write(account, f, g);
+            } catch (Exception e) {
+                changedAt = System.currentTimeMillis();
+                dirty = true;   // keep the names: tried again on the next save
             } finally {
-                out.close();
+                saving.decrementAndGet();
             }
-            try {
-                java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-            } catch (Exception atomicFailed) {
-                java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            }
-        } catch (Exception e) {
-            dirty = true;   // keep the names: tried again on the next save
-            changedAt = System.currentTimeMillis();
+        });
+    }
+
+    /** Only this account's section of the file is replaced. */
+    private static void write(String account, List<String> friendNames, List<String> guildNames) throws Exception {
+        File file = file();
+        JsonObject o = readFile();
+        if (o == null) {
+            // a broken file holds the other accounts' names too: keep a copy before writing a new one
+            File bad = new File(file.getPath() + ".bad");
+            bad.delete();
+            file.renameTo(bad);
+            o = new JsonObject();
         }
+        JsonObject accounts = o.has("accounts") && o.get("accounts").isJsonObject() ? o.getAsJsonObject("accounts") : new JsonObject();
+        JsonObject mine = new JsonObject();
+        JsonArray f = new JsonArray(), g = new JsonArray();
+        for (String n : friendNames) f.add(new com.google.gson.JsonPrimitive(n));
+        for (String n : guildNames) g.add(new com.google.gson.JsonPrimitive(n));
+        mine.add("friends", f);
+        mine.add("guild", g);
+        accounts.add(account, mine);
+        o.remove("friends");   // the old shared lists: now in an account section
+        o.remove("guild");
+        o.add("accounts", accounts);
+        file.getParentFile().mkdirs();
+        // written next to it and then moved over it: a crash mid-write cannot leave a half file
+        File tmp = new File(file.getPath() + ".tmp");
+        OutputStream out = new FileOutputStream(tmp);
+        try {
+            out.write(o.toString().getBytes(StandardCharsets.UTF_8));
+        } finally {
+            out.close();
+        }
+        dev.fzkc.fzhud.util.FileJobs.replace(tmp, file);
     }
 }

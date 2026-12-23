@@ -80,14 +80,23 @@ public final class TagIgnore {
             if (e.id != null) o.addProperty("uuid", e.id.toString());
             arr.add(o);
         }
+        FILE.write(arr.toString());
+    }
+
+    private static final dev.fzkc.fzhud.util.FileJobs.Newest<String> FILE = new dev.fzkc.fzhud.util.FileJobs.Newest<String>(TagIgnore::write);
+
+    /** While the game starts: the list is read in the background, not at the first look at the players of a lobby. */
+    public static void readAhead() { dev.fzkc.fzhud.util.FileJobs.run(TagIgnore::load); }
+
+    private static void write(String json) {
         File f = file();
         try {
             f.getParentFile().mkdirs();
             File tmp = new File(f.getPath() + ".tmp");
             try (Writer w = Files.newBufferedWriter(tmp.toPath(), StandardCharsets.UTF_8)) {
-                w.write(arr.toString());
+                w.write(json);
             }
-            Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            dev.fzkc.fzhud.util.FileJobs.replace(tmp, f);
         } catch (Exception e) {
             System.err.println("[FzClient] Could not save the tag ignore list: " + e);
         }

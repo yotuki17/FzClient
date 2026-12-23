@@ -1,7 +1,12 @@
 package dev.fzkc.fzhud.chat;
 
 import dev.fzkc.fzhud.Modules;
+import dev.fzkc.fzhud.stats.ChatStats;
+import dev.fzkc.fzhud.stats.Denick;
+import dev.fzkc.fzhud.stats.Game;
+import dev.fzkc.fzhud.stats.PlayerData;
 import dev.fzkc.fzhud.stats.Stats;
+import dev.fzkc.fzhud.stats.StatsApi;
 import dev.fzkc.fzhud.util.Lang;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.settings.KeyBinding;
@@ -21,6 +26,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
@@ -34,6 +40,8 @@ import java.util.regex.Pattern;
  * minutes, and at most 20 in 10 minutes (then it pauses until the 10 minutes are up). Posts with an exclude word are
  * never picked; with a delay set, a post waits that long after it was seen and is dropped if, meanwhile, the module
  * goes off or pauses, the world / lobby changes, the post gets stale, the poster was already sent or left the lobby.
+ * With limits on Bed Wars stars / FKDR / WLR set, the poster's stats are looked up first; someone whose stats are not
+ * known (a nick, no answer in time) is left out unless the settings say otherwise.
  */
 public class RecruitPickup {
     private static final Logger LOG = LogManager.getLogger("FzClient-Recruit");
@@ -43,6 +51,8 @@ public class RecruitPickup {
     private static final long GAP_MS = 3000, STALE_MS = 15_000, BURST_WINDOW_MS = 10 * 60_000L;
     private static final int BURST_MAX = 20, QUEUE_MAX = 5;
     private static final long OWN_ECHO_MS = 15_000;
+    /** How long a pick waits for the poster's stats (counted from the end of its delay) before they count as unknown. */
+    private static final long STATS_MS = 8000;
 
     /** "[123✫] [MVP+] Name [TAG]: text" (rank / level / stats brackets in front, a guild tag after). */
     private static final Pattern POST = Pattern.compile(
@@ -73,6 +83,8 @@ public class RecruitPickup {
         final long at;
         /** The poster was in the tab list when the post was seen (only then can "left the lobby" be told). */
         boolean seen;
+        /** "523✫ FKDR 4.90" once looked up (only with limits set), else null. */
+        String stats;
 
         Pick(String name, String frac, String text, long at) {
             this.name = name;
@@ -134,7 +146,42 @@ public class RecruitPickup {
         p.seen = present(mc, p.name);
         // full: the new post is not taken (dropping the oldest would drop the one closest to being sent)
         if (QUEUE.size() >= QUEUE_MAX) return;
+        if (statsWanted()) verdict(p, now());   // asks for the stats now, so they are there when the delay is over
         QUEUE.addLast(p);
+    }
+
+    // ------------------------------------------------------------------ limits on the poster's Bed Wars stats
+
+    private enum Verdict { YES, NO, WAIT }
+
+    private static boolean statsWanted() {
+        return Modules.recruitMinStar.value > 0 || Modules.recruitMaxStar.value > 0 || Modules.recruitMinFkdr.value > 0
+                || Modules.recruitMaxFkdr.value > 0 || Modules.recruitMinWlr.value > 0;
+    }
+
+    /** Whether the poster's all-time Bed Wars stats are inside the limits; WAIT while they are still loading. */
+    private static Verdict verdict(Pick q, long now) {
+        if (!statsWanted()) return Verdict.YES;
+        Verdict unknown = Modules.recruitUnknown.get() ? Verdict.YES : Verdict.NO;
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.getNetHandler() != null && Denick.isNick(mc.getNetHandler().getPlayerInfo(q.name)) && Denick.real(q.name) == null) return unknown;
+        UUID id = ChatStats.idOf(q.name);
+        if (id == null && StatsApi.nameUnknown(q.name)) return unknown;   // no such account: a nick
+        PlayerData d = id == null ? null : StatsApi.get(id, q.name);
+        if (d == null) return now - (q.at + delayMs()) > STATS_MS ? unknown : Verdict.WAIT;
+        Map<String, Long> c = d.nicked ? null : d.of(Game.BEDWARS);
+        Long star = c == null ? null : c.get("star");
+        if (star == null) return unknown;   // a nick, or never played Bed Wars
+        double fkdr = ratio(c, "fk", "fd"), wlr = ratio(c, "w", "l");
+        q.stats = star + "✫ FKDR " + String.format(Locale.ROOT, "%.2f", fkdr);
+        return RecruitFilter.within(star, Modules.recruitMinStar.value, Modules.recruitMaxStar.value)
+                && RecruitFilter.within(fkdr, Modules.recruitMinFkdr.value, Modules.recruitMaxFkdr.value)
+                && RecruitFilter.within(wlr, Modules.recruitMinWlr.value, 0) ? Verdict.YES : Verdict.NO;
+    }
+
+    private static double ratio(Map<String, Long> c, String up, String down) {
+        Long a = c.get(up), b = c.get(down);
+        return (a == null ? 0L : a) / (double) Math.max(1L, b == null ? 0L : b);
     }
 
     private static long waitMs() {
@@ -294,20 +341,26 @@ public class RecruitPickup {
             return;
         }
         long delay = delayMs();
+        Pick p = null;
         for (Iterator<Pick> it = QUEUE.iterator(); it.hasNext(); ) {
             Pick q = it.next();
+            Verdict v = verdict(q, now);
             Long sentAt = LAST.get(q.name.toLowerCase(Locale.ROOT));
             String why = RecruitFilter.stale(now, q.at, delay, STALE_MS) ? "stale"
                     : !stillWanted(q) ? "settings changed"
                     : sentAt != null && now - sentAt < waitMs() ? "already sent"
-                    : q.seen && !present(mc, q.name) ? "left the lobby" : null;
-            if (why == null) continue;
+                    : q.seen && !present(mc, q.name) ? "left the lobby"
+                    : v == Verdict.NO ? q.stats == null ? "stats unknown" : "stats " + q.stats : null;
+            if (why == null) {
+                // oldest first; one still waiting for its stats does not hold up the others
+                if (p == null && v == Verdict.YES && RecruitFilter.ready(now, q.at, delay)) p = q;
+                continue;
+            }
             it.remove();
-            if (delay > 0) LOG.info("recruit pickup dropped " + q.name + " (" + why + ")");
+            if (delay > 0 || v == Verdict.NO) LOG.info("recruit pickup dropped " + q.name + " (" + why + ")");
         }
-        // oldest first: every pick waits the same delay, so the queue order is the order they get ready in
-        if (QUEUE.isEmpty() || !RecruitFilter.ready(now, QUEUE.peekFirst().at, delay) || now - lastSend < GAP_MS) return;
-        Pick p = QUEUE.pollFirst();
+        if (p == null || now - lastSend < GAP_MS) return;
+        QUEUE.remove(p);
         String key = p.name.toLowerCase(Locale.ROOT);
         if (!NAME.matcher(p.name).matches() || isMe(mc, p.name)) return;
         if (devSend != null) devSend.accept(p.name);
@@ -316,7 +369,7 @@ public class RecruitPickup {
         LAST.put(key, now);
         SENT.addLast(now);
         LOG.info("recruit pickup sent " + p.name + " (" + p.frac + ")");
-        if (Modules.recruitNotice.get()) notice(mc, "§7" + Lang.t("募集を拾ったよ") + ": §f" + p.name + " §7(" + p.frac + ")");
+        if (Modules.recruitNotice.get()) notice(mc, "§7" + Lang.t("募集を拾ったよ") + ": §f" + p.name + " §7(" + p.frac + (p.stats == null ? "" : " · " + p.stats) + ")");
         if (SENT.size() >= BURST_MAX) {
             paused = true;
             pausedUntil = now + BURST_WINDOW_MS;

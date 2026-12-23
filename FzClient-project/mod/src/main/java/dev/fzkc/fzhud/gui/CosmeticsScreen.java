@@ -170,14 +170,13 @@ public class CosmeticsScreen extends FzScreen {
         spinAt = nowNs;
         if (Float.isNaN(dragX) && System.currentTimeMillis() - lastDrag > 2500L) yaw += 24f * dt;   // a slow turn: 24 degrees a second
         Equip mine = Cosmetics.mine();
-        ResourceLocation cape = mine.cape.isEmpty() ? null : Cosmetics.capeTexture(mine.cape);
         float size = Math.min(lw * 0.36f, (lh - 40) / 2.3f);
         float footX = lx + lw / 2f, footY = ly + lh - 26;
         float age = (System.currentTimeMillis() % 1000000L) / 50f;
         // aura behind and in front of the player
         AuraFx.draw2D(fx, footX, footY, size, 0f);
         PlayerPreview.shoulderPet = PetFx.shoulder(mine.pet) ? mine.pet : null;
-        PlayerPreview.draw(footX, footY, size, yaw, cape, age);
+        PlayerPreview.draw(footX, footY, size, yaw, mine.cape, age);
         PlayerPreview.shoulderPet = null;
         HaloFx.draw2D(mine.halo, footX, footY, size);
         // the pet floats by the right shoulder (on the left as you look at the player turned toward you)
@@ -229,7 +228,7 @@ public class CosmeticsScreen extends FzScreen {
             } else {
                 ResourceLocation tex = Cosmetics.capeTexture(Equip.CAPES[i]);
                 if (tex != null) capeFace(tex, ix, iy, iw, ih, o);
-                else R.textCentered("+", t[0] + t[2] / 2f, iy + 10, R.alpha(Ui.MUTED, o));
+                else if (!Cosmetics.capeComing(Equip.CAPES[i])) R.textCentered("+", t[0] + t[2] / 2f, iy + 10, R.alpha(Ui.MUTED, o));
             }
             R.textCentered(Lang.t(CAPE_NAMES[i]), t[0] + t[2] / 2f, t[1] + t[3] - 13, R.alpha(sel ? Ui.text : Ui.textA(0xB0), o));
         }

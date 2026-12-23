@@ -135,10 +135,9 @@ final class ModulePreview {
         boolean cos = m == Modules.cosmetics;
         if (cos) stepAura(mine.aura);
         if (cos) AuraFx.draw2D(fx, footX, footY, size, 0f);
-        ResourceLocation cape = cos && !mine.cape.isEmpty() ? Cosmetics.capeTexture(mine.cape) : null;
         boolean shoulder = cos && PetFx.shoulder(mine.pet);
         PlayerPreview.shoulderPet = shoulder ? mine.pet : null;
-        PlayerPreview.draw(footX, footY, size, yaw, cape, age);
+        PlayerPreview.draw(footX, footY, size, yaw, cos ? mine.cape : "", age);
         PlayerPreview.shoulderPet = null;
         if (cos) HaloFx.draw2D(mine.halo, footX, footY, size);
         if (cos && !mine.pet.isEmpty() && !shoulder) {

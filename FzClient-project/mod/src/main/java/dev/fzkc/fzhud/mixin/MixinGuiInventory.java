@@ -17,8 +17,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class MixinGuiInventory {
     @Inject(require = 0, method = "drawEntityOnScreen", at = @At("HEAD"))
     private static void fzhud$depth(int x, int y, int scale, float mouseX, float mouseY, EntityLivingBase ent, CallbackInfo ci) {
+        dev.fzkc.fzhud.feature.Nametags.inInventory = true;
         GlStateManager.enableDepth();
         GlStateManager.depthFunc(GL11.GL_LEQUAL);
         GlStateManager.depthMask(true);
+    }
+
+    @Inject(require = 0, method = "drawEntityOnScreen", at = @At("RETURN"))
+    private static void fzhud$drawn(int x, int y, int scale, float mouseX, float mouseY, EntityLivingBase ent, CallbackInfo ci) {
+        dev.fzkc.fzhud.feature.Nametags.inInventory = false;
     }
 }

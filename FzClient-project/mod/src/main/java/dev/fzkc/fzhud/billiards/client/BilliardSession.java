@@ -70,6 +70,8 @@ public final class BilliardSession {
     private static double cpuAimFrom, cpuAimTo, cpuAimPower;
     private static BilliardAI.Shot cpuPendingShot;
     private static BilliardAI.Place cpuPendingPlace;
+    /** The computer is working out its next move (or has). */
+    private static Thought cpuThought;
     private static String cpuPendingKey, cpuSentKey;
     private static int cpuPendingWait, cpuStageTicks, cpuThinkTimer, cpuSentAge;
     private static boolean cpuAimSent;
@@ -964,9 +966,13 @@ public final class BilliardSession {
         String key = game.getShotCount() + ":" + game.getState();
         if (cpuPendingShot == null && cpuPendingPlace == null) {
             if (key.equals(cpuSentKey) && ++cpuSentAge < 200) return;
-            if (++cpuThinkTimer < 20) return;
+            // dozens of shots are tried to their end: on a thread of its own, used after the usual second
+            if (cpuThought == null || !cpuThought.key.equals(key)) cpuThought = Thought.start(ai, game, key);
+            if (++cpuThinkTimer < 20 || !cpuThought.done) return;
             cpuThinkTimer = 0;
-            planCpuMove(key);
+            Thought t = cpuThought;
+            cpuThought = null;
+            planCpuMove(key, t);
         }
         if (!key.equals(cpuPendingKey)) {
             clearCpuPlan();
@@ -1007,26 +1013,55 @@ public final class BilliardSession {
         clearCpuPlan();
     }
 
+    /** One decision of the computer, worked out on a copy of the table. */
+    private static final class Thought {
+        final String key;
+        BilliardAI.Place place;
+        BilliardAI.Shot shot;
+        volatile boolean done;
+
+        private Thought(String key) { this.key = key; }
+
+        static Thought start(final BilliardAI ai, BilliardGame game, String key) {
+            final Thought t = new Thought(key);
+            final BilliardGame table = game.copy();
+            Thread th = new Thread(() -> {
+                try {
+                    if (table.getState() == BilliardGame.State.BALL_IN_HAND) t.place = ai.choosePlace(table);
+                    else t.shot = ai.chooseShot(table);
+                } catch (Throwable e) {
+                    System.err.println("[FzClient] Billiards: the computer could not decide: " + e);
+                }
+                t.done = true;
+            }, "FzClient-BilliardCpu");
+            th.setDaemon(true);
+            th.setPriority(Thread.MIN_PRIORITY);
+            th.start();
+            return t;
+        }
+    }
+
     private static void clearCpuPlan() {
+        cpuThought = null;
         cpuPendingShot = null;
         cpuPendingPlace = null;
         cpuPendingKey = null;
         cpuAimSent = false;
     }
 
-    private static void planCpuMove(String key) {
+    private static void planCpuMove(String key, Thought thought) {
         double fromX, fromZ, dirX, dirZ;
         cpuStageTicks = 0;
         cpuAimSent = false;
         cpuPendingKey = key;
         if (game.getState() == BilliardGame.State.BALL_IN_HAND) {
-            cpuPendingPlace = ai.choosePlace(game);
+            cpuPendingPlace = thought.place != null ? thought.place : new BilliardAI.Place(1.5, 1.5);
             fromX = cpuPendingPlace.x;
             fromZ = cpuPendingPlace.z;
             dirX = fromX - 3.0;
             dirZ = fromZ - 1.5;
         } else {
-            cpuPendingShot = ai.chooseShot(game);
+            cpuPendingShot = thought.shot != null ? thought.shot : new BilliardAI.Shot(1.0, 0.0, 0.5);
             BilliardGame.Ball cue = game.getCueBall();
             fromX = cue.x;
             fromZ = cue.z;

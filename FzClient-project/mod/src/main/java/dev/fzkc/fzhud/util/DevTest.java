@@ -29,6 +29,9 @@ public class DevTest {
 
     @SubscribeEvent
     public void onRender(TickEvent.RenderTickEvent event) {
+        if (event.phase == TickEvent.Phase.START) SpikeTrace.frame();   // -Dfzclient.spikes=<ms>
+        if ("lightcheck".equals(MODE)) LightCheckTest.frame(event);
+        if ("soundqueue".equals(MODE)) SoundQueueTest.frame(event);
         if (event.phase == TickEvent.Phase.START && "chunks".equals(MODE)) ChunkBench.frame();
         if (event.phase == TickEvent.Phase.START && "perfprof".equals(MODE)) PerfScene.frame(event.renderTickTime);
         if ("itemcache".equals(MODE)) ItemCacheTest.frame(event);
@@ -40,6 +43,7 @@ public class DevTest {
 
     @SubscribeEvent
     public void onTick(TickEvent.ClientTickEvent event) {
+        if (event.phase == TickEvent.Phase.START && "perfprof".equals(MODE)) PerfScene.tickStart();
         if (event.phase != TickEvent.Phase.END) return;
         Minecraft mc = Minecraft.getMinecraft();
         int t = ++ticks;
@@ -127,6 +131,13 @@ public class DevTest {
         else if ("romajiin".equals(MODE)) romajiIn(mc, w);
         else if ("chunks".equals(MODE)) ChunkBench.tick(mc, w);
         else if ("perfprof".equals(MODE)) PerfScene.tick(mc, w);   // the Bed Wars-like frame-time scene (-Dfzclient.perfvar)
+        else if ("fontpages".equals(MODE)) FontPagesTest.tick(mc, w);   // letter pictures read ahead: the same as the game's own
+        else if ("glowsign".equals(MODE)) GlowSignTest.tick(mc, w);   // text on a sign with a glowing picture (OptiFine draws it twice)
+        else if ("bigpictures".equals(MODE)) BigPicturesTest.tick(mc, w);   // big pictures, moving capes and CPU numbers got in the background
+        else if ("lookfix".equals(MODE)) LookFixTest.tick(mc, w);   // small differences from the game's own look
+        else if ("waits".equals(MODE)) WaitsTest.tick(mc, w);   // files, skins, pets, music helpers: nothing holds up the game's thread
+        else if ("coslook".equals(MODE)) CosLookTest.tick(mc, w);   // pictures of the player with a cape: Cosmetics page, title screen, module page
+        else if ("chunkgrid".equals(MODE)) ChunkGridTest.tick(mc, w);   // the grid of chunk objects of a new world: the same, but faster
         else if ("itemcache".equals(MODE)) ItemCacheTest.tick(mc, w);   // item vertex cache: the same picture with and without
         else if ("vc".equals(MODE)) vc(mc, w);
         else if ("badge".equals(MODE)) badge(mc, w);
@@ -156,6 +167,8 @@ public class DevTest {
         else if ("nametaglook".equals(MODE)) NametagLookTest.tick(mc, w);   // nametags: pictures of each look (standing, sneaking, behind a wall)
         else if ("hitchwatch".equals(MODE)) HitchWatchTest.tick(mc, w);   // the hitch recorder: made-up stalls are logged with the right method
         else if ("lobbyhitch".equals(MODE)) LobbyHitchTest.tick(mc, w);   // a crowded Hypixel lobby (no network): frame times, hitch log, sampler
+        else if ("itemshader".equals(MODE)) ItemCacheTest.shaderTick(mc, w);   // a shader pack switched on and off in the world
+        else if ("names".equals(MODE)) EntityNamesTest.tick(mc, w);   // hologram names kept by EntityNames = the game's own
         else if ("decor".equals(MODE)) DecorTest.tick(mc, w);   // 1500 decorative armor stands: frame time per kind
         else if ("romajidict".equals(MODE)) RomajiDictTest.tick(mc, w);   // the romaji conversion's own dictionary (Google stubbed)
         else if ("hychat".equals(MODE)) HyChatTest.tick(mc, w);
@@ -163,6 +176,7 @@ public class DevTest {
         else if ("mellowgap".equals(MODE)) MellowGapTest.tick(mc, w);   // the features added after comparing with Mellow
         else if ("startlist".equals(MODE)) StartListTest.tick(mc, w);   // the game start list: late teams, Duels, no teams, tags without stats
         else if ("pcallout".equals(MODE)) PartyCalloutTest.tick(mc, w);   // party callout: one team named in party chat at made-up Bed Wars starts
+        else if ("recruitstats".equals(MODE)) RecruitStatsTest.tick(mc, w);   // recruit pickup: limits on stars, FKDR and WLR
         else if ("settingslook".equals(MODE)) SettingsLookTest.tick(mc, w);   // pictures of the settings screen and the module grid
         else if ("splitmig".equals(MODE)) SplitMigrationTest.tick(mc, w);   // Chat / Overlay split: saved values, old preset codes, module switches
         else if ("relayout".equals(MODE)) RelayoutTest.tick(mc, w);   // the 2.0.9 module list: old config files and share codes moved by Relayout
@@ -2165,7 +2179,7 @@ public class DevTest {
         if (w == 260) mc.shutdown();
     }
 
-    private static void shot(Minecraft mc, String name) {
+    static void shot(Minecraft mc, String name) {
         net.minecraft.util.ScreenShotHelper.saveScreenshot(mc.mcDataDir, name + ".png", mc.displayWidth, mc.displayHeight, mc.getFramebuffer());
         LOG.info("shot " + name);
     }
