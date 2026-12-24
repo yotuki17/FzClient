@@ -138,6 +138,7 @@ public class DevTest {
         else if ("waits".equals(MODE)) WaitsTest.tick(mc, w);   // files, skins, pets, music helpers: nothing holds up the game's thread
         else if ("coslook".equals(MODE)) CosLookTest.tick(mc, w);   // pictures of the player with a cape: Cosmetics page, title screen, module page
         else if ("chunkgrid".equals(MODE)) ChunkGridTest.tick(mc, w);   // the grid of chunk objects of a new world: the same, but faster
+        else if ("terrainguard".equals(MODE)) TerrainGuardTest.tick(mc, w);   // no "OpenGL Error: 1281" in chat: hidden leaves, terrain of a world that is gone
         else if ("itemcache".equals(MODE)) ItemCacheTest.tick(mc, w);   // item vertex cache: the same picture with and without
         else if ("vc".equals(MODE)) vc(mc, w);
         else if ("badge".equals(MODE)) badge(mc, w);

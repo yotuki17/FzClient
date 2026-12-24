@@ -108,6 +108,13 @@
   - feature/Nametags・Levelhead：持ち物画面の自分の上には名前を出さない。
 - 開発用テスト：recruitstats、fontpages、bigpictures、chunkgrid、soundqueue、lightcheck、names、itemshader、glowsign、coslook、waits、lookfix。`-Dfzclient.spikes=5.5` で遅いフレームの原因を書く（util/SpikeTrace）。
 
+### チャットの「OpenGL Error: 1281」（2.1.3）
+- util/TerrainGuard：OptiFine の Render Regions がオンのとき、地形のかたまり（RenderChunk）の多くが 1 つの大きなバッファを分け合う。そこでグラボが断る頼みごとが 2 種類あり、OptiFine がチャットに「OpenGL Error: 1281 (Invalid value)」と出していた。ランチャーの OptiFine のおすすめ設定（1.0.10〜）が Render Regions をオンにするので、それを使った人に出る。設定はそのままで、どちらも OptiFine に渡る前にゲーム側のクラスで止める。見た目は同じ。OptiFine のクラスには触らない。
+  - ワールドを移動した直後：前のワールドの地形が遅れて出来上がり、もう消したバッファに書こうとしていた（場所が足りないと新しいバッファまで作り、誰も消さなかった）。捨てた RenderChunk（deleteGlResources）のデータは受け取らない（mixin/MixinRenderChunk・MixinVertexBuffer）。
+  - 「木：スマート」（ofTrees:4）で、中の葉がお互いを全部隠しているかたまり：「葉の層あり」の印だけが付いて頂点は 0 個、置き場所は -1。見えている間は毎フレーム断られていた。最後に受け取ったデータが空で、自分のバッファを持たないもの（glBufferId < 0）は描かない（mixin/MixinVboRenderList）。
+  - 描くかどうかは VboRenderList の @Redirect で聞く。1 フレームに何千回も通る所なので、通るたびに CallbackInfo を作る @Inject を VertexBuffer.drawArrays に入れるのはやめた（JIT が消してくれるとは限らない）。priority 500：同じ所を書き換えるほかの MOD がいたら、そちらを優先する。
+- 開発用テスト：terrainguard（葉を詰めた石の箱で再現する。直しを外すと失敗することを確認済み）。
+
 ## ランチャー
 - MOD の自動更新（GitHub Releases の fzclient.json / fzclient.jar）、ランチャー自体の自動更新（electron-updater）。
 - MOD ページ：Modrinth と CurseForge から検索・インストール・自動更新。Forge 1.8.9 で動かないもの（全バージョン対応とうたうだけのものも）は出さない。

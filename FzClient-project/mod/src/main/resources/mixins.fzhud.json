@@ -34,6 +34,7 @@
     "MixinViewFrustum",
     "MixinVertexBuffer",
     "MixinRenderChunk",
+    "MixinVboRenderList",
     "MixinTextureManager",
     "MixinTileEntityRendererDispatcher",
     "MixinEffectRenderer",

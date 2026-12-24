@@ -186,6 +186,7 @@ const EN = {
   'キャンセル': 'Cancel',
   '{0} の Discord 連携を解除しました': 'Unlinked {0} from Discord',
   '解除できませんでした。少ししてからもう一度試してね': 'Could not unlink. Please try again in a moment',
+  '修正：チャットに「OpenGL Error: 1281」が出る問題': 'Fixed: "OpenGL Error: 1281" showing up in chat',
   'NEW：募集を星・FKDR・WLR で絞り込み': 'NEW: Recruit Pickup limits for stars, FKDR and WLR',
   '修正：ワールド移動でカクつく問題（シェーダーなし）': 'Fixed: Stutter when changing worlds (without shaders)',
   '修正：初めての音・文字・絵画でカクつく問題': 'Fixed: Stutter when a sound, letter or painting shows up for the first time',
