@@ -142,7 +142,7 @@ public final class Presets {
                     header(entries, id, ((dev.fzkc.fzhud.config.BoolSetting) st).value ? T_TRUE : T_FALSE);
                 } else if (st instanceof dev.fzkc.fzhud.config.ChoiceSetting) {
                     header(entries, id, T_NUM);
-                    varint(entries, ((dev.fzkc.fzhud.config.ChoiceSetting) st).index);
+                    varint(entries, ((dev.fzkc.fzhud.config.ChoiceSetting) st).saved());
                 } else if (st instanceof dev.fzkc.fzhud.config.SliderSetting) {
                     dev.fzkc.fzhud.config.SliderSetting sl = (dev.fzkc.fzhud.config.SliderSetting) st;
                     header(entries, id, T_NUM);

@@ -19,7 +19,8 @@ import java.util.function.Consumer;
 /**
  * Fetches player stats in the background and keeps them for a while.
  * Sources (chosen in the Overlay settings, one for games and one for lobbies): the official Hypixel API (key,
- * every game), Urchin's copy of it (Coral key with the Hypixel or Player Data permission), Bedlify's cache of it (no key) or Bordic's public cache (no key, Bed Wars / Duels / SkyWars).
+ * every game), Urchin's copy of it (Coral key with the Hypixel or Player Data permission) or Bordic's public cache
+ * (no key, Bed Wars / Duels / SkyWars).
  * When the chosen one cannot answer, Bordic does. Many players at once go to Bordic in one request.
  */
 public final class StatsApi {
@@ -50,19 +51,16 @@ public final class StatsApi {
 
     /** Where stats come from (the order of the choices in the settings). */
     enum Source {
-        HYPIXEL("Hypixel"), BORDIC("Bordic"), BEDLIFY("Bedlify"), URCHIN("Urchin");
+        HYPIXEL("Hypixel"), BORDIC("Bordic"), URCHIN("Urchin");
         final String label;
 
         Source(String label) { this.label = label; }
 
-        /** How complete the data is: Hypixel, Bedlify and Urchin know every game, Bordic only a few. */
+        /** How complete the data is: Hypixel and Urchin know every game, Bordic only a few. */
         int rank() { return this == BORDIC ? 0 : 1; }
 
         static int rankOf(String label) { return "Bordic".equals(label) ? 0 : 1; }
     }
-
-    /** Bedlify did not answer: use Bordic until this time. */
-    private static volatile long bedlifyPausedUntil;
 
     /** The source chosen for where you are now (lobby or game). */
     static Source chosen(boolean forCommand) {
@@ -74,9 +72,7 @@ public final class StatsApi {
     /** The source that will really be asked (the chosen one, unless it has no key or is paused). */
     static Source effective(boolean forCommand) {
         Source s = chosen(forCommand);
-        long now = System.currentTimeMillis();
         if (s == Source.HYPIXEL && !useHypixel()) return Source.BORDIC;
-        if (s == Source.BEDLIFY && now < bedlifyPausedUntil) return Source.BORDIC;
         if (s == Source.URCHIN && !useUrchin()) return Source.BORDIC;
         return s;
     }
@@ -154,7 +150,7 @@ public final class StatsApi {
     }
 
     /**
-     * /pv: fetches this one player again now, past the cache (and past Bordic's or Bedlify's copy when a key is set
+     * /pv: fetches this one player again now, past the cache (and past Bordic's copy when a key is set
      * and "Bordic fresh" is on). The answer goes into the cache, so the overlay shows it too. On the game thread,
      * done gets the data and null, or, when the refresh failed, the older cached copy and why; failed is called only
      * when there is nothing to show.
@@ -280,7 +276,7 @@ public final class StatsApi {
     private static Source freshSource(long now, boolean force) {
         if (chosen(true) == Source.HYPIXEL && pvHypixel(force)) return Source.HYPIXEL;
         Source s = effective(true);
-        if ((s == Source.BORDIC || s == Source.BEDLIFY) && Modules.statsBordicFresh.get()) {
+        if (s == Source.BORDIC && Modules.statsBordicFresh.get()) {
             Source k = pvHypixel(force) ? Source.HYPIXEL : useUrchin() ? Source.URCHIN : null;
             // shares the 30 a minute of the Bordic top-ups, well inside the key's limit
             if (k != null && topUpBudget(now)) return k;
@@ -401,7 +397,6 @@ public final class StatsApi {
         hypixelReserveUntil = 0;
         hypixelRefused = false;
         hypixelProblem = null;
-        bedlifyPausedUntil = 0;
         urchinPausedUntil = 0;
         urchinProblem = null;
         Guilds.refresh();
@@ -653,23 +648,6 @@ public final class StatsApi {
                 }
             } catch (Exception ignored) {
                 // fall through to Bordic
-            }
-        }
-        if (src == Source.BEDLIFY && System.currentTimeMillis() > bedlifyPausedUntil) {
-            try {
-                String body = Http.get("Bedlify", "https://api.bedlify.xyz/v1/player/cache?uuid=" + hex, null, null);
-                JsonObject o = Slim.parse(body);
-                if (!o.has("player") && o.has("stats")) {
-                    // answered with the player object itself
-                    JsonObject wrap = new JsonObject();
-                    wrap.add("player", o);
-                    o = wrap;
-                }
-                accept(id, name, e, o, "Bedlify");
-                return;
-            } catch (Exception ignored) {
-                // Bedlify is down or slow: Bordic for a while
-                bedlifyPausedUntil = System.currentTimeMillis() + 5 * 60_000L;
             }
         }
         try {

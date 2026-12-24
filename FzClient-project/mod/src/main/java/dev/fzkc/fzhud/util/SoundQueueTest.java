@@ -45,7 +45,7 @@ public final class SoundQueueTest {
     private static final List<ResourceLocation> events = new ArrayList<ResourceLocation>();
     private static int next;
     private static long waitMax, waitSum;
-    private static int waits, slow;
+    private static int waits, slow, opened;
     private static final List<ISound> played = new ArrayList<ISound>();
 
     private static void check(String what, boolean ok) {
@@ -164,6 +164,8 @@ public final class SoundQueueTest {
             Collections.shuffle(events, new Random(3));
             check("sounds to play: " + events.size(), events.size() > 150);
             check("the sound system has a queue", hasQueue(mc));
+            opened = SoundStart.count;
+            check("its output was opened by SoundStart (" + opened + "x)", opened > 0);
             same(mc);
             next(1);
         } else if (phase == 1 || phase == 2) {
@@ -263,6 +265,7 @@ public final class SoundQueueTest {
             boolean loaded = (Boolean) get(manager(mc), SoundManager.class, "loaded", "field_148617_f");
             if (!loaded && inPhase < 8000) return;
             check("new sound system started", loaded);
+            check("and its output opened by SoundStart too", SoundStart.count > opened);
             next(8);
         } else if (phase == 8) {
             if (inPhase == 1) {

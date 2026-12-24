@@ -186,6 +186,8 @@ const EN = {
   'キャンセル': 'Cancel',
   '{0} の Discord 連携を解除しました': 'Unlinked {0} from Discord',
   '解除できませんでした。少ししてからもう一度試してね': 'Could not unlink. Please try again in a moment',
+  '修正：起動中やリソースパックの読み込みで、まれに落ちる問題': 'Fixed: rare crash while starting or loading resource packs',
+  '変更：統計の取得元から Bedlify を削除（API に接続できないため）': 'Changed: removed Bedlify from the stats sources (its API does not answer)',
   '修正：チャットに「OpenGL Error: 1281」が出る問題': 'Fixed: "OpenGL Error: 1281" showing up in chat',
   'NEW：募集を星・FKDR・WLR で絞り込み': 'NEW: Recruit Pickup limits for stars, FKDR and WLR',
   '修正：ワールド移動でカクつく問題（シェーダーなし）': 'Fixed: Stutter when changing worlds (without shaders)',

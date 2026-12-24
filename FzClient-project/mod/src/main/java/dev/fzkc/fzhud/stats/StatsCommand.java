@@ -242,7 +242,7 @@ public class StatsCommand extends CommandBase {
             // Bordic keeps only a few per-mode numbers (no wins): a card full of "?" helps nobody
             if (m.isEmpty() || "Bordic".equals(d.source) && !m.containsKey("w")) {
                 if ("Bordic".equals(d.source)) {
-                    return new View(none, "§e" + Lang.t("モード別の統計は Bordic にありません（Stats Overlay → データ・API で Hypixel API か Bedlify に）"), null);
+                    return new View(none, "§e" + Lang.t("モード別の統計は Bordic にありません。Stats Overlay → データ・API に Hypixel API キーを入れると見られます"), null);
                 }
                 return new View(none, "§7" + Lang.t("このモードの記録がありません"), null);
             }
@@ -256,7 +256,7 @@ public class StatsCommand extends CommandBase {
         Map<String, Long> now = WsEstimate.with(d, game, null, d.of(game), true);
         if (now.isEmpty()) {
             if ("Bordic".equals(d.source) && game != Game.BEDWARS && game != Game.DUELS) {
-                return new View(none, "§e" + Lang.t("このゲームの統計は Bordic にありません（Stats Overlay → データ・API で Hypixel API か Bedlify に）"), null);
+                return new View(none, "§e" + Lang.t("このゲームの統計は Bordic にありません。Stats Overlay → データ・API に Hypixel API キーを入れると見られます"), null);
             }
             return new View(none, "§7" + Lang.t("このゲームの記録がありません"), null);
         }

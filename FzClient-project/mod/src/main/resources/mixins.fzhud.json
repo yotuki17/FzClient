@@ -27,6 +27,7 @@
     "MixinReloadListeners",
     "MixinSoundHandler",
     "MixinSoundSystem",
+    "MixinSoundStart",
     "MixinEntityArmorStand",
     "MixinRenderName",
     "MixinWorldLight",

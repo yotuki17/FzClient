@@ -8,6 +8,7 @@ import com.google.gson.JsonPrimitive;
 import dev.fzkc.fzhud.Config;
 import dev.fzkc.fzhud.FzHud;
 import dev.fzkc.fzhud.Modules;
+import dev.fzkc.fzhud.config.ChoiceSetting;
 import dev.fzkc.fzhud.config.Module;
 import dev.fzkc.fzhud.config.Setting;
 import dev.fzkc.fzhud.config.SliderSetting;
@@ -35,7 +36,9 @@ import java.util.Set;
  *       line; a second run changes nothing; a version 4 file is left alone; what save() would write;</li>
  *   <li>share codes: hand-made FZ2 codes with the old names (with and without the split mark, and one with the new
  *       layout mark), an FZ1 code, and an export / parse / apply round trip;</li>
- *   <li>no two names share a hash in the code table, and every moved slider has the same range as before.</li>
+ *   <li>no two names share a hash in the code table, and every moved slider has the same range as before;</li>
+ *   <li>a choice that lost an option (ChoiceSetting.removed): the stats source without Bedlify reads every old number
+ *       and writes numbers 2.1.3 reads the same.</li>
  * </ul>
  * Every module and setting is put back afterwards. Logs "relayout PASS/FAIL ..." lines, then "relayout done fails=N".
  */
@@ -70,6 +73,7 @@ public final class RelayoutTest {
             hashes();
             sliderSpecs();
             tagStyleCases();
+            sourceCases();
         } catch (Throwable t) {
             LOG.error("relayout FAIL (exception)", t);
             fail++;
@@ -722,6 +726,65 @@ public final class RelayoutTest {
         check("tags round trip: has the mark", codeHashes(code).contains(Presets.hash21(Presets.TAGSTYLE_MARK)), "");
         ok = load(code);
         check("tags round trip: latest kept", ok && Modules.tagStyle.get() == 0 && Math.abs(Modules.tagOpacity.get() - 50) < 1e-4, Modules.tagStyle.get());
+    }
+
+    // ------------------------------------------------------------------ an option taken out of a choice (ChoiceSetting.removed)
+
+    /** The stats sources lost Bedlify (number 2) after 2.1.3: that number is Bordic now, and Urchin keeps its 3. */
+    private static void sourceCases() throws Exception {
+        // the number 2.1.3 and older wrote, the option it must be now, the number written now
+        int[][] want = {{0, 0, 0}, {1, 1, 1}, {2, 1, 1}, {3, 2, 3}};
+        String[] names = {"Hypixel", "Bordic", "Urchin"};
+        Object[] sources = Class.forName("dev.fzkc.fzhud.stats.StatsApi$Source").getEnumConstants();
+        for (ChoiceSetting s : new ChoiceSetting[]{Modules.statsSource, Modules.statsLobbySource}) {
+            boolean order = s.options.length == names.length && sources.length == names.length;
+            for (int i = 0; order && i < names.length; i++) {
+                order = s.options[i].startsWith(names[i]) && sources[i].toString().equalsIgnoreCase(names[i]);
+            }
+            check("source " + s.key + ": Hypixel, Bordic, Urchin, as in StatsApi", order, java.util.Arrays.toString(s.options) + " " + java.util.Arrays.toString(sources));
+            for (int[] w : want) {
+                String what = "source " + s.key + " " + w[0] + " -> " + names[w[1]];
+                loadLive(json("{\"playerstats\":{\"enabled\":true,\"settings\":{\"" + s.key + "\":" + w[0] + "}}}"), new JsonObject());
+                JsonElement again = sv(Config.snapshot().getAsJsonObject("modules"), "playerstats", "settings", s.key);
+                check(what + " (config file, saved as " + w[2] + ")", s.get() == w[1] && again.getAsInt() == w[2], s.get() + ", saved " + again);
+                s.reset();
+                boolean ok = load(new Code(true, true).add(Presets.TAGSTYLE_MARK, T_ON).num("playerstats." + s.key, w[0]).build());
+                check(what + " (FZ2 code)", ok && s.get() == w[1], s.get());
+                s.reset();
+                ok = load(fz1Code("{\"v\":1,\"m\":{\"playerstats\":{\"s\":{\"" + s.key + "\":" + w[0] + "}}}}"));
+                check(what + " (FZ1 code)", ok && s.get() == w[1], s.get());
+            }
+            // a number no version ever wrote is ignored
+            for (int odd : new int[]{4, 99, -1}) {
+                s.reset();
+                s.load(new JsonPrimitive(odd));
+                check("source " + s.key + ": " + odd + " ignored", s.get() == s.def, s.get());
+            }
+        }
+        // a code made now: 2.1.3 finds Urchin under 3, and it comes back as Urchin
+        Modules.statsSource.index = Modules.statsLobbySource.index = 2;
+        String code = Presets.export();
+        JsonObject m = Presets.parse(code).getAsJsonObject("m");
+        check("source: Urchin leaves in a code as 3", numIs(m, "playerstats", "s", "source", 3) && numIs(m, "playerstats", "s", "lobbysource", 3), obj(m, "playerstats"));
+        boolean ok = load(code);
+        check("source: Urchin comes back from it", ok && Modules.statsSource.get() == 2 && Modules.statsLobbySource.get() == 2, Modules.statsSource.display());
+        // a choice that lost nothing is saved as before
+        int style = Modules.statsTabStyle.index;
+        Modules.statsTabStyle.index = 2;
+        check("source: other choices keep their numbers", Modules.statsTabStyle.save().getAsInt() == 2, Modules.statsTabStyle.save());
+        Modules.statsTabStyle.index = style;
+    }
+
+    /** An FZ1 code (the first format: JSON, deflated). */
+    private static String fz1Code(String js) {
+        java.util.zip.Deflater def = new java.util.zip.Deflater(9, true);
+        def.setInput(js.getBytes(StandardCharsets.UTF_8));
+        def.finish();
+        ByteArrayOutputStream z = new ByteArrayOutputStream();
+        byte[] buf = new byte[1024];
+        while (!def.finished()) z.write(buf, 0, def.deflate(buf));
+        def.end();
+        return Presets.PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(z.toByteArray());
     }
 
     // ------------------------------------------------------------------ hash collisions, slider ranges (risks 3 and 4)

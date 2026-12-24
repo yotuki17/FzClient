@@ -946,13 +946,13 @@ Coral（Urchin）	Coral (Urchin)
 スキンで調べる	By skin
 数字で調べる	By numbers
 タブとチャットに統計とタグを表示・/fzstats で詳しい統計・デニック	Stats and tags in the tab list and chat, detailed stats with /fzstats, denick
-このゲームの統計は Bordic にありません（Stats Overlay → データ・API で Hypixel API か Bedlify に）	Bordic has no stats for this game (Stats Overlay → Data & API: pick Hypixel API or Bedlify)
+このゲームの統計は Bordic にありません。Stats Overlay → データ・API に Hypixel API キーを入れると見られます	Bordic has no stats for this game. To see them, enter a Hypixel API key in Stats Overlay → Data & API
 タブとチャットに統計とタグを表示・/pv で詳しい統計・デニック	Stats and tags in the tab list and chat, detailed stats with /pv, denick
 /pv コマンド	/pv command
 /pv の表示	Show /pv in
 画面	Window
 名前を入力して Enter	Name, then Enter
-モード別の統計は Bordic にありません（Stats Overlay → データ・API で Hypixel API か Bedlify に）	Bordic has no per-mode stats (Stats Overlay → Data & API: pick Hypixel API or Bedlify)
+モード別の統計は Bordic にありません。Stats Overlay → データ・API に Hypixel API キーを入れると見られます	Bordic has no per-mode stats. To see them, enter a Hypixel API key in Stats Overlay → Data & API
 このモードの記録がありません	No record for this mode
 今日・今週・今月の数字は Overall だけです	Today / this week / this month is only for Overall
 {0} 分前	{0} min ago
