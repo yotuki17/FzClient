@@ -134,15 +134,14 @@ async function main() {
 
   const variants = [
     ['mojang plain', mojang, ['plain', 0, 0, 0]],
-    ['mojang hold', mojang, ['hold', 400, 0, 0]],
     ['mojang busy plain', mojang, ['plain', 0, 4, 0]],
-    ['mojang busy hold', mojang, ['hold', 400, 4, 0]],
-    ['mojang fullscreen', mojang, ['plain', 0, 0, 1]],
+    ['mojang busy hold', mojang, ['hold', 500, 4, 0]],
+    ['mojang busy quiet', mojang, ['quiet', 0, 4, 0]],
     ['temurin plain', temurin, ['plain', 0, 0, 0]],
-    ['temurin hold', temurin, ['hold', 400, 0, 0]],
     ['temurin busy plain', temurin, ['plain', 0, 4, 0]],
-    ['temurin busy hold', temurin, ['hold', 400, 4, 0]],
-    ['zombies plain', mojang, ['plain', 0, 0, 0], { NSZombieEnabled: 'YES' }],
+    ['temurin busy hold', temurin, ['hold', 500, 4, 0]],
+    ['temurin busy quiet', temurin, ['quiet', 0, 4, 0]],
+    ['mojang fullscreen', mojang, ['plain', 0, 0, 1]],
     ['zombies busy plain', mojang, ['plain', 0, 4, 0], { NSZombieEnabled: 'YES' }],
   ];
   const end = Date.now() + minutes * 60000;
