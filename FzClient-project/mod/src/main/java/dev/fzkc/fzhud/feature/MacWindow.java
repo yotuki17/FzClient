@@ -151,8 +151,8 @@ public final class MacWindow {
     }
 
     /**
-     * ... and it is in fullscreen: OptiFine looks at that once, and makes one more window when the player has chosen a
-     * resolution of his own for it. When it asks again, that window is there.
+     * ... and it is in fullscreen: OptiFine looks at that once, and makes one more window if another resolution is chosen
+     * for it. When it asks again, that window is there.
      */
     public static void inFullscreen() {
         if (windowDone == null) return;
