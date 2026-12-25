@@ -171,7 +171,7 @@ public abstract class MixinMinecraft {
     }
 
     // ... and there nobody changes the finished window: a new macOS ends the game for it. OptiFine does it in
-    // initializeTextures, and again after fullscreen.
+    // initializeTextures, and again after fullscreen; it asks isFullScreen each time before it looks at the window.
 
     @Inject(require = 0, method = "startGame", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/OpenGlHelper;initializeTextures()V"))
@@ -186,13 +186,9 @@ public abstract class MixinMinecraft {
     }
 
     @Inject(require = 0, method = "isFullScreen", at = @At("HEAD"))
-    private void fzhud$macSamples(CallbackInfoReturnable<Boolean> cir) {
+    private void fzhud$macOptiFineAsks(CallbackInfoReturnable<Boolean> cir) {
         MacWindow.tellSamples();
-    }
-
-    @Inject(require = 0, method = "toggleFullscreen", at = @At("RETURN"))
-    private void fzhud$macBackInWindow(CallbackInfo ci) {
-        if (!this.fullscreen) MacWindow.backInWindow();
+        if (!this.fullscreen) MacWindow.inWindow();
     }
 
     // ============================================================

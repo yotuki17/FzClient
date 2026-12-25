@@ -87,10 +87,9 @@ public final class MacWindow {
             level = field(config, "antialiasingLevel");
             int n = option.getInt(settings);
             if (n <= 0) return;
-            windowWithSamples(n);
+            if (windowWithSamples(n)) LOG.info("window with antialiasing " + n + "x");
             option.setInt(settings, 0);
             samples = n;
-            LOG.info("window with antialiasing " + n + "x");
         } catch (Throwable t) {
             LOG.warn("OptiFine may still change the window for its antialiasing: " + t);
         }
@@ -114,8 +113,8 @@ public final class MacWindow {
 
     /** Just after initializeTextures: the rest of what OptiFine does together with changing the window. */
     public static void afterOptiFine() {
-        if (windowDone == null) return;
         tellSamples();
+        if (windowDone == null) return;
         try {
             Display.setVSyncEnabled(settings.enableVsync);
             Display.update();
@@ -125,28 +124,34 @@ public final class MacWindow {
         }
     }
 
-    /** Back from fullscreen (F11): LWJGL has made a new window, OptiFine would change that one too. */
-    public static void backInWindow() {
+    /**
+     * OptiFine asks whether the game is in fullscreen, and it is not: next it looks at the window. After fullscreen (F11)
+     * that is a new one, which it would change again.
+     */
+    public static void inWindow() {
         if (windowDone == null) return;
         try {
             windowDone.setBoolean(null, true);
             fullDone.setBoolean(null, false);   // OptiFine looks at the next fullscreen again (its own resolution)
         } catch (Throwable t) {
-            LOG.warn("back in the window: " + t);
+            windowDone = null;
+            LOG.warn("OptiFine may change the window after fullscreen: " + t);
         }
     }
 
-    /** The same window once more, with n samples per pixel (without them when the graphics card has no such mode). */
-    private static void windowWithSamples(int n) throws LWJGLException {
+    /** The same window once more, with n samples per pixel. False: the graphics card has no such mode, it is without. */
+    private static boolean windowWithSamples(int n) throws LWJGLException {
         DisplayMode mode = Display.getDisplayMode();
         Display.destroy();
         Display.setDisplayMode(mode);
         try {
             Display.create(new PixelFormat().withDepthBits(24).withSamples(n));
+            return true;
         } catch (LWJGLException e) {
             LOG.warn("no window with antialiasing " + n + "x: " + e);
             Display.setDisplayMode(mode);
             Display.create(new PixelFormat().withDepthBits(24));
+            return false;
         }
     }
 

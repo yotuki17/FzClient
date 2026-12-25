@@ -13,9 +13,10 @@ import java.lang.reflect.Field;
 /**
  * Dev check (-Dfzclient.uitest=macwin, no world needed): with OptiFine nobody changes the finished window on a Mac (see
  * feature/MacWindow). LWJGL's note "can be resized" is turned off behind its back; whoever switches it afterwards
- * leaves it on. Looked at after the start and, on a real Mac, after fullscreen and back (-Dfzclient.toggles, 3 times).
- * On other systems with -Dfzclient.macwindow=true. With =false it shows what happens without the guard. Where there is
- * no OptiFine (the test Macs), -Dfzclient.likeoptifine=true plays its part, with a class Config that has its notes.
+ * leaves it on. Looked at after the start, with OptiFine's notes as fullscreen leaves them, and on a real Mac after
+ * fullscreen and back (-Dfzclient.toggles, 3 times). On other systems with -Dfzclient.macwindow=true. With =false it
+ * shows what happens without the guard. Where there is no OptiFine (the test Macs), -Dfzclient.likeoptifine=true plays
+ * its part, with a class Config that has its notes.
  */
 public final class MacWindowTest {
     private MacWindowTest() {}
@@ -24,6 +25,7 @@ public final class MacWindowTest {
     private static final int TOGGLES = Os.MAC ? Integer.getInteger("fzclient.toggles", 3) : 0;
     private static final boolean LIKE_OPTIFINE = Boolean.getBoolean("fzclient.likeoptifine");
     private static Field note;
+    private static boolean noted;
     private static int fails;
 
     /** From now on a switched "can be resized" is noticed. */
@@ -34,13 +36,18 @@ public final class MacWindowTest {
 
     /** What OptiFine does with the finished window, on the same thread and at the same moment. */
     private static void likeOptiFine() {
+        boolean full = Minecraft.getMinecraft().isFullScreen();   // OptiFine asks this first as well
         try {
-            Field done = Class.forName("Config").getDeclaredField("desktopModeChecked");
-            done.setAccessible(true);
-            if (done.getBoolean(null)) {
+            if (full) {
+                fullscreenNotes();
+                return;
+            }
+            if (optiFine("desktopModeChecked").getBoolean(null)) {
                 LOG.info("macwin noted as done: the window is left alone");
                 return;
             }
+            optiFine("desktopModeChecked").setBoolean(null, true);
+            optiFine("fullscreenModeChecked").setBoolean(null, false);
         } catch (ReflectiveOperationException e) {
             LOG.info("macwin no class Config: " + e);
         }
@@ -48,6 +55,18 @@ public final class MacWindowTest {
         Display.setResizable(false);
         Display.setResizable(true);
         LOG.info("macwin the game is still there");
+    }
+
+    /** OptiFine's notes as its first picture in fullscreen leaves them: back in the window it looks at that again. */
+    private static void fullscreenNotes() throws ReflectiveOperationException {
+        optiFine("fullscreenModeChecked").setBoolean(null, true);
+        optiFine("desktopModeChecked").setBoolean(null, false);
+    }
+
+    private static Field optiFine(String name) throws ReflectiveOperationException {
+        Field f = Class.forName("Config").getDeclaredField(name);
+        f.setAccessible(true);
+        return f;
     }
 
     private static void set(boolean v) {
@@ -72,6 +91,17 @@ public final class MacWindowTest {
             check("nobody changed the window at the start", !Display.isResizable());
             set(true);
             samples(mc);
+        } else if (t == 45) {
+            try {
+                fullscreenNotes();
+                noted = true;
+                watch();
+            } catch (ClassNotFoundException e) {
+                LOG.info("macwin no OptiFine, no notes");
+            }
+        } else if (t == 55 && noted) {
+            check("nobody changed the window with the notes of fullscreen", !Display.isResizable());
+            set(true);
         }
         if (t < 60) return;
         int n = (t - 60) / 160, at = (t - 60) % 160;
@@ -85,6 +115,8 @@ public final class MacWindowTest {
         if (at == 0) {
             mc.toggleFullscreen();
             LOG.info("macwin fullscreen " + (n + 1) + ": " + mc.isFullScreen() + " " + mc.displayWidth + "x" + mc.displayHeight);
+        } else if (at == 40) {
+            if (LIKE_OPTIFINE) likeOptiFine();
         } else if (at == 80) {
             mc.toggleFullscreen();
             watch();
@@ -105,7 +137,8 @@ public final class MacWindowTest {
             LOG.info("macwin no OptiFine");
             return;
         }
-        check("antialiasing: option " + option + ", OptiFine " + level + ", window " + GL11.glGetInteger(GL13.GL_SAMPLES),
-                option == level);
+        int window = GL11.glGetInteger(GL13.GL_SAMPLES);
+        check("antialiasing: option " + option + ", OptiFine " + level + ", window " + window,
+                option == level && (level == 0 || window > 0));
     }
 }
