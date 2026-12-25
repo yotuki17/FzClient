@@ -39,8 +39,8 @@ jobs:
           RACE_OUT: ${{ github.workspace }}/out
           RACE_MINUTES: '40'
         run: |
-          npm ci --ignore-scripts
-          node build/macRace.js
+          npm ci
+          npx electron build/macRace.js
 
       - name: Keep the logs
         if: always()

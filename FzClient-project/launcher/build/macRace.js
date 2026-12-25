@@ -1,7 +1,8 @@
 'use strict';
 // CI only (.github/workflows/mac-race.yml), never part of the launcher that ships.
 // Opens the game's window on a Mac over and over, each time in a new Java, and counts how often that ends in a crash.
-//   node build/macRace.js        RACE_OUT (folder), RACE_MINUTES
+//   npx electron build/macRace.js        RACE_OUT (folder), RACE_MINUTES
+const { app } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -153,4 +154,9 @@ async function main() {
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '```\n' + lines.slice(-40).join('\n') + '\n```\n');
 }
 
-main().catch(e => { log('FAILED ' + (e && e.stack || e)); process.exitCode = 1; });
+app.whenReady().then(async () => {
+  try { if (app.dock) app.dock.hide(); } catch { /* not a Mac */ }
+  let code = 0;
+  try { await main(); } catch (e) { code = 1; log('FAILED ' + (e && e.stack || e)); }
+  app.exit(code);
+});
