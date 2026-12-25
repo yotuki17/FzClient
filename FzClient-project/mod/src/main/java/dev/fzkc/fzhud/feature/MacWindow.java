@@ -27,6 +27,8 @@ import java.lang.reflect.Field;
  * whole game for it: "NSWindow geometry should only be modified on the main thread", from LWJGL's nSetResizable. A Mac's
  * window can be resized from the beginning, so OptiFine's note "I have looked at the window" is set before it looks.
  * No code of OptiFine is changed.
+ * <p>
+ * The moment in which a new window is handed to OpenGL has its own class, MacNewWindow.
  */
 public final class MacWindow {
     private MacWindow() {}
@@ -42,6 +44,15 @@ public final class MacWindow {
     /** The game has started (the end of Minecraft.startGame, or the first tick, whichever comes first). */
     public static void started() {
         started = true;
+    }
+
+    /** Just before and just after a call in which a new window is made. */
+    public static void beforeNewWindow() {
+        if (GUARD) MacNewWindow.before();
+    }
+
+    public static void afterNewWindow() {
+        if (GUARD) MacNewWindow.after();
     }
 
     // ---- OptiFine and the finished window
@@ -144,6 +155,7 @@ public final class MacWindow {
         DisplayMode mode = Display.getDisplayMode();
         Display.destroy();
         Display.setDisplayMode(mode);
+        beforeNewWindow();
         try {
             Display.create(new PixelFormat().withDepthBits(24).withSamples(n));
             return true;
@@ -152,6 +164,8 @@ public final class MacWindow {
             Display.setDisplayMode(mode);
             Display.create(new PixelFormat().withDepthBits(24));
             return false;
+        } finally {
+            afterNewWindow();
         }
     }
 

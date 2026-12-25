@@ -1,5 +1,6 @@
 package dev.fzkc.fzhud.util;
 
+import dev.fzkc.fzhud.feature.MacNewWindow;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.settings.GameSettings;
 import org.apache.logging.log4j.LogManager;
@@ -91,6 +92,7 @@ public final class MacWindowTest {
             check("nobody changed the window at the start", !Display.isResizable());
             set(true);
             samples(mc);
+            helped("the start", 1);
         } else if (t == 45) {
             try {
                 fullscreenNotes();
@@ -124,7 +126,18 @@ public final class MacWindowTest {
         } else if (at == 140) {
             check("nobody changed the window after fullscreen " + (n + 1), !Display.isResizable());
             set(true);
+            helped("fullscreen " + (n + 1) + " and back", 4);   // each F11 makes the window twice
         }
+    }
+
+    private static int before;
+
+    /** The main thread stood still for each of the new windows (feature/MacNewWindow). */
+    private static void helped(String what, int windows) {
+        int n = MacNewWindow.held - before;
+        before = MacNewWindow.held;
+        check("the main thread waited for the windows of " + what + ": " + n + " (" + MacNewWindow.missed + " missed)",
+                n >= windows && MacNewWindow.missed == 0);
     }
 
     /** OptiFine's Antialiasing: the option, what OptiFine thinks and what the window really has. */

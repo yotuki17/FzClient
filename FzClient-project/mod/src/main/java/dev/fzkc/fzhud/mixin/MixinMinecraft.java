@@ -84,7 +84,10 @@ public abstract class MixinMinecraft {
             return;
         }
         // a Mac's own fullscreen is already a borderless window over the desktop: keep the game's toggle there
-        if (!Modules.borderless.enabled || !dev.fzkc.fzhud.util.Os.WIN) return;
+        if (!Modules.borderless.enabled || !dev.fzkc.fzhud.util.Os.WIN) {
+            MacWindow.beforeNewWindow();
+            return;
+        }
         ci.cancel();
 
         try {
@@ -162,6 +165,18 @@ public abstract class MixinMinecraft {
         if (!MacWindow.refuseFullscreen()) return;
         this.fullscreen = false;
         if (this.gameSettings != null) this.gameSettings.fullScreen = false;
+    }
+
+    // LWJGL makes a new window at the start (createDisplay) and with F11 (toggleFullscreen): see feature/MacNewWindow
+
+    @Inject(require = 0, method = "createDisplay", at = @At("HEAD"))
+    private void fzhud$macBeforeWindow(CallbackInfo ci) {
+        MacWindow.beforeNewWindow();
+    }
+
+    @Inject(require = 0, method = {"createDisplay", "toggleFullscreen"}, at = @At("RETURN"))
+    private void fzhud$macAfterWindow(CallbackInfo ci) {
+        MacWindow.afterNewWindow();
     }
 
     /** The start is over: from here F11 works as the game does it. */
