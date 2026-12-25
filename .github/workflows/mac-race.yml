@@ -1,0 +1,51 @@
+name: Mac window race
+# Not part of a release. Pushing the branch "mac-race" opens the game's window over and over on real Macs (each time in
+# a new Java, with the same calls as Minecraft 1.8.9) and counts how often macOS ends the program while it is made.
+on:
+  push:
+    branches:
+      - mac-race
+
+permissions:
+  contents: read
+
+jobs:
+  race:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4.1.1
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: FzClient-project/launcher/package-lock.json
+
+      - name: Rosetta 2
+        run: |
+          sw_vers
+          if /usr/bin/arch -x86_64 /usr/bin/true; then echo "Rosetta is installed"; else softwareupdate --install-rosetta --agree-to-license; fi
+
+      - name: Open the window over and over
+        working-directory: FzClient-project/launcher
+        env:
+          RACE_OUT: ${{ github.workspace }}/out
+          RACE_MINUTES: '40'
+        run: |
+          npm ci --ignore-scripts
+          node build/macRace.js
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4.3.0
+        with:
+          name: race-${{ matrix.os }}
+          path: out
+          retention-days: 3
