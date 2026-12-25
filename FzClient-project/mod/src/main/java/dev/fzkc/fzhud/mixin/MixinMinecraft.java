@@ -203,7 +203,8 @@ public abstract class MixinMinecraft {
     @Inject(require = 0, method = "isFullScreen", at = @At("HEAD"))
     private void fzhud$macOptiFineAsks(CallbackInfoReturnable<Boolean> cir) {
         MacWindow.tellSamples();
-        if (!this.fullscreen) MacWindow.inWindow();
+        if (this.fullscreen) MacWindow.inFullscreen();
+        else MacWindow.inWindow();
     }
 
     // ============================================================

@@ -150,6 +150,20 @@ public final class MacWindow {
         }
     }
 
+    /**
+     * ... and it is in fullscreen: OptiFine looks at that once, and makes one more window when the player has chosen a
+     * resolution of his own for it. When it asks again, that window is there.
+     */
+    public static void inFullscreen() {
+        if (windowDone == null) return;
+        try {
+            if (fullDone.getBoolean(null)) afterNewWindow();
+            else beforeNewWindow();
+        } catch (Throwable t) {
+            // that window goes on without help
+        }
+    }
+
     /** The same window once more, with n samples per pixel. False: the graphics card has no such mode, it is without. */
     private static boolean windowWithSamples(int n) throws LWJGLException {
         DisplayMode mode = Display.getDisplayMode();

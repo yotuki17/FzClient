@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit;
  * LWJGL 2 lets the main thread make the window, but gives it to OpenGL on the game's thread
  * (MacOSXContextImplementation.setView). The main thread answers at once and works on the same view, and every now and
  * then both of them give back the same small object: the whole game ends right there, in objc_release under setView. It
- * happens at the start and with F11, which makes the window twice.
+ * happens at the start and with F11 (two new windows on the way into fullscreen, one on the way back).
  * <p>
  * Between the two LWJGL needs a lock: that of GLContext for the first window (loadOpenGLLibrary), that of the context
  * for every later one (ContextGL.makeCurrent). A helper thread takes it, asks the main thread to wait, and gives it
@@ -83,7 +83,8 @@ public final class MacNewWindow extends Thread {
                 return;   // after() lets the main thread go on
             }
             ready.countDown();
-            while (!done) {
+            // another mod may cancel the game's own way into fullscreen after our hook: then nobody says that it is done
+            for (long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20); !done && System.nanoTime() < end; ) {
                 if (!in("nCreateWindow")) {
                     Thread.sleep(1);
                     continue;

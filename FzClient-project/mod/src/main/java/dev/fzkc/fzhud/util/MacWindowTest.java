@@ -5,7 +5,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.settings.GameSettings;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.lwjgl.LWJGLException;
 import org.lwjgl.opengl.Display;
+import org.lwjgl.opengl.DisplayMode;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 
@@ -17,7 +19,8 @@ import java.lang.reflect.Field;
  * leaves it on. Looked at after the start, with OptiFine's notes as fullscreen leaves them, and on a real Mac after
  * fullscreen and back (-Dfzclient.toggles, 3 times). On other systems with -Dfzclient.macwindow=true. With =false it
  * shows what happens without the guard. Where there is no OptiFine (the test Macs), -Dfzclient.likeoptifine=true plays
- * its part, with a class Config that has its notes.
+ * its part, with a class Config that has its notes; -Dfzclient.ownresolution=true: with a resolution of its own for
+ * fullscreen, which is one more window.
  */
 public final class MacWindowTest {
     private MacWindowTest() {}
@@ -41,6 +44,7 @@ public final class MacWindowTest {
         try {
             if (full) {
                 fullscreenNotes();
+                if (Boolean.getBoolean("fzclient.ownresolution")) ownResolution();
                 return;
             }
             if (optiFine("desktopModeChecked").getBoolean(null)) {
@@ -51,11 +55,29 @@ public final class MacWindowTest {
             optiFine("fullscreenModeChecked").setBoolean(null, false);
         } catch (ReflectiveOperationException e) {
             LOG.info("macwin no class Config: " + e);
+        } catch (LWJGLException e) {
+            check("a resolution of its own for fullscreen: " + e, false);
+            return;
         }
         LOG.info("macwin the window is changed the way OptiFine does it");
         Display.setResizable(false);
         Display.setResizable(true);
         LOG.info("macwin the game is still there");
+    }
+
+    private static int own;
+
+    /** OptiFine's "Fullscreen Mode": another resolution than the screen's. */
+    private static void ownResolution() throws LWJGLException {
+        DisplayMode now = Display.getDisplayMode();
+        for (DisplayMode m : Display.getAvailableDisplayModes()) {
+            if (m.getWidth() == now.getWidth() && m.getHeight() == now.getHeight()) continue;
+            Display.setDisplayMode(m);
+            own = 1;
+            LOG.info("macwin its own resolution " + Display.getWidth() + "x" + Display.getHeight());
+            return;
+        }
+        LOG.info("macwin no other resolution on this screen");
     }
 
     /** OptiFine's notes as its first picture in fullscreen leaves them: back in the window it looks at that again. */
@@ -126,7 +148,8 @@ public final class MacWindowTest {
         } else if (at == 140) {
             check("nobody changed the window after fullscreen " + (n + 1), !Display.isResizable());
             set(true);
-            helped("fullscreen " + (n + 1) + " and back", 4);   // each F11 makes the window twice
+            helped("fullscreen " + (n + 1) + " and back", 3 + own);   // going there makes the window twice, coming back once
+            own = 0;
         }
     }
 

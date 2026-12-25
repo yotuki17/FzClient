@@ -92,7 +92,7 @@ jobs:
           echo 'class Config { private static boolean desktopModeChecked, fullscreenModeChecked; private static int antialiasingLevel; }' > "$RUNNER_TEMP/standin/Config.java"
           "$JAVA_HOME_17_arm64/bin/javac" --release 8 -d "$RUNNER_TEMP/standin" "$RUNNER_TEMP/standin/Config.java" || javac --release 8 -d "$RUNNER_TEMP/standin" "$RUNNER_TEMP/standin/Config.java"
           # the test Macs are virtual machines without a graphics card LWJGL accepts: let it use the software one
-          export SMOKE_JVM="-Dorg.lwjgl.opengl.Display.allowSoftwareOpenGL=true -Dfzclient.uitest=macwin -Dfzclient.netguard=true -Dfzclient.likeoptifine=true -Xbootclasspath/a:$RUNNER_TEMP/standin"
+          export SMOKE_JVM="-Dorg.lwjgl.opengl.Display.allowSoftwareOpenGL=true -Dfzclient.uitest=macwin -Dfzclient.netguard=true -Dfzclient.likeoptifine=true -Dfzclient.ownresolution=true -Xbootclasspath/a:$RUNNER_TEMP/standin"
           if [ "${{ matrix.guard }}" = "off" ]; then export SMOKE_JVM="$SMOKE_JVM -Dfzclient.macwindow=false"; fi
           export SMOKE_JAR="$(ls "$RUNNER_TEMP"/jar/*.jar | head -1)"
           ls -la "$SMOKE_JAR"
