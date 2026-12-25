@@ -37,7 +37,7 @@ jobs:
         working-directory: FzClient-project/launcher
         env:
           RACE_OUT: ${{ github.workspace }}/out
-          RACE_MINUTES: '40'
+          RACE_MINUTES: '32'
         run: |
           npm ci
           npx electron build/macRace.js

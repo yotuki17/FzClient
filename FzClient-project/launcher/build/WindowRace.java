@@ -1,7 +1,7 @@
-import java.lang.management.ManagementFactory;
-import java.lang.management.ThreadInfo;
-import java.lang.management.ThreadMXBean;
+import java.lang.reflect.Field;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
 import org.lwjgl.Sys;
 import org.lwjgl.opengl.Display;
 import org.lwjgl.opengl.DisplayMode;
@@ -11,41 +11,75 @@ import org.lwjgl.opengl.PixelFormat;
 
 /**
  * CI only (.github/workflows/mac-race.yml), never part of anything that ships.
- * Makes a window on a Mac with the same calls as Minecraft 1.8.9, draws a few pictures into it and ends.
- *   WindowRace plain|hold|quiet  (milliseconds to hold)  (busy threads)  (how often fullscreen is switched on and off)
- * plain: as the game does it. hold: a fixed pause before OpenGL gets the new window. quiet: until the main thread rests.
+ * Makes windows on a Mac with the same calls as Minecraft 1.8.9, draws a few pictures into each and ends.
+ *   WindowRace plain|park|rest|restpark  loop|toggle  (how often)  (busy threads)
+ * plain: as the game does it. rest: OpenGL gets the new window two seconds later (the main thread has nothing to do
+ * then: the most crashes). park: the main thread stands still while OpenGL gets it. restpark: both.
+ * loop: window made and closed. toggle: fullscreen and back, as F11 does it.
  */
 public class WindowRace {
-    static volatile boolean done;
+    static int windows;
+    static long slowest;
 
     public static void main(String[] a) throws Exception {
-        int wait = Integer.parseInt(a[1]), busy = Integer.parseInt(a[2]), toggles = Integer.parseInt(a[3]);
+        String mode = a[0];
+        boolean toggle = a[1].equals("toggle");
+        int count = Integer.parseInt(a[2]), busy = Integer.parseInt(a[3]);
         for (int i = 0; i < busy; i++) busy();
         Sys.getVersion();
-        Display.setDisplayMode(new DisplayMode(960, 540));
+        DisplayMode small = new DisplayMode(960, 540);
+        Display.setDisplayMode(small);
         Display.setResizable(true);
         Display.setTitle("Minecraft 1.8.9");
-        long t0 = System.nanoTime();
-        if (!a[0].equals("plain")) hold(wait, a[0].equals("quiet"));
-        try {
-            Display.create(new PixelFormat().withDepthBits(24));
-        } finally {
-            done = true;
+        for (int i = 0; i < (toggle ? 1 : count); i++) {
+            next();
+            Guard g = mode.equals("plain") ? null : new Guard(mode, null);
+            if (g != null) g.begin();
+            long t = System.nanoTime();
+            try {
+                Display.create(new PixelFormat().withDepthBits(24));
+            } finally {
+                if (g != null) g.end();
+            }
+            took(t);
+            frames(4);
+            if (!toggle) Display.destroy();
         }
-        long t1 = System.nanoTime();
-        System.out.println("RACE created " + (t1 - t0) / 1000000 + " ms");
-        frames(30);
-        for (int i = 0; i < toggles; i++) {
-            Display.setDisplayMode(Display.getDesktopDisplayMode());
-            Display.setFullscreen(true);
-            frames(30);
-            Display.setDisplayMode(new DisplayMode(960, 540));
-            Display.setFullscreen(false);
-            frames(30);
+        for (int i = 0; toggle && i < count; i++) {
+            for (int full = 1; full >= 0; full--) {
+                next();
+                Guard g = mode.equals("plain") ? null : new Guard(mode, context());
+                if (g != null) g.begin();
+                long t = System.nanoTime();
+                try {
+                    // Minecraft.toggleFullscreen: first the size, then fullscreen (each makes a new window)
+                    Display.setDisplayMode(full == 1 ? Display.getDesktopDisplayMode() : small);
+                    Display.setFullscreen(full == 1);
+                } finally {
+                    if (g != null) g.end();
+                }
+                took(t);
+                frames(6);
+            }
         }
-        System.out.println("RACE ok");
+        System.out.println("RACE ok, slowest " + slowest + " ms, " + Guard.held + " held, " + Guard.missed + " missed, " + Guard.late + " late");
         System.out.flush();
         Runtime.getRuntime().halt(0);
+    }
+
+    private static void next() {
+        System.out.println("RACE n=" + ++windows);
+        System.out.flush();
+    }
+
+    private static void took(long t) {
+        slowest = Math.max(slowest, (System.nanoTime() - t) / 1000000);
+    }
+
+    private static Object context() throws Exception {
+        Field f = Class.forName("org.lwjgl.opengl.DrawableGL").getDeclaredField("context");
+        f.setAccessible(true);
+        return f.get(Display.getDrawable());
     }
 
     private static void frames(int n) throws Exception {
@@ -69,89 +103,112 @@ public class WindowRace {
     }
 
     /**
-     * LWJGL makes the window on the main thread and gives it to OpenGL from this one straight after, while macOS is
-     * still busy showing it. Between the two it needs the lock of GLContext (loadOpenGLLibrary): whoever has that lock
-     * decides when it goes on.
+     * LWJGL lets the main thread make the window and gives it to OpenGL from this one straight after, while macOS is
+     * still busy showing it. Between the two it needs a lock: that of GLContext for the first window
+     * (loadOpenGLLibrary), that of the context for every later one (makeCurrent). Whoever has it decides when it goes on.
      */
-    private static void hold(final int wait, final boolean quiet) throws InterruptedException {
-        final Thread game = Thread.currentThread();
-        final CountDownLatch held = new CountDownLatch(1);
-        Thread t = new Thread("window") {
-            @Override public void run() {
-                synchronized (GLContext.class) {
-                    held.countDown();
-                    long end = System.nanoTime() + 15000000000L;
-                    while (!done && System.nanoTime() < end) {
-                        if (game.getState() == State.BLOCKED && waits(game)) {
-                            if (quiet) rest(); else busyness(wait);
-                            return;
-                        }
-                        pause(2);
+    static final class Guard extends Thread {
+        static int held, missed, late;
+        private final Thread game = Thread.currentThread();
+        private final boolean rest, park;
+        private final Object context;
+        private final CountDownLatch ready = new CountDownLatch(1);
+        private volatile CountDownLatch go;
+        private volatile boolean done;
+
+        Guard(String mode, Object context) {
+            super("window guard");
+            rest = mode.startsWith("rest");
+            park = mode.endsWith("park");
+            this.context = context;
+            setDaemon(true);
+        }
+
+        void begin() throws InterruptedException {
+            start();
+            ready.await();
+        }
+
+        void end() throws InterruptedException {
+            done = true;
+            CountDownLatch l = go;
+            if (l != null) l.countDown();
+            join(3000);
+        }
+
+        @Override public void run() {
+            try {
+                if (context == null) {
+                    synchronized (GLContext.class) {
+                        ready.countDown();
+                        if (reached("loadOpenGLLibrary")) calm(); else missed++;
+                    }
+                    return;
+                }
+                ready.countDown();
+                while (!done) {
+                    if (!at("nCreateWindow")) {
+                        Thread.sleep(1);
+                        continue;
+                    }
+                    synchronized (context) {
+                        if (reached("makeCurrent")) calm(); else missed++;
+                    }
+                    while (!done && at("makeCurrent")) Thread.sleep(1);
+                    CountDownLatch l = go;
+                    if (l != null) l.countDown();
+                }
+            } catch (Throwable t) {
+                System.out.println("RACE guard: " + t);
+            }
+        }
+
+        /** The game's thread waits for the lock in this method. */
+        private boolean reached(String method) throws InterruptedException {
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (!done && System.nanoTime() < end) {
+                if (game.getState() == State.BLOCKED && at(method)) return true;
+                Thread.sleep(1);
+            }
+            return false;
+        }
+
+        private boolean at(String method) {
+            StackTraceElement[] at = game.getStackTrace();
+            for (int i = 0; i < at.length && i < 6; i++) if (at[i].getMethodName().equals(method)) return true;
+            return false;
+        }
+
+        private void calm() throws Exception {
+            held++;
+            if (rest) Thread.sleep(2000);
+            Executor main = park ? mainThread() : null;
+            if (main == null) return;
+            final CountDownLatch parked = new CountDownLatch(1), l = new CountDownLatch(1);
+            go = l;
+            main.execute(new Runnable() {
+                @Override public void run() {
+                    parked.countDown();
+                    try {
+                        if (!l.await(1500, TimeUnit.MILLISECONDS)) late++;
+                    } catch (InterruptedException e) {
+                        // go on
                     }
                 }
+            });
+            if (!parked.await(3, TimeUnit.SECONDS)) System.out.println("RACE the main thread did not come");
+        }
+
+        /** Runs things on the main thread (part of Java 8 on a Mac). */
+        private static Executor mainThread() {
+            try {
+                Class<?> c = Class.forName("com.apple.concurrent.Dispatch");
+                Object d = c.getMethod("getInstance").invoke(null);
+                return d == null ? null : (Executor) c.getMethod("getNonBlockingMainQueueExecutor").invoke(d);
+            } catch (Throwable t) {
+                System.out.println("RACE no main queue: " + t);
+                return null;
             }
-        };
-        t.setDaemon(true);
-        t.start();
-        held.await();
-    }
-
-    /** Waits until the main thread has done nothing for 100 ms (at least 150 ms, at most 2 s). */
-    private static void rest() {
-        ThreadMXBean bean = ManagementFactory.getThreadMXBean();
-        long id = appKit(bean), start = System.nanoTime(), since = start, last = cpu(bean, id);
-        while (true) {
-            pause(10);
-            long now = System.nanoTime(), c = cpu(bean, id);
-            if (c - last > 300000) {
-                last = c;
-                since = now;
-            }
-            if (now - start > 2000000000L || now - start > 150000000L && now - since > 100000000L) break;
-        }
-        System.out.println("RACE rested after " + (System.nanoTime() - start) / 1000000 + " ms, thread " + id);
-    }
-
-    /** The fixed pause, and how much the main thread works in it. */
-    private static void busyness(int wait) {
-        ThreadMXBean bean = ManagementFactory.getThreadMXBean();
-        long id = appKit(bean), start = System.nanoTime(), last = cpu(bean, id);
-        StringBuilder s = new StringBuilder();
-        while (System.nanoTime() - start < wait * 1000000L) {
-            pause(20);
-            long c = cpu(bean, id);
-            s.append(' ').append((c - last) / 100000 / 10.0);
-            last = c;
-        }
-        System.out.println("RACE held, main thread " + id + " worked each 20 ms:" + s);
-    }
-
-    private static long appKit(ThreadMXBean bean) {
-        for (long id : bean.getAllThreadIds()) {
-            ThreadInfo t = bean.getThreadInfo(id);
-            if (t != null && t.getThreadName().startsWith("AppKit")) return id;
-        }
-        return -1;
-    }
-
-    private static long cpu(ThreadMXBean bean, long id) {
-        try {
-            return id < 0 ? 0 : bean.getThreadCpuTime(id);
-        } catch (UnsupportedOperationException e) {
-            return 0;
-        }
-    }
-
-    private static boolean waits(Thread game) {
-        StackTraceElement[] at = game.getStackTrace();
-        return at.length > 0 && at[0].getMethodName().equals("loadOpenGLLibrary");
-    }
-
-    private static void pause(long ms) {
-        try {
-            Thread.sleep(ms);
-        } catch (InterruptedException e) {
-            // go on
         }
     }
 }
