@@ -1,0 +1,107 @@
+name: Mac smoke test
+# Not part of a release. Pushing the branch "mac-smoke-2" builds the mod from this branch and starts the game the way
+# the launcher starts it on real Macs: is the game still there after somebody changed its finished window from the
+# game's thread (what OptiFine HD U M5 does), and does the mod's guard keep that from happening (feature/MacWindow)?
+on:
+  push:
+    branches:
+      - mac-smoke-2
+
+permissions:
+  contents: read
+
+jobs:
+  mod:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4.1.1
+
+      - name: Setup Java
+        uses: actions/setup-java@v4.0.0
+        with:
+          distribution: temurin
+          java-version: |
+            8
+            17
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build mod
+        working-directory: FzClient-project/mod
+        run: |
+          ./gradlew.bat build "-Dorg.gradle.java.home=$JAVA_HOME"
+          ls -la build/libs
+
+      - name: Hand the mod to the Mac tests
+        uses: actions/upload-artifact@v4.3.0
+        with:
+          name: mod-jar
+          path: FzClient-project/mod/build/libs/fzclient-*.jar
+          if-no-files-found: error
+          retention-days: 3
+
+  window:
+    needs: mod
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15]
+        java: [temurin, mojang]
+        guard: ['off', 'on']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4.1.1
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: FzClient-project/launcher/package-lock.json
+
+      - name: Rosetta 2
+        run: |
+          sw_vers
+          if /usr/bin/arch -x86_64 /usr/bin/true; then echo "Rosetta is installed"; else softwareupdate --install-rosetta --agree-to-license; fi
+
+      - name: Get the mod built from this branch
+        uses: actions/download-artifact@v4.1.7
+        with:
+          name: mod-jar
+          path: ${{ runner.temp }}/jar
+
+      - name: Start the game the way the launcher does
+        working-directory: FzClient-project/launcher
+        env:
+          FZ_MOJANG_JAVA: ${{ matrix.java == 'mojang' && '1' || '' }}
+          SMOKE_NAME: guard ${{ matrix.guard }}
+          SMOKE_OUT: ${{ github.workspace }}/out
+          SMOKE_RUNS: '3'
+          SMOKE_SECONDS: '180'
+        run: |
+          npm ci
+          # a stand-in for OptiFine (it may only be downloaded by hand from optifine.net): just the notes it keeps about the window
+          mkdir -p "$RUNNER_TEMP/standin"
+          echo 'class Config { private static boolean desktopModeChecked, fullscreenModeChecked; private static int antialiasingLevel; }' > "$RUNNER_TEMP/standin/Config.java"
+          "$JAVA_HOME_17_arm64/bin/javac" --release 8 -d "$RUNNER_TEMP/standin" "$RUNNER_TEMP/standin/Config.java" || javac --release 8 -d "$RUNNER_TEMP/standin" "$RUNNER_TEMP/standin/Config.java"
+          # the test Macs are virtual machines without a graphics card LWJGL accepts: let it use the software one
+          export SMOKE_JVM="-Dorg.lwjgl.opengl.Display.allowSoftwareOpenGL=true -Dfzclient.uitest=macwin -Dfzclient.netguard=true -Dfzclient.likeoptifine=true -Xbootclasspath/a:$RUNNER_TEMP/standin"
+          if [ "${{ matrix.guard }}" = "off" ]; then export SMOKE_JVM="$SMOKE_JVM -Dfzclient.macwindow=false"; fi
+          export SMOKE_JAR="$(ls "$RUNNER_TEMP"/jar/*.jar | head -1)"
+          ls -la "$SMOKE_JAR"
+          npx electron build/macWindow.js
+
+      - name: Keep the pictures and logs
+        if: always()
+        uses: actions/upload-artifact@v4.3.0
+        with:
+          name: window-${{ matrix.os }}-${{ matrix.java }}-${{ matrix.guard }}
+          path: out
+          retention-days: 3

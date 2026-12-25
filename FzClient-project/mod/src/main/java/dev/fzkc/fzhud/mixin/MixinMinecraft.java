@@ -74,7 +74,7 @@ public abstract class MixinMinecraft {
 
     @Inject(require = 0, method = "toggleFullscreen", at = @At("HEAD"), cancellable = true)
     private void fzhud$borderless(CallbackInfo ci) {
-        // a Mac: not while the game is starting (see "A Mac always starts in its window" below)
+        // a Mac: not while the game is starting (see "The window on a Mac" below)
         if (MacWindow.refuseFullscreen()) {
             if (!this.fullscreen) {
                 this.gameSettings.fullScreen = false;
@@ -149,13 +149,13 @@ public abstract class MixinMinecraft {
     }
 
     // ============================================================
-    // A Mac always starts in its window (feature/MacWindow)
+    // The window on a Mac (feature/MacWindow)
     // ============================================================
 
     /**
-     * Before the window is made: a "--fullscreen" from the launcher is dropped, and so is the fullscreen the game
-     * remembers in options.txt. Forge reads options.txt once more while loading, and the game then calls
-     * toggleFullscreen at the very end of its start: that call is refused in fzhud$borderless above.
+     * It always starts as a window. Before that is made, a "--fullscreen" from the launcher is dropped, and so is
+     * the fullscreen the game remembers in options.txt. Forge reads options.txt once more while loading, and the game
+     * then calls toggleFullscreen at the very end of its start: that call is refused in fzhud$borderless above.
      */
     @Inject(require = 0, method = "setInitialDisplayMode", at = @At("HEAD"))
     private void fzhud$macStartsInWindow(CallbackInfo ci) {
@@ -168,6 +168,31 @@ public abstract class MixinMinecraft {
     @Inject(require = 0, method = "startGame", at = @At("RETURN"))
     private void fzhud$started(CallbackInfo ci) {
         MacWindow.started();
+    }
+
+    // ... and there nobody changes the finished window: a new macOS ends the game for it. OptiFine does it in
+    // initializeTextures, and again after fullscreen.
+
+    @Inject(require = 0, method = "startGame", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/OpenGlHelper;initializeTextures()V"))
+    private void fzhud$macBeforeOptiFine(CallbackInfo ci) {
+        MacWindow.beforeOptiFine(this.gameSettings);
+    }
+
+    @Inject(require = 0, method = "startGame", at = @At(value = "INVOKE", shift = At.Shift.AFTER,
+            target = "Lnet/minecraft/client/renderer/OpenGlHelper;initializeTextures()V"))
+    private void fzhud$macAfterOptiFine(CallbackInfo ci) {
+        MacWindow.afterOptiFine();
+    }
+
+    @Inject(require = 0, method = "isFullScreen", at = @At("HEAD"))
+    private void fzhud$macSamples(CallbackInfoReturnable<Boolean> cir) {
+        MacWindow.tellSamples();
+    }
+
+    @Inject(require = 0, method = "toggleFullscreen", at = @At("RETURN"))
+    private void fzhud$macBackInWindow(CallbackInfo ci) {
+        if (!this.fullscreen) MacWindow.backInWindow();
     }
 
     // ============================================================

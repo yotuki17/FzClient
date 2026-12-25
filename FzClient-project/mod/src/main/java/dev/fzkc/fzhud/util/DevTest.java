@@ -88,6 +88,11 @@ public class DevTest {
             }
             return;
         }
+        if ("macwin".equals(MODE)) {
+            // the window on a Mac (or with -Dfzclient.macwindow=true), no world needed
+            try { MacWindowTest.tick(mc, t); } catch (ReflectiveOperationException e) { LOG.error("macwin FAIL", e); mc.shutdown(); }
+            return;
+        }
         if ("coslink".equals(MODE)) {
             cosLink(mc, t);
             return;
