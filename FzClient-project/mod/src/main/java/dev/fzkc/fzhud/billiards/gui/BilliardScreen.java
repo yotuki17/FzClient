@@ -67,7 +67,7 @@ public abstract class BilliardScreen extends FzScreen {
         String t = Lang.t(title);
         R.text(t, x, y, R.alpha(Ui.accent, o));
         float lx = x + R.width(t) + 6;
-        if (x + w > lx) R.rect(lx, y + 4, x + w - lx, 1, R.alpha(Ui.LINE, o));
+        Ui.sectionLine(lx, y + 4, x + w - lx, Ui.LINE, o);
     }
 
     protected void field(final GuiTextField f, String hint, final float x, final float y, final float w, boolean enabled, float o) {
@@ -88,7 +88,7 @@ public abstract class BilliardScreen extends FzScreen {
         if (sub != null && !sub.isEmpty()) R.text(Ui.trim(sub, w - 120), px + 16, py + 34, R.alpha(Ui.MUTED, o));
         float cw = R.width(Lang.t("閉じる")) + 18;
         button("close", px + w - 12 - cw, py + 12, cw, 18, "閉じる", false, true, mx, my, o, () -> mc.displayGuiScreen(parent));
-        R.rect(px + 16, py + 50, w - 32, 1, R.alpha(Ui.LINE, o));
+        Ui.divider(px + 16, py + 50, w - 32, o);
     }
 
     protected void unfocusAll() {}

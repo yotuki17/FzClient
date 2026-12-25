@@ -7,6 +7,7 @@
 <title>FzClient Launcher</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="clipedit.css">
+<link rel="stylesheet" href="decor.css">
 </head>
 <body style="visibility:hidden">
 <!-- the Discord mark, used by the title bar button and the Discord dialog -->
@@ -94,10 +95,13 @@
     </div>
     <div class="news glass" data-hb="news">
       <b class="news-l">お知らせ</b>
-      <div class="news-h">FzClient 2.1.4</div>
+      <div class="news-h">FzClient 2.1.5</div>
       <ul>
-        <li>修正：起動中やリソースパックの読み込みで、まれに落ちる問題</li>
-        <li>変更：統計の取得元から Bedlify を削除（API に接続できないため）</li>
+        <li>NEW：メニューとランチャーに、月と桜の飾り「夜桜」（設定で消せる）</li>
+        <li>修正：Mac で、起動中や F11 を押したときに落ちる問題</li>
+        <li>修正：全角のカッコ「（」から後ろの文字が、チャットなどで消える問題</li>
+        <li>修正：右下のロゴが、設定の文字やボタンに重なる問題</li>
+        <li>修正：英語の長い文字が、ボタンからはみ出す問題</li>
       </ul>
     </div>
   </section>
@@ -335,6 +339,10 @@
     <div class="set">
       <label>テーマ<small>色・背景・形と文字・ホーム画面の配置を自分で変えられます</small></label>
       <div class="ctl"><button class="btn primary" id="setTheme">カスタマイズ…</button></div>
+    </div>
+    <div class="set">
+      <label>飾り<small>月と桜、雲のふちで画面を飾ります</small></label>
+      <div class="ctl"><button class="sw" id="decorOn" aria-label="飾り"></button></div>
     </div>
     <div class="set">
       <label>言語<small>ランチャーの表示言語</small></label>
@@ -576,6 +584,8 @@
 <script src="i18n.js"></script>
 <script src="theme-custom.js"></script>
 <script src="clipedit.js"></script>
+<script src="decor-art.js"></script>
+<script src="decor.js"></script>
 <script src="app.js"></script>
 <script src="theme-editor.js"></script>
 </body>

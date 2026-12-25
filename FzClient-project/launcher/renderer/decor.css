@@ -1,0 +1,177 @@
+/* The launcher's decoration (設定 → 飾り): cloud-shaped edges, the moon and cherry blossoms. decor.js says how it works.
+   Everything hangs on <html data-decor>: without it the launcher looks exactly as style.css says. */
+
+:root[data-decor] {
+  /* ---------- colours, mixed from the theme's own: every theme gets its blossoms, also one that is being edited
+     shade: wood, leaves and the edge around the petals; bloom: the pale petals; heart: the middle of a blossom */
+  --km-shade: color-mix(in srgb, var(--bg) 86%, var(--cyan));
+  --km-bloom: color-mix(in srgb, var(--cyan) 20%, #fff);
+  --km-heart: color-mix(in srgb, color-mix(in srgb, var(--magenta) 72%, #ff8fc8) 88%, #fff);
+  --km-moon: color-mix(in srgb, var(--cyan) 18%, #fff);
+  --km-sea: color-mix(in srgb, color-mix(in srgb, var(--bg) 70%, var(--cyan)) 23%, transparent);
+  --km-halo: var(--km-moon);
+  --km-rim: transparent;   /* around the knobs: on a light page a white one needs an edge */
+  --km-line: var(--cyan);
+  /* the panels' glass and their edge, from its bright end to the other one; the bars beside the pages' titles */
+  --km-glass: color-mix(in srgb, var(--bg) min(100%, calc(var(--glass-a, 38%) * 1.2)), transparent);
+  --km-hi: rgba(255,255,255,.62); --km-mid: rgba(255,255,255,.26); --km-lo: rgba(255,255,255,.42);
+  --km-far: color-mix(in srgb, var(--cyan) 13%, transparent); --km-far-edge: color-mix(in srgb, var(--cyan) 60%, transparent);
+  /* cards: plain, switched on, under the mouse, chosen; the chosen tab; dialogs */
+  --km-card: color-mix(in srgb, var(--panel) min(100%, calc(var(--card-a, 70%) * 1.43)), transparent);
+  --km-card-edge: color-mix(in srgb, var(--cyan) 28%, rgba(255,255,255,.16));
+  --km-on: color-mix(in srgb, var(--cyan) 12%, var(--km-card));
+  --km-on-edge: color-mix(in srgb, var(--cyan) 65%, transparent);
+  --km-hot-edge: color-mix(in srgb, var(--cyan) 60%, transparent);
+  --km-sel-edge: var(--cyan);
+  --km-tab: color-mix(in srgb, var(--cyan) 26%, transparent); --km-tab-edge: color-mix(in srgb, var(--cyan) 70%, #fff);
+  --km-dialog: var(--dialog); --km-dialog-edge: color-mix(in srgb, var(--cyan) 38%, rgba(255,255,255,.2));
+
+  /* ---------- outlines */
+  .km-hi { stop-color: var(--km-hi); }
+  .km-mid { stop-color: var(--km-mid); }
+  .km-lo { stop-color: var(--km-lo); }
+  .km-svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+  .km-fill { fill: var(--km-glass); }
+  .km-line { fill: none; stroke-width: 1.5; }
+  .km-in { fill: none; stroke: var(--cyan); stroke-width: 1; opacity: .26; }
+
+  /* ---------- behind the page: clouds, branches, petals */
+  .km-back { position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+  .km-back > svg { position: absolute; }
+  .km-probe { display: none; }
+  .km-home, .km-pages, .km-top, .km-petals { position: absolute; inset: 0; }
+  .km-petals { top: var(--tb); overflow: hidden; }   /* they come out from under the title bar */
+  /* a list that is scrolled passes right under the title bar: the spray and the lower bars of the cloud there make room */
+  .km-lowspray { transition: opacity .25s; }
+  .km-bank { height: 100px; mask: linear-gradient(#000 var(--km-cut), transparent calc(var(--km-cut) + 10px)); transition: --km-cut .25s; }
+  .km-scrolled { .km-lowspray { opacity: 0; } .km-bank { --km-cut: 49px; } }
+  .km-home, .km-pages { transition: opacity .25s, display .25s allow-discrete; }
+  body:not([data-page="home"]) .km-home, body[data-page="home"] .km-pages { opacity: 0; display: none; }
+  .km-piece { position: absolute; background-repeat: no-repeat; background-size: 100% 100%; pointer-events: none; }
+
+  /* ---------- the panels of the title bar and the home page: their own box goes, the outline behind them stays */
+  .topnav, .launch, .plate, .news, .topnav .drop { background: none !important; border-color: transparent !important; box-shadow: none !important; backdrop-filter: none; isolation: isolate; }
+  .topnav::before, .launch::before, .plate::before, .news::before { display: none; }
+  .km-edge { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+  .km-edge i { position: absolute; backdrop-filter: blur(16px) saturate(140%); }
+  /* the opening movement lets go of them when it is over: as long as it holds them their glass blurs nothing */
+  :is(.home-left, .home-right, .news), body.free-layout [data-hb] { animation-fill-mode: backwards; }
+  .topnav .drop { border: 0 solid; border-image: var(--km-e-tab); }
+  .topnav .drop::after { left: -5px; right: auto; bottom: -4px; width: 21px; height: 21px; border-radius: 0; box-shadow: none; background-color: transparent; background-size: 100% 100%; }
+
+  /* the parts of an own home layout keep the sizes and places the user gave them */
+  body:not(.free-layout) {
+    .launch { margin-top: 16px; padding: 24px 16px 14px; }
+    .themes { padding: 8px 16px; }
+    .plate { margin-top: 18px; padding: 9px 16px 9px 14px; }
+    .news { margin-top: 8px; padding: 12px 18px 18px; }
+  }
+  .play { border-radius: 0; box-shadow: none; }
+  .play .label { padding-left: 12px; }
+  .play::before { left: 0; right: 12px; top: 0; height: 50%; border-radius: 0; }
+  .play .arrow { border-radius: 50%; margin-right: 6px; color: color-mix(in srgb, var(--magenta) 55%, #1a2030); box-shadow: 0 0 0 1px var(--km-rim), 0 0 16px 2px rgba(255,255,255,.45);
+    background: radial-gradient(circle at 38% 32%, #fff, var(--km-moon) 60%, color-mix(in srgb, var(--km-moon) 80%, #8aa)); }
+  /* the button is cut to its shape, which would cut its focus ring and the line of the outline / glass button styles too */
+  .km-ring, .km-playline { fill: none; stroke: none; }
+  .launch:has(.play:focus-visible) .km-ring { stroke: var(--text); stroke-width: 2; }
+  &:is([data-btn="outline"], [data-btn="glass"]) .km-playline { stroke: var(--cyan); stroke-width: 3; }
+  .themes { border-radius: calc(17px * var(--rk, 1)); }
+  .plate .sw-btn { border-radius: calc(15px * var(--rk, 1)); }
+  .news li { border-radius: calc(16px * var(--rk, 1)); }
+  .big-num > span { opacity: .55; }
+
+  /* ---------- pages: the title with its line, and the moon rising beside it (cut off on the left where there is no room) */
+  .page > h1 { display: flex; align-items: center; column-gap: 8px; white-space: nowrap; }
+  .page > h1::after { content: ""; order: 1; flex: 0 1000 340px; height: 24px; margin-left: 8px; translate: 0 4px; background-repeat: no-repeat;
+    --w: clamp(0px, (100% - 40px) * 99, 24px); background-size: var(--w) 24px, var(--w) 24px, var(--w) 24px, clamp(0px, (100% - 40px) * 99, 340px) 12px; background-position: min(108px, 100%) 50%, min(108px, 100%) 50%, min(108px, 100%) 50%, 0 60%; }
+  .page > h1::before { content: ""; order: 2; flex: 0 1 545px; align-self: stretch; margin: -22px 0 -6px auto; background-repeat: no-repeat;
+    background-size: 214px 58px, 214px 58px, 214px 58px, 244px 244px, 244px 244px, 244px 244px, 490px 44px;
+    background-position: right 253px bottom -1px, right 253px bottom -1px, right 253px bottom -1px, right 258px bottom -126px, right 258px bottom -126px, right 258px bottom -126px, right 7px bottom 0;
+    -webkit-mask: linear-gradient(transparent 0, #000 16px), linear-gradient(90deg, transparent 0, #000 40px); -webkit-mask-composite: source-in; mask-composite: intersect; }
+
+  .page:not(#page-settings) > h1::before { background-size: 214px 58px, 214px 58px, 214px 58px, 490px 44px, 244px 244px, 244px 244px, 244px 244px;
+    background-position: right 253px bottom -1px, right 253px bottom -1px, right 253px bottom -1px, right 7px bottom 0, right 258px bottom -126px, right 258px bottom -126px, right 258px bottom -126px; }
+
+  /* ---------- cards with a stepped corner; a twig lies on it where something is switched on */
+  :is(.page, .modal) :is(.set, .card, .opt, .mr, .res) { background: none !important; box-shadow: none !important; border-color: transparent; border-image: var(--km-e-card); }
+  .page :is(.set, .card, .opt) { position: relative; }
+  .page :is(.card, .opt, .res) { padding: 16px 18px 13px; }
+  .page .set { padding: 15px 18px 13px; }   /* as high as without the decoration: its own switch stays under the mouse */
+  .page .mr { padding: 15px 14px 12px; }
+  .page :is(.set, .card, .opt)::after { content: ""; position: absolute; right: 12px; top: -15px; width: 90px; height: 31px; background-size: 100% 100%; pointer-events: none; opacity: 0; transition: opacity .25s; }
+  .page :is(.set, .card, .opt):where(.fz, :has(.sw.on, .chk input:checked)) { border-image: var(--km-e-card-on); }
+  .page :is(.set, .card, .opt):where(.fz, :has(.sw.on, .chk input:checked))::after { opacity: 1; }
+  .page .opt.changed, .list .card.clickable:hover, .modal .card:not(.dc-acct):hover { border-image: var(--km-e-card-hot); }
+  .list .card.clickable:hover:has(.sw.on):not(.sel) { border-image: var(--km-e-card-on-hot); }
+  .page .list .card.sel, .modal .card.sel { border-image: var(--km-e-card-sel); }
+  .page :is(.sk, .cp) { background: none !important; box-shadow: none !important; border-color: transparent; border-image: var(--km-e-tile); }
+  .page :is(.sk, .cp):hover { border-image: var(--km-e-tile-hot); }
+  .page :is(.sk, .cp).sel { border-image: var(--km-e-tile-sel); }
+  .stage { background: none; isolation: isolate; border-color: transparent; border-image: var(--km-e-card); }
+  .stage::before { content: ""; position: absolute; z-index: -1; inset: 10px 0 0; background: radial-gradient(ellipse at 50% 35%, color-mix(in srgb, var(--cyan) 16%, transparent), transparent 65%); }
+  .stage-top { top: 14px; }
+  /* the top border is as high as the step: what scrolls in a dialog ends below it */
+  .ce-dlg { box-shadow: none; filter: drop-shadow(0 20px 30px rgba(0,0,0,.6)); background: none; border: 1px solid transparent; border-top-width: 11px; padding-top: 8px; border-image: var(--km-e-dialog); }
+  .modal .dialog { box-shadow: none; filter: drop-shadow(0 20px 30px rgba(0,0,0,.6)); background: none; border: 1px solid transparent; border-top-width: 11px; padding-top: 10px; border-image: var(--km-e-dialog); }
+
+  /* ---------- switches and sliders: the knob is a small plain moon */
+  .sw::after { background: radial-gradient(circle at 38% 34%, #fff, var(--km-moon) 58%, color-mix(in srgb, var(--km-moon) 84%, var(--bg))); box-shadow: 0 0 0 1px var(--km-rim); opacity: .62; transition: transform .2s, opacity .2s, box-shadow .2s; }
+  .sw.on::after { opacity: 1; box-shadow: 0 0 0 1px var(--km-rim), 0 0 8px 1px color-mix(in srgb, var(--km-moon) 75%, transparent); }
+  input[type=range] { appearance: none; height: 22px; background: none; }
+  input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(var(--cyan), var(--cyan)) 0 0 / var(--v, 0%) 100% no-repeat, var(--track); }
+  input[type=range]::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%;
+    background: radial-gradient(circle at 38% 34%, #fff, var(--km-moon) 58%, color-mix(in srgb, var(--km-moon) 84%, var(--bg))); box-shadow: 0 0 0 1px var(--km-rim), 0 0 12px 2px color-mix(in srgb, var(--km-moon) 60%, transparent); }
+  input[type=range]:disabled { opacity: .45; }
+
+  /* ---------- movement: only while it can be seen (decor.js: km-rest), never for people who turn motion off */
+  .km-sway { animation: km-sway 11s ease-in-out infinite alternate; }
+  .km-sway2 { animation: km-sway 9s ease-in-out infinite alternate-reverse; }
+  .km-fall { animation: km-fall 30s linear infinite; }
+  .km-rest * { animation-play-state: paused; }
+  &[data-nomotion] .km-back * { animation-play-state: paused; }
+}
+@media (prefers-reduced-motion: reduce) { :root[data-decor] .km-back * { animation-play-state: paused; } }
+@property --km-cut { syntax: "<length>"; inherits: false; initial-value: 100px; }
+@keyframes km-sway { from { transform: rotate(-.6deg); } to { transform: rotate(.6deg); } }
+@keyframes km-fall { 0% { transform: translate(0, -6vh) rotate(0); opacity: 0; } 8% { opacity: .85; } 30% { transform: translate(-9vw, 26vh) rotate(130deg); } 55% { transform: translate(-13vw, 54vh) rotate(210deg); }
+  80% { transform: translate(-25vw, 82vh) rotate(350deg); } 92% { opacity: .85; } 100% { transform: translate(-30vw, 106vh) rotate(430deg); opacity: 0; } }
+
+/* round ends for buttons and fields. These rules weigh no more than style.css's own (:where), so the smaller ones there stay small */
+:where(:root[data-decor]) {
+  .btn { border-radius: calc(17px * var(--rk, 1)); padding: 0 17px; }
+  .ctl select, .ctl input[type=number], .ctl input[type=text], .inline input, .pfind input, .searchbar input, .dc-row input, .measure select, .te-row select, .te-row input[type=text] { border-radius: calc(19px * var(--rk, 1)); }
+  .ctl select, .ctl input[type=number], .ctl input[type=text], .inline input, .pfind input { padding-left: 14px; }
+  #mdVer, #verAvail { border-radius: calc(17px * var(--rk, 1)); padding-left: 14px; }
+  .seg { border-radius: calc(18px * var(--rk, 1)); }
+  .seg button { border-radius: calc(14px * var(--rk, 1)); }
+}
+
+/* low windows (with large text up to 760 px): no room to give away, the play card and the theme picker keep style.css's sizes */
+@media (max-height: 760px) {
+  :root[data-decor] body:not(.free-layout) {
+    .launch { margin-top: clamp(2px, 1vh, 10px); padding: 14px; }
+    .themes { padding: 7px 12px; }
+    .plate { margin-top: 12px; }
+    .news { margin-top: 6px; padding: 8px 18px 12px; }
+  }
+}
+/* wide windows: the details of a mod are a plain panel at the window's side */
+@media (min-width: 1200px) {
+  :root[data-decor] #modModal .dialog { background: var(--dialog); border-width: 0 0 0 1px; border-color: var(--line); border-image: none; padding-top: 18px; filter: none; }
+}
+
+/* ---------- light themes: white petals with coloured edges, and a white moon in a coloured haze */
+:root[data-decor][data-theme="white"]:not([data-custom]), :root[data-decor][data-custom][data-light] {
+  --km-shade: color-mix(in srgb, var(--cyan) 50%, color-mix(in srgb, var(--text) 30%, #fff));
+  --km-bloom: color-mix(in srgb, var(--cyan) 6%, #fff);
+  --km-heart: color-mix(in srgb, var(--magenta) 55%, #fff);
+  --km-moon: color-mix(in srgb, var(--cyan) 5%, #fff);
+  --km-sea: color-mix(in srgb, color-mix(in srgb, var(--cyan) 55%, var(--text)) 30%, transparent);
+  --km-halo: color-mix(in srgb, var(--cyan) 70%, #fff);
+  --km-rim: color-mix(in srgb, var(--cyan) 45%, color-mix(in srgb, var(--text) 25%, transparent));
+  --km-glass: color-mix(in srgb, color-mix(in srgb, var(--bg) 25%, #fff) min(100%, calc(var(--glass-a, 38%) * 1.58)), transparent);
+  --km-hi: #fff; --km-mid: color-mix(in srgb, var(--text) 22%, transparent); --km-lo: color-mix(in srgb, var(--text) 34%, transparent);
+  --km-card: color-mix(in srgb, #fff min(100%, calc(var(--card-a, 70%) * 1.17)), transparent);
+  --km-card-edge: color-mix(in srgb, var(--cyan) 30%, color-mix(in srgb, var(--text) 16%, transparent));
+  --km-dialog-edge: color-mix(in srgb, var(--cyan) 34%, color-mix(in srgb, var(--text) 20%, transparent));
+}

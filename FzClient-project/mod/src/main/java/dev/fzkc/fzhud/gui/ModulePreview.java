@@ -60,7 +60,7 @@ final class ModulePreview {
         Ui.scissor(x, y, w, h);
         panorama(x, y, w, h, o);
         Ui.endScissor();
-        R.roundedOutline(x, y, w, h, Ui.rad(8f), 1f, R.alpha(0x30FFFFFF, o));
+        R.roundedOutline(x, y, w, h, Ui.rad(8f), 1f, R.alpha(Ui.decor() ? 0x70FFFFFF : 0x30FFFFFF, o));
         R.text(Lang.t("プレビュー"), x + 8, y + 6, R.alpha(0xFFFFFFFF, o));
         float iy = y + 18, ih = h - 22;
         Ui.scissor(x, iy, w, ih);
@@ -99,7 +99,9 @@ final class ModulePreview {
 
     private static final ResourceLocation PANO = new ResourceLocation("fzclient", "textures/panorama/panorama_0.jpg");
 
-    /** The title screen's panorama standing still (its front picture, cut to the box), a little darker. */
+    private static Outline frame;
+
+    /** The title screen's panorama standing still (its front picture, cut to the box and its round corners), a little darker. */
     private static void panorama(float x, float y, float w, float h, float o) {
         Minecraft.getMinecraft().getTextureManager().bindTexture(PANO);
         org.lwjgl.opengl.GL11.glTexParameteri(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, org.lwjgl.opengl.GL11.GL_TEXTURE_MIN_FILTER, org.lwjgl.opengl.GL11.GL_LINEAR);
@@ -112,16 +114,33 @@ final class ModulePreview {
         // the picture is square: show the middle part with the box's shape
         float a = w / h, u0 = .5f - Math.min(.5f, a / 2f), u1 = .5f + Math.min(.5f, a / 2f);
         float v0 = .5f - Math.min(.5f, 1f / a / 2f), v1 = .5f + Math.min(.5f, 1f / a / 2f);
+        float r = Ui.rad(8f);
+        float[] b = (frame = frameOf(x, y, w, h, r)).bands;
         net.minecraft.client.renderer.Tessellator t = net.minecraft.client.renderer.Tessellator.getInstance();
         net.minecraft.client.renderer.WorldRenderer wr = t.getWorldRenderer();
         wr.begin(org.lwjgl.opengl.GL11.GL_QUADS, net.minecraft.client.renderer.vertex.DefaultVertexFormats.POSITION_TEX);
-        wr.pos(x, y + h, 0).tex(u0, v1).endVertex();
-        wr.pos(x + w, y + h, 0).tex(u1, v1).endVertex();
-        wr.pos(x + w, y, 0).tex(u1, v0).endVertex();
-        wr.pos(x, y, 0).tex(u0, v0).endVertex();
+        float du = (u1 - u0) / w, dv = (v1 - v0) / h;
+        for (int i = 0; i < b.length; i += 6) {
+            float va = v0 + (b[i] - y) * dv, vb = v0 + (b[i + 1] - y) * dv;
+            wr.pos(b[i + 4], b[i + 1], 0).tex(u0 + (b[i + 4] - x) * du, vb).endVertex();
+            wr.pos(b[i + 5], b[i + 1], 0).tex(u0 + (b[i + 5] - x) * du, vb).endVertex();
+            wr.pos(b[i + 3], b[i], 0).tex(u0 + (b[i + 3] - x) * du, va).endVertex();
+            wr.pos(b[i + 2], b[i], 0).tex(u0 + (b[i + 2] - x) * du, va).endVertex();
+        }
         t.draw();
         GlStateManager.color(1f, 1f, 1f, 1f);
-        R.rect(x, y, w, h, R.alpha(0x50000000, o));
+        GlStateManager.enableCull();
+        R.rounded(x, y, w, h, r, R.alpha(0x50000000, o));
+    }
+
+    private static float frameR;
+
+    /** The box as an outline; the last one is kept while it stays the same. */
+    private static Outline frameOf(float x, float y, float w, float h, float r) {
+        Outline f = frame;
+        if (f != null && f.x0 == x && f.y0 == y && Math.abs(f.x1 - x - w) < 0.01f && Math.abs(f.y1 - y - h) < 0.01f && frameR == r) return f;
+        frameR = r;
+        return Outline.rounded(x, y, w, h, r);
     }
 
     // ------------------------------------------------------------------ the player

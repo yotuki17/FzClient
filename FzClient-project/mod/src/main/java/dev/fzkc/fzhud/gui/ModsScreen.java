@@ -97,7 +97,7 @@ public class ModsScreen extends FzScreen {
     private float W() { return Ui.menuW(vw, 640); }
     private float H() { return Ui.menuH(vh, 340); }
     private float px() { return Ui.menuX(vw, W()); }
-    private float py() { return (vh - H()) / 2f; }
+    private float py() { return Ui.menuY(vh, H()); }
     /** Left edge of the sidebar (left or right side of the panel, see the UI page). */
     private float sx() { return Ui.sidebarRight() ? px() + W() - SW : px(); }
     private boolean top() { return Ui.sidebarTop(); }
@@ -105,11 +105,12 @@ public class ModsScreen extends FzScreen {
     private float cw() { return top() ? W() - 28 : W() - SW - 28; }
     /** Top layout: row 1 = logo + search, row 2 = category tabs + buttons, then the cards. */
     private float y0() { return top() ? py() + 74 : py() + 44; }
-    private float ch() { return top() ? H() - 82 : H() - 52; }
+    /** The cards end 8 px above the panel's bottom, or above the corner logo when that stands there. */
+    private float ch() { return Decoration.clear(x0(), cw(), py() + H() - 8, vw, vh) - y0(); }
     private int cols() {
         int c = dev.fzkc.fzhud.Modules.uiColumns.get();   // 0 = auto, else 1..4
         if (c > 0) return Math.max(1, Math.min(c, (int) Math.max(1, cw() / 90f)));
-        return cw() >= 440 ? 3 : 2;
+        return cw() >= (Ui.decor() ? 400 : 440) ? 3 : 2;   // the clouds take a little of the width
     }
     private float cardW() { return (cw() - (cols() - 1) * GAP()) / cols(); }
 
@@ -228,11 +229,14 @@ public class ModsScreen extends FzScreen {
 
     private float catY(int i) { return py() + 56 + i * catStep(); }
 
-    private float editBtnY() { return py() + H() - 62; }
+    /** Bottom edge of the sidebar's buttons: higher when the corner logo stands under them. */
+    private float btnBottom() { return Decoration.clear(sx(), SW, py() + H() - 14, vw, vh); }
 
-    private float closeBtnY() { return py() + H() - 34; }
+    private float editBtnY() { return btnBottom() - 48; }
 
-    private float presetBtnY() { return py() + H() - 88; }
+    private float closeBtnY() { return btnBottom() - 20; }
+
+    private float presetBtnY() { return btnBottom() - 74; }
 
     // ---- where things are: {x, y, w, h}, for the sidebar and for the top-tabs layout
 
@@ -313,10 +317,9 @@ public class ModsScreen extends FzScreen {
     protected void render(int mx, int my, float pt) {
         float o = open.update(1f);
         Ui.backdrop(vw, vh, o);
-        Ui.panel(px(), py(), W(), H(), o);
         // ---- categories: sidebar, or a row of tabs along the top
+        Ui.panel(px(), py(), W(), H(), sx(), top() ? 0 : SW, o);
         if (!top()) {
-            Ui.sidebar(sx(), py(), SW, H(), o);
             Ui.title(sx() + 10, py() + 4, 100, R.alpha(Ui.accent, o));
             R.text("Mods & Settings", sx() + 15, py() + 41, R.alpha(Ui.MUTED, o));
         } else {
@@ -329,12 +332,9 @@ public class ModsScreen extends FzScreen {
             float[] r = catRect(i);
             boolean sel = i == cat;
             float h = anim("cat" + i, 0).update(sel ? 1 : in(mx, my, r) ? 0.4f : 0);
-            R.rounded(r[0], r[1], r[2], r[3], Ui.rad(4f), R.alpha(R.lerpColor(0x00000000, Ui.accentA(0x30), h), o));
-            if (sel) {
-                if (top()) R.rounded(r[0] + 6, r[1] + r[3] - 3, r[2] - 12, 2, 1f, R.alpha(Ui.accent, o));
-                else R.rounded(r[0], r[1] + (r[3] - 14) / 2f, 3, 14, 1.5f, R.alpha(Ui.accent, o));
-            }
-            float tx = r[0] + (top() ? 7 : 9);
+            Ui.category(r[0], r[1], r[2], r[3], h, sel, top(), o);
+            float in = Ui.decor() && !top() ? 2 : 0;   // the chosen one has a round end there
+            float tx = r[0] + (top() ? 7 : 9) + in;
             if (icons) {
                 Icons.draw(catIcon(i), tx, r[1] + (r[3] - 12) / 2f, 12, R.alpha(sel ? Ui.accent : 0xFF9DB4B8, o));
                 tx += top() ? 16 : 17;
@@ -344,7 +344,7 @@ public class ModsScreen extends FzScreen {
             else R.text(CATS[i], tx, r[1] + (r[3] - 8) / 2f, R.alpha(sel ? Ui.text : Ui.textA(0xC0), o));
             if (detail <= 1) {
                 String cs = String.valueOf(count(i));
-                R.text(cs, r[0] + r[2] - (top() ? 7 : 8) - R.width(cs), r[1] + (r[3] - 8) / 2f, R.alpha(Ui.MUTED, o));
+                R.text(cs, r[0] + r[2] - (top() ? 7 : 8) - in - R.width(cs), r[1] + (r[3] - 8) / 2f, R.alpha(Ui.MUTED, o));
             }
         }
         float[] pr = actionRect(0), er = actionRect(1), cr = actionRect(2);
@@ -359,7 +359,8 @@ public class ModsScreen extends FzScreen {
             String title = CATS[cat];
             float room = clientX() - 8 - (x0() + 24);
             float ts = Math.max(0.9f, Math.min(1.5f, room / Math.max(1f, R.width(title))));
-            R.textScaled(title, x0() + 24, py() + 15 + (1.5f - ts) * 4f, ts, R.alpha(Ui.text, o));
+            // in a very small menu there is no room at all: then only the icon
+            if (R.width(title) * ts <= room + 6) R.textScaled(title, x0() + 24, py() + 15 + (1.5f - ts) * 4f, ts, R.alpha(Ui.text, o));
         }
         float ch = anim("client", 0).update(Ui.inside(mx, my, clientX(), clientY(), clientW(), 20) ? 1 : 0);
         Ui.button(clientX(), clientY(), clientW(), 20, CLIENT_LABEL, ch, o);
@@ -367,7 +368,7 @@ public class ModsScreen extends FzScreen {
         // the search box always takes input, so it is always "focused" (caret shown even when empty)
         cursor = Math.max(0, Math.min(cursor, query.length()));
         Ui.textBox(searchX(), py() + 12, searchW(), SEARCH_H, query, "⌕ 検索", true, cursor, o);
-        R.rect(x0(), top() ? py() + 68 : py() + 38, cw(), 1, R.alpha(Ui.LINE, o));
+        Ui.divider(x0(), top() ? py() + 68 : py() + 38, cw(), o);
 
         // ---- grid
         List<Module> list = visible();
@@ -389,10 +390,11 @@ public class ModsScreen extends FzScreen {
             float t = anim("t" + m.id, m.enabled ? 1 : 0).update(m.enabled ? 1 : 0);
 
             Ui.card(x, y, cardW(), CARD_H(), h, t, o);
-            if (t > 0.01f) R.rounded(x + 1, y + 8, 2.5f, CARD_H() - 16, 1.2f, R.alpha(Ui.accent, o * t));
+            Ui.onMark(x, y, cardW(), CARD_H(), 8, t, o);
 
             Icons.draw(m.id, x + 10, y + 7, 13, R.alpha(R.lerpColor(0xFF9DB4B8, Ui.accent, t), o));
-            R.textScaled(m.name, x + 28, y + 9, 1.15f, R.alpha(Ui.text, o));
+            float nw = cardW() - 32, ns = Math.max(0.85f, Math.min(1.15f, nw / Math.max(1, R.width(m.name))));   // (a long name: smaller)
+            R.textScaled(Ui.trim(m.name, nw / ns + 0.01f), x + 28, y + 9 + (1.15f - ns) * 4, ns, R.alpha(Ui.text, o));
             dev.fzkc.fzhud.config.Setting hit = searchHit.get(m);
             if (hit != null) {
                 // found through a setting: show which one instead of the description
@@ -408,7 +410,8 @@ public class ModsScreen extends FzScreen {
             }
             if (m.toggleable) {
                 Ui.toggle(x + 10, y + CARD_H() - 20, t, o);
-                R.text(m.enabled ? "ON" : "OFF", x + 40, y + CARD_H() - 18, R.alpha(m.enabled ? Ui.accent : Ui.MUTED, o));
+                // (left out on a narrow card, where it would run under the button)
+                if (cardW() >= 118 || m.settings.isEmpty()) R.text(m.enabled ? "ON" : "OFF", x + 40, y + CARD_H() - 18, R.alpha(m.enabled ? Ui.accent : Ui.MUTED, o));
             }
             if (!m.settings.isEmpty()) {
                 float bx = x + cardW() - 54, by = y + CARD_H() - 22;
@@ -424,7 +427,7 @@ public class ModsScreen extends FzScreen {
         if (maxScroll > 0) {
             float barH = Math.max(20, ch() * ch() / content);
             float barY = y0() + (ch() - barH) * (sc / maxScroll);
-            R.rounded(x0() + cw() + 7, barY, 3, barH, 1.5f, R.alpha(Ui.light() ? 0x50000000 : 0x70FFFFFF, o));
+            Ui.scrollBar(x0() + cw() + 7, barY, barH, o);
         }
         drawTip(mx, my, o);
         Decoration.corner(vw, vh, o);

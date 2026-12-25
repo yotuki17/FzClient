@@ -150,13 +150,13 @@ public class PartyRelay {
         public void processCommand(ICommandSender sender, String[] args) {
             final String url = Modules.relayUrl.get().trim();
             if (!validUrl(url)) {
-                chat(dev.fzkc.fzhud.util.Lang.t("Webhook URL が正しくありません（設定の Party Relay に、DiscordのWebhook URLを入れてください）"));
+                chat(dev.fzkc.fzhud.util.Lang.t("Webhook URL が正しくありません（設定の Discord Relay に、DiscordのWebhook URLを入れてください）"));
                 return;
             }
             chat(dev.fzkc.fzhud.util.Lang.t("テストメッセージを送っています..."));
             Thread t = new Thread(() -> {
                 try {
-                    int code = post(url, "FzClient", dev.fzkc.fzhud.util.Lang.t("FzClient の Party Relay のテストです。これが見えれば設定は成功です。"));
+                    int code = post(url, "FzClient", dev.fzkc.fzhud.util.Lang.t("FzClient の Discord Relay のテストです。これが見えれば設定は成功です。"));
                     chat(code == 204 || code == 200 ? dev.fzkc.fzhud.util.Lang.t("送れました。Discordのチャンネルを確認してください")
                             : dev.fzkc.fzhud.util.Lang.f("送れませんでした（HTTP {0}）。URLが正しいか、Webhookが消されていないか確認してください", code));
                 } catch (Throwable e) {

@@ -161,7 +161,7 @@ public class EditScreen extends GuiScreen {
         }
         super.drawScreen(mouseX, mouseY, partialTicks);
 
-        Decoration.over(this, o);
+        Decoration.over(this, barX(), barW(), barY(), o);
     }
 
     private HudElement topAt(int mx, int my) {

@@ -40,7 +40,7 @@ public class CrosshairEditor extends FzScreen {
     private float W() { return PAD + gridW() + PAD + SIDE + PAD; }
     private float H() { return HEAD + Math.max(gridW(), 100 + 10 + BUTTONS.length * 24 - 4) + PAD; }
     private float px() { return (vw - W()) / 2f; }
-    private float py() { return (vh - H()) / 2f; }
+    private float py() { return Ui.menuY(vh, H()); }
     private float gx() { return px() + PAD; }
     private float gy() { return py() + HEAD; }
     private float sx() { return gx() + gridW() + PAD; }

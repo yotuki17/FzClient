@@ -212,10 +212,27 @@ fz.settings.get().then(st => {
   if (c) showCustom(c); else { showCustom(null); applyTheme(FzTheme.BASES.includes(st.launcherTheme) ? st.launcherTheme : 'dark'); }
   renderCustomButtons();
   keepThemeLocally();
+  showDecor(st.launcherDecor !== false);
   // pictures picked in the editor and then not saved (cancelled, or the launcher closed) are removed here
   if (Array.isArray(st.customThemes)) Promise.resolve().then(() => fz.theme.gcImages(themeImages())).catch(() => { /* next start */ });
 });
 document.querySelectorAll('#themes button[data-theme]').forEach(b => b.onclick = () => useTheme(b.dataset.theme, ''));
+
+// ---------------------------------------------------------------- decoration (decor.js), switched in the settings
+/** Shows or takes away the moon, the blossoms and the cloud edges. Kept in localStorage too: right from the first frame. */
+function showDecor(on) {
+  FzDecor.show(on);
+  $('decorOn').classList.toggle('on', on);
+  $('decorOn').setAttribute('aria-pressed', String(on));
+  try { localStorage.setItem('decor', on ? 'on' : 'off'); } catch { /* private */ }
+}
+$('decorOn').onclick = () => { const on = !$('decorOn').classList.contains('on'); showDecor(on); save({ launcherDecor: on }); };
+document.body.dataset.page = 'home';   // before the decoration comes: what belongs to the other pages is not there in the first frame
+{
+  let on = true;
+  try { on = localStorage.getItem('decor') !== 'off'; } catch { /* private */ }
+  showDecor(on);
+}
 
 // ---------------------------------------------------------------- window + navigation
 $('wMin').onclick = () => fz.win.min();
@@ -229,7 +246,6 @@ function navDrop() {
   d.style.width = b.offsetWidth + 'px';
 }
 addEventListener('resize', navDrop);
-document.body.dataset.page = 'home';
 document.querySelectorAll('.nav').forEach(b => b.onclick = () => {
   // a Mac's 最適化 tab is the OptiFine part only, which is for 1.8.9 as well
   if (b.dataset.page === 'opt' && IS_MAC && document.body.classList.contains('other-ver')) { toast(t('OptiFine は 1.8.9 だけです')); return; }
@@ -1170,6 +1186,7 @@ function renderVc(s) {
       if (!me) {
         const vol = el('input');
         vol.type = 'range'; vol.min = 0; vol.max = 200; vol.step = 10; vol.value = p.volume != null ? p.volume : 100;
+        FzDecor.slider(vol);
         vol.title = t('音量（この PC だけ）');
         vol.onchange = () => vcAct('peer', { uuid: m.uuid, volume: Number(vol.value) });
         const mute = el('button', 'btn vc-mic' + (p.mute ? ' vc-muted' : ''), vcMicIcon(p.mute));
@@ -1249,7 +1266,7 @@ $('vcAgc').onchange = () => vcAct('settings', { agc: $('vcAgc').checked });
 $('vcAutoSens').onchange = () => vcAct('settings', { autoSens: $('vcAutoSens').checked });
 $('vcThr').oninput = vcThrMark;
 $('vcThr').onchange = () => vcAct('settings', { threshold: Number($('vcThr').value) });
-function vcThrMark() { $('vcThrMark').style.left = $('vcThr').value + '%'; }
+function vcThrMark() { $('vcThrMark').style.left = $('vcThr').value + '%'; FzDecor.slider($('vcThr')); }
 function vcMeter(level, sending) {
   $('vcLevel').style.width = Math.max(0, Math.min(100, level)) + '%';
   $('vcLevel').classList.toggle('on', !!sending);
@@ -1538,7 +1555,7 @@ $('destAdd').onclick = async () => {
 $('destUrl').onkeydown = e => { if (e.key === 'Enter') $('destAdd').click(); };
 const save = patch => fz.settings.set(patch);
 /** The slider's own value (already within 1 GB … 3/4 of the PC's memory): what the game really gets. */
-function memLabel() { $('memVal').textContent = (+$('mem').value / 1024).toFixed(2).replace(/\.?0+$/, '') + ' GB'; }
+function memLabel() { $('memVal').textContent = (+$('mem').value / 1024).toFixed(2).replace(/\.?0+$/, '') + ' GB'; FzDecor.slider($('mem')); }
 /** A window size within what the fields allow (an empty or odd value: the default). */
 const winSize = (v, lo, hi, def) => { const n = Math.round(+v); return n > 0 ? Math.max(lo, Math.min(hi, n)) : def; };
 $('mem').oninput = memLabel;

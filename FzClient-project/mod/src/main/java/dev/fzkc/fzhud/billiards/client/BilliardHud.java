@@ -49,7 +49,7 @@ public final class BilliardHud {
         if (sc != null) h += 11;
         String note = online ? opponentNote() : null;
         if (note != null) h += 11;
-        Ui.card(x, y, W, h, 0f, 0f, 1f);
+        Ui.card(x, y, W, h, 0f, Ui.decor() ? -1f : 0f, 1f);   // (a card's step would cut the shots at the top right)
         float ix = x + 8, iw = W - 16, ty = y + 6;
 
         // title, mode tag, shots
@@ -139,7 +139,7 @@ public final class BilliardHud {
         Room room = BilliardSession.room;
         if (room == null) return null;
         int other = 1 - room.side;
-        if (room.away[other]) return Lang.t("相手はゲーム中です（一時停止・最大15分）");
+        if (room.away[other]) return Lang.t("相手はゲーム中（一時停止・最大15分）");
         if (room.hasGuest() && !room.online[other] && room.playing()) return Lang.t("相手の接続を待っています…");
         return null;
     }

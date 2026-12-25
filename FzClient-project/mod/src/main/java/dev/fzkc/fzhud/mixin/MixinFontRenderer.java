@@ -22,6 +22,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * display list changes them behind its back.
  * <p>
  * Name Hider (see NameHider): a text with your name in it is drawn, and measured, with the other name.
+ * <p>
+ * And a bug of the game: nothing was seen after a full-width bracket (see fzhud$rightHalf).
  */
 @Mixin(FontRenderer.class)
 public abstract class MixinFontRenderer implements dev.fzkc.fzhud.util.FontPages.Source {
@@ -38,6 +40,7 @@ public abstract class MixinFontRenderer implements dev.fzkc.fzhud.util.FontPages
     @Shadow private boolean italicStyle;
     @Shadow private boolean underlineStyle;
     @Shadow private boolean strikethroughStyle;
+    @Shadow protected byte[] glyphWidth;
 
     @Shadow private void renderStringAtPos(String text, boolean shadow) {}
     @Shadow private ResourceLocation getUnicodePageLocation(int page) { return null; }
@@ -239,6 +242,21 @@ public abstract class MixinFontRenderer implements dev.fzkc.fzhud.util.FontPages
         if (e.refused) GL11.glDeleteLists(list, 1);
         else e.list = list;
         return true;
+    }
+
+    /**
+     * The size of a unicode letter is one byte: the first column of its picture * 16 + the last one (0 to 15). The game
+     * gets the first one with ">>> 4", and the byte has a sign: for the 50 letters that begin in the right half of their
+     * picture, "（", "［", "｛" and "｜" among them, that is a number of 268 million. The pen went half as far to the left, so
+     * nothing after such a letter was seen, and without OptiFine the text also measured wrong. (Later versions of the
+     * game read the byte without its sign.) Column 7 is the last one that comes out right, and the columns between it and
+     * the real first one are empty: so these letters begin there. That puts half a pixel to 3.5 pixels in front of them (1
+     * for "（"), and it is right for all code that uses the sizes, also OptiFine's and that of other mods.
+     */
+    @Inject(require = 0, method = "readGlyphSizes", at = @At("RETURN"))
+    private void fzhud$rightHalf(CallbackInfo ci) {
+        byte[] sizes = glyphWidth;
+        for (int i = 0; i < sizes.length; i++) if (sizes[i] < 0) sizes[i] = (byte) (0x70 | sizes[i] & 15);
     }
 
     @Override

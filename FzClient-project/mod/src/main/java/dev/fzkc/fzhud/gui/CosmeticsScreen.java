@@ -85,16 +85,13 @@ public class CosmeticsScreen extends FzScreen {
         Cosmetics.requestCheck();   // linked to Discord now? (at most once a minute)
     }
 
-    /**
-     * Shown while this account is not linked to Discord (or that is not known). Half-width brackets on purpose:
-     * the game font draws nothing after a full-width "（" in the rest of that line.
-     */
+    /** Shown while this account is not linked to Discord (or that is not known). */
     private static final String NOTICE = "コスメは Discord と連携した人だけ使えます。Discord で /fzclient-link → ゲームで /fzlink <コード> (またはランチャーの上の Discord ボタン)";
 
     private float W() { return Ui.menuW(vw, 580); }
     private float H() { return Ui.menuH(vh, 330); }
     private float px() { return Ui.menuX(vw, W()); }
-    private float py() { return (vh - H()) / 2f; }
+    private float py() { return Ui.menuY(vh, H()); }
     private float cx0() { return px() + PW + 20; }
     private float cw() { return W() - PW - 34; }
 
@@ -171,6 +168,11 @@ public class CosmeticsScreen extends FzScreen {
         if (Float.isNaN(dragX) && System.currentTimeMillis() - lastDrag > 2500L) yaw += 24f * dt;   // a slow turn: 24 degrees a second
         Equip mine = Cosmetics.mine();
         float size = Math.min(lw * 0.36f, (lh - 40) / 2.3f);
+        // not linked to Discord: what to do, over the top of the preview (which then only shows what you picked, and
+        // is a little smaller where the notice would cover the halo)
+        int link = devLink >= 0 ? devLink : Cosmetics.linkState();
+        List<List<String>> notice = link == Cosmetics.LINK_YES ? null : notice(link, lw - 16);
+        if (notice != null) size = Math.min(size, Math.max(size * 0.6f, (lh - 38 - noticeH(notice)) / 2.25f));
         float footX = lx + lw / 2f, footY = ly + lh - 26;
         float age = (System.currentTimeMillis() % 1000000L) / 50f;
         // aura behind and in front of the player
@@ -187,9 +189,7 @@ public class CosmeticsScreen extends FzScreen {
                     size, yaw, age);
         }
         R.textCentered(Lang.t("ドラッグで回転"), footX, ly + lh - 14, R.alpha(Ui.MUTED, o));
-        // not linked to Discord: what to do, over the top of the preview (which then only shows what you picked)
-        int link = devLink >= 0 ? devLink : Cosmetics.linkState();
-        if (link != Cosmetics.LINK_YES) linkNotice(link, lx + 8, ly + 8, lw - 16, o);
+        if (notice != null) linkNotice(link == Cosmetics.LINK_NO, notice, lx + 8, ly + 8, lw - 16, o);
 
         // header
         R.textScaled("Cosmetics", cx0(), py() + 14, 1.6f, R.alpha(Ui.text, o));
@@ -197,15 +197,14 @@ public class CosmeticsScreen extends FzScreen {
                 : "マント・オーラ・ヘイロー・ペット。ほかの FzClient ユーザーにも見えます"), cx0(), py() + 34, R.alpha(Ui.MUTED, o));
         float[] cb = closeBtn();
         Ui.button(cb[0], cb[1], cb[2], cb[3], Lang.t("閉じる"), anim("close").update(Ui.within(mx, my, cb[0], cb[1], cb[2], cb[3]) ? 1 : 0), o);
-        R.rect(cx0(), py() + 50, cw(), 1, R.alpha(Ui.LINE, o));
+        Ui.divider(cx0(), py() + 50, cw(), o);
 
         // tabs
         for (int i = 0; i < TABS.length; i++) {
             float[] b = tabBtn(i);
             float h = anim("tab" + i).update(Ui.within(mx, my, b[0], b[1], b[2], b[3]) ? 1 : 0);
             boolean sel = i == tab;
-            R.rounded(b[0], b[1], b[2], b[3], Ui.rad(5f), R.alpha(sel ? Ui.accentA(0x50) : R.lerpColor(0x18FFFFFF, 0x30FFFFFF, h), o));
-            if (sel) R.roundedOutline(b[0], b[1], b[2], b[3], Ui.rad(5f), 1f, R.alpha(Ui.accent, o));
+            Ui.tab(b[0], b[1], b[2], b[3], h, sel, o);
             R.textCentered(Lang.t(TABS[i]), b[0] + b[2] / 2f, b[1] + 5, R.alpha(sel ? Ui.text : Ui.textA(0xB0), o));
         }
 
@@ -230,7 +229,11 @@ public class CosmeticsScreen extends FzScreen {
                 if (tex != null) capeFace(tex, ix, iy, iw, ih, o);
                 else if (!Cosmetics.capeComing(Equip.CAPES[i])) R.textCentered("+", t[0] + t[2] / 2f, iy + 10, R.alpha(Ui.MUTED, o));
             }
-            R.textCentered(Lang.t(CAPE_NAMES[i]), t[0] + t[2] / 2f, t[1] + t[3] - 13, R.alpha(sel ? Ui.text : Ui.textA(0xB0), o));
+            // a name wider than its tile gets two lines, there is room for them under the picture
+            String name = Lang.t(CAPE_NAMES[i]);
+            int space = R.measure(name) > t[2] - 2 ? name.indexOf(' ') : -1, col = R.alpha(sel ? Ui.text : Ui.textA(0xB0), o);
+            if (space > 0) label(name.substring(0, space), new float[]{t[0], t[1] - 10, t[2], t[3]}, col);
+            label(name.substring(space + 1), t, col);
         }
 
         }
@@ -298,15 +301,11 @@ public class CosmeticsScreen extends FzScreen {
      * The Discord link notice: not linked = cosmetics are only a preview (drawn neither on you nor for others),
      * not known yet (offline, server unreachable) = the same advice in grey while the last known state stays.
      */
-    private static void linkNotice(int state, float x, float y, float w, float o) {
-        boolean no = state == Cosmetics.LINK_NO;
+    private static void linkNotice(boolean no, List<List<String>> lines, float x, float y, float w, float o) {
         boolean light = Ui.light();
         int warn = no ? (light ? 0xFFB06000 : 0xFFFFB454) : Ui.MUTED;
-        float tw = w - 12;
-        List<String> title = wrap(Lang.t(no ? "Discord 連携が必要です" : "Discord 連携を確認できていません"), tw);
-        List<String> body = wrap(Lang.t(NOTICE), tw);
-        List<String> foot = no ? wrap(Lang.t("今はプレビューだけです。自分にもほかの人にも表示されません"), tw) : new ArrayList<String>();
-        float h = 7 + title.size() * 10 + 4 + body.size() * 10 + (foot.isEmpty() ? 0 : 4 + foot.size() * 10) + 5;
+        List<String> title = lines.get(0), body = lines.get(1), foot = lines.get(2);
+        float h = noticeH(lines);
         R.rounded(x, y, w, h, Ui.rad(6f), R.alpha(light ? 0xF2FFFFFF : 0xE0101418, o));
         R.roundedOutline(x, y, w, h, Ui.rad(6f), 1f, R.alpha(warn, o));
         float ty = y + 7;
@@ -315,6 +314,21 @@ public class CosmeticsScreen extends FzScreen {
         for (String l : body) { R.text(l, x + 6, ty, R.alpha(Ui.text, o)); ty += 10; }
         if (!foot.isEmpty()) ty += 4;
         for (String l : foot) { R.text(l, x + 6, ty, R.alpha(Ui.MUTED, o)); ty += 10; }
+    }
+
+    /** The notice's lines in a box of this width: title, what to do, and (not linked) what happens without it. */
+    private static List<List<String>> notice(int state, float w) {
+        boolean no = state == Cosmetics.LINK_NO;
+        List<List<String>> lines = new ArrayList<List<String>>();
+        lines.add(wrap(Lang.t(no ? "Discord 連携が必要です" : "Discord 連携を確認できていません"), w - 12));
+        lines.add(wrap(Lang.t(NOTICE), w - 12));
+        lines.add(no ? wrap(Lang.t("今はプレビューだけです。自分にもほかの人にも表示されません"), w - 12) : new ArrayList<String>());
+        return lines;
+    }
+
+    private static float noticeH(List<List<String>> lines) {
+        int foot = lines.get(2).size();
+        return 7 + lines.get(0).size() * 10 + 4 + lines.get(1).size() * 10 + (foot == 0 ? 0 : 4 + foot * 10) + 5;
     }
 
     /**
@@ -366,8 +380,7 @@ public class CosmeticsScreen extends FzScreen {
     }
 
     private void tile(float[] t, boolean sel, float hover, float o) {
-        R.rounded(t[0], t[1], t[2], t[3], Ui.rad(6f), R.alpha(sel ? Ui.accentA(0x40) : R.lerpColor(0x22FFFFFF, 0x38FFFFFF, hover), o));
-        if (sel) R.roundedOutline(t[0], t[1], t[2], t[3], Ui.rad(6f), 1.2f, R.alpha(Ui.accent, o));
+        Ui.tile(t[0], t[1], t[2], t[3], hover, sel, o);
     }
 
     private void toggleRow(String key, String label, boolean on, float y, int mx, int my, float o) {

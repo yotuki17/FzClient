@@ -33,7 +33,7 @@ public class FzCommand extends CommandBase {
             {"/tr", "[en|ja|ko|zh|...] メッセージ", "メッセージを翻訳して送る"},
             {"/jdict", "<add|keep|remove|list|open> [打つ字] [変換後]", "ローマ字変換の辞書（例: /jdict add kusa 草）"},
             {"/fzlink", "<6桁のコード>", "Discord の FzClient bot と連携する"},
-            {"/fzrelay", "test", "Party Relay を試す・Discord の Webhook"},
+            {"/fzrelay", "test", "Discord Relay を試す（パーティチャットの転送）"},
             {"/fzhistory", "[chat]", "最近使ったコマンド・chat なら送ったメッセージ"},
             {"/chatlog", "", "チャットのログのフォルダを開く"},
             {"/pdenick", "<nick> <パーティメンバー | reset>", "ニックの本名を自分で決める・消す"},

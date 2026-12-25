@@ -44,7 +44,7 @@ public class BilliardMenuScreen extends BilliardScreen {
     private float W() { return Ui.menuW(vw, 540); }
     private float H() { return Ui.menuH(vh, 300); }
     private float px() { return Ui.menuX(vw, W()); }
-    private float py() { return (vh - H()) / 2f; }
+    private float py() { return Ui.menuY(vh, H()); }
 
     @Override
     protected void unfocusAll() {

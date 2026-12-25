@@ -10,8 +10,9 @@ import org.lwjgl.opengl.GL11;
 public final class Ui {
     private Ui() {}
 
-    /** Set by FzScreen: GUI-pixels per virtual pixel (needed for scissor). */
+    /** Set by FzScreen: GUI-pixels per virtual pixel (needed for scissor) and the screen's size in virtual pixels. */
     public static float k = 1f;
+    static int vw = 640, vh = 360;
 
     // palette
     public static final int BG = 0xF00C1215;
@@ -43,6 +44,11 @@ public final class Ui {
     }
 
     private static boolean terminal() { return style() == TERMINAL; }
+
+    /** True while the menus wear the cherry blossoms (the liquid glass style with "リキッドグラスの飾り" on). */
+    public static boolean decor() {
+        return Glass.on() && dev.fzkc.fzhud.Modules.uiDecor.get() == 0;
+    }
 
     // ------------------------------------------------------------------ look & layout from the "UI" page
 
@@ -245,14 +251,35 @@ public final class Ui {
         return (Math.max(0, Math.min(255, (int) (a * opacity()))) << 24) | rgb;
     }
 
-    /** Menu width / height: the screen's own maximum, scaled by "メニューの大きさ" (never past the window). */
+    /**
+     * Menu width / height: the screen's own maximum, scaled by "メニューの大きさ" (never past the window; the clouds of
+     * the "夜桜" decoration need some room around it, as far as the window has it).
+     */
     public static float menuW(int vw, float max) {
-        return Math.min(vw - 40, max * dev.fzkc.fzhud.Modules.uiSize.get() / 100f);
+        return width(vw, max, decor() ? 64 : 40);
     }
 
     public static float menuH(int vh, float max) {
+        return height(vh, max, decor() ? Math.max(30, Math.min(70, vh - 290)) : 30);
+    }
+
+    /** The same for a screen that has no panel, so nothing around it either. */
+    static float bareW(int vw, float max) { return width(vw, max, 40); }
+
+    static float bareH(int vh, float max) { return height(vh, max, 30); }
+
+    private static float width(int vw, float max, float room) {
+        return Math.min(vw - room, max * dev.fzkc.fzhud.Modules.uiSize.get() / 100f);
+    }
+
+    private static float height(int vh, float max, float room) {
         // only grows: the sidebars need their full height for the buttons at the bottom
-        return Math.min(vh - 30, max * Math.max(1f, dev.fzkc.fzhud.Modules.uiSize.get() / 100f));
+        return Math.min(vh - room, max * Math.max(1f, dev.fzkc.fzhud.Modules.uiSize.get() / 100f));
+    }
+
+    /** Top edge of a menu of height h: in the middle (the clouds above it are a little higher than those below). */
+    public static float menuY(int vh, float h) {
+        return (vh - h) / 2f + (decor() ? 1 : 0);
     }
 
     /** Left edge of a menu of width w: centred, left or right ("メニューの位置"). */
@@ -291,6 +318,13 @@ public final class Ui {
         return mx >= x && mx < x + w && my >= y && my < y + h;
     }
 
+    /** The label of a button w wide (its middle cx), a little smaller when it would be too long for it. */
+    private static void label(String s, float cx, float y, float w, int argb) {
+        float lw = R.width(s), k = Math.max(0.6f, Math.min(1f, (w - 8) / lw));
+        if (lw <= w - 5) R.textCentered(s, cx, y, argb);
+        else R.textScaledCentered(s, cx, y + 4 * (1 - k), k, argb);
+    }
+
     public static void button(float x, float y, float w, float h, String label, float hover, float alpha) {
         float ty = y + (h - 8) / 2f;
         switch (style()) {
@@ -300,7 +334,7 @@ public final class Ui {
                 float d = label.isEmpty() ? 0f : 2f * hover;
                 R.rounded(x + 2, y + 2, w, h, rad(4f), R.alpha(INK, alpha));
                 inkBox(x + d, y + d, w, h, rad(4f), R.lerpColor(0xFFFFFFFF, 0xFFFFF1C9, hover), 0f, 1.5f, alpha);
-                R.textCentered(label, x + d + w / 2f, ty + d, R.alpha(buttonText(), alpha));
+                label(label, x + d + w / 2f, ty + d, w, R.alpha(buttonText(), alpha));
                 return;
             }
             case TERMINAL: {
@@ -308,7 +342,7 @@ public final class Ui {
                 R.rect(x, y, w, h, R.alpha(termFill(0xC0), alpha));
                 if (hover > 0.01f) R.rect(x, y, w, h, R.alpha(accentA((int) (0x38 * hover)), alpha));
                 frame(x, y, w, h, 1f, R.alpha(accentA(0x70 + (int) (0x8F * hover)), alpha));
-                R.textCentered(label, x + w / 2f, ty, R.alpha(R.lerpColor(R.lerpColor(text, accent, 0.35f), accent, hover), alpha));
+                label(label, x + w / 2f, ty, w, R.alpha(R.lerpColor(R.lerpColor(text, accent, 0.35f), accent, hover), alpha));
                 return;
             }
             case AURORA: {
@@ -316,19 +350,20 @@ public final class Ui {
                 if (hover > 0.02f) glow(x, y, w, h, r, accent2, hover, alpha);
                 R.rounded(x, y, w, h, r, R.alpha(R.lerpColor(panelShade(0.07f, 0xF0), panelShade(0.13f, 0xF0), hover), alpha));
                 R.roundedOutline(x, y, w, h, r, 1f, R.alpha(R.lerpColor(0x34FFFFFF, accent2, hover), alpha));
-                R.textCentered(label, x + w / 2f, ty, R.alpha(Ui.text, alpha));
+                label(label, x + w / 2f, ty, w, R.alpha(Ui.text, alpha));
                 return;
             }
             default: break;
         }
         if (Glass.on()) {
-            Glass.surface(x, y, w, h, rad(Math.min(h / 2f, 9f)), alpha, hover, hover * 0.22f, 1f);
-            R.textCentered(label, x + w / 2f, ty, R.alpha(Ui.text, alpha));
+            if (decor()) Yozakura.button(x, y, w, h, hover, alpha);
+            else Glass.surface(x, y, w, h, rad(Math.min(h / 2f, 9f)), alpha, hover, hover * 0.22f, 1f);
+            label(label, x + w / 2f, ty, w, R.alpha(Ui.text, alpha));
             return;
         }
         R.rounded(x, y, w, h, rad(4f), R.alpha(R.lerpColor(panelShade(0.06f, 255), panelShade(0.14f, 255), hover), alpha));
         R.roundedOutline(x, y, w, h, rad(4f), 1f, R.alpha(R.lerpColor(0x60FFFFFF, accent, hover), alpha));
-        R.textCentered(label, x + w / 2f, ty, R.alpha(Ui.text, alpha));
+        label(label, x + w / 2f, ty, w, R.alpha(Ui.text, alpha));
     }
 
     public static void primaryButton(float x, float y, float w, float h, String label, float hover, float alpha) {
@@ -338,12 +373,12 @@ public final class Ui {
                 float d = label.isEmpty() ? 0f : 2f * hover;
                 R.rounded(x + 2, y + 2, w, h, rad(4f), R.alpha(INK, alpha));
                 inkBox(x + d, y + d, w, h, rad(4f), accent, 0f, 1.5f, alpha);
-                R.textCentered(label, x + d + w / 2f, ty + d, R.alpha(on(accent), alpha));
+                label(label, x + d + w / 2f, ty + d, w, R.alpha(on(accent), alpha));
                 return;
             }
             case TERMINAL: {
                 R.rect(x, y, w, h, R.alpha(R.lerpColor(R.lerpColor(accent, 0xFF000000, 0.25f), accent, hover), alpha));
-                R.textCentered(label, x + w / 2f, ty, R.alpha(on(accent), alpha));
+                label(label, x + w / 2f, ty, w, R.alpha(on(accent), alpha));
                 return;
             }
             case AURORA: {
@@ -353,18 +388,19 @@ public final class Ui {
                 float s = 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 900.0);
                 int fill = R.lerpColor(accent, accent2, s * 0.6f + hover * 0.2f);
                 R.rounded(x, y, w, h, r, R.alpha(fill, alpha));
-                R.textCentered(label, x + w / 2f, ty, R.alpha(on(fill), alpha));
+                label(label, x + w / 2f, ty, w, R.alpha(on(fill), alpha));
                 return;
             }
             default: break;
         }
         if (Glass.on()) {
-            Glass.surface(x, y, w, h, rad(Math.min(h / 2f, 9f)), alpha, 0.5f + hover * 0.5f, 0.85f + hover * 0.15f, 1f);
-            R.textCentered(label, x + w / 2f, ty, R.alpha(Ui.text, alpha));
+            if (decor()) Yozakura.primary(x, y, w, h, hover, alpha);
+            else Glass.surface(x, y, w, h, rad(Math.min(h / 2f, 9f)), alpha, 0.5f + hover * 0.5f, 0.85f + hover * 0.15f, 1f);
+            label(label, x + w / 2f, ty, w, R.alpha(Ui.text, alpha));
             return;
         }
         R.rounded(x, y, w, h, rad(4f), R.alpha(R.lerpColor(R.lerpColor(accent, 0xFF000000, 0.2f), accent, hover), alpha));
-        R.textCentered(label, x + w / 2f, ty, R.alpha(0xFF071012, alpha));
+        label(label, x + w / 2f, ty, w, R.alpha(0xFF071012, alpha));
     }
 
     /** Pill switch 24x12. t = 0..1 animated state. */
@@ -390,6 +426,10 @@ public final class Ui {
                 return;
             }
             default: break;
+        }
+        if (decor()) {
+            Yozakura.toggle(x, y, t, alpha);
+            return;
         }
         if (Glass.on()) {
             Glass.surface(x, y, 24, 12, rad(6f), alpha, 0f, t * 0.9f, 0.7f);
@@ -430,6 +470,10 @@ public final class Ui {
             }
             default: break;
         }
+        if (decor()) {
+            Yozakura.slider(x, y, w, frac, hover, alpha);
+            return;
+        }
         if (Glass.on()) {
             R.rounded(x, y + 4, w, 4, rad(2f), R.alpha(0x99060B0D, alpha));
             R.rounded(x, y + 4, Math.max(4, w * frac), 4, rad(2f), R.alpha(accent, alpha));
@@ -468,6 +512,10 @@ public final class Ui {
                 return;
             default: break;
         }
+        if (decor()) {
+            Yozakura.textBox(x, y, w, h, focused, alpha);
+            return;
+        }
         if (Glass.on()) {
             R.rounded(x, y, w, h, rad(4f), R.alpha(0xCC04080A, alpha));
             if (focused) R.roundedOutline(x, y, w, h, rad(4f), 1f, R.alpha(accent, alpha));
@@ -483,18 +531,21 @@ public final class Ui {
         return light() ? (MUTED & 0xFFFFFF) | (darkA == 0x70 ? 0xFF000000 : 0xA0000000) : (darkA << 24) | 0xFFFFFF;
     }
 
+    /** Space at the sides of the text in a box (more where its ends are round). */
+    private static float pad() { return decor() ? 9f : 5f; }
+
     /** Text box whose "_" caret always sits at the end of the text (used by the settings screens). */
     public static void textBox(float x, float y, float w, float h, String text, String placeholder, boolean focused, float alpha) {
         boxFrame(x, y, w, h, focused, alpha);
-        float ty = y + (h - 8) / 2f;
+        float ty = y + (h - 8) / 2f, pad = pad();
         if ((text == null || text.isEmpty()) && !focused) {
-            R.text(placeholder, x + 5, ty, R.alpha(hint(0x70), alpha));
+            R.text(trim(placeholder, w - pad * 2), x + pad, ty, R.alpha(hint(0x70), alpha));
             return;
         }
         String vis = text == null ? "" : text;
-        while (R.width(vis) > w - 14 && !vis.isEmpty()) vis = vis.substring(1);
+        while (R.width(vis) > w - pad * 2 - 4 && !vis.isEmpty()) vis = vis.substring(1);
         boolean blink = focused && (System.currentTimeMillis() / 500) % 2 == 0;
-        R.text(vis + (blink ? "_" : ""), x + 5, ty, R.alpha(Ui.text, alpha));
+        R.text(vis + (blink ? "_" : ""), x + pad, ty, R.alpha(Ui.text, alpha));
     }
 
     /**
@@ -504,24 +555,24 @@ public final class Ui {
     public static void textBox(float x, float y, float w, float h, String text, String placeholder,
                                boolean focused, int cursor, float alpha) {
         boxFrame(x, y, w, h, focused, alpha);
-        float ty = y + (h - 8) / 2f;
+        float ty = y + (h - 8) / 2f, pad = pad();
         String t = text == null ? "" : text;
         if (t.isEmpty() && !focused) {
-            R.text(placeholder, x + 5, ty, R.alpha(hint(0x70), alpha));
+            R.text(trim(placeholder, w - pad * 2), x + pad, ty, R.alpha(hint(0x70), alpha));
             return;
         }
         cursor = Math.max(0, Math.min(cursor, t.length()));
         int start = viewStart(t, cursor, w);
         int end = t.length();
-        while (end > cursor && R.width(t.substring(start, end)) > w - 14) end--;
+        while (end > cursor && R.width(t.substring(start, end)) > w - pad * 2 - 4) end--;
         if (t.isEmpty()) {
             // empty and focused: hint text stays visible next to the caret
-            R.text(placeholder, x + 8, ty, R.alpha(hint(0x50), alpha));
+            R.text(trim(placeholder, w - pad * 2 - 3), x + pad + 3, ty, R.alpha(hint(0x50), alpha));
         } else {
-            R.text(t.substring(start, end), x + 5, ty, R.alpha(Ui.text, alpha));
+            R.text(t.substring(start, end), x + pad, ty, R.alpha(Ui.text, alpha));
         }
         if (focused && (System.currentTimeMillis() / 500) % 2 == 0) {
-            float cx = x + 5 + R.width(t.substring(start, cursor));
+            float cx = x + pad + R.width(t.substring(start, cursor));
             R.rect(cx, ty - 1, 1, 10, R.alpha(accent, alpha));
         }
     }
@@ -531,7 +582,7 @@ public final class Ui {
         String t = text == null ? "" : text;
         cursor = Math.max(0, Math.min(cursor, t.length()));
         int start = viewStart(t, cursor, boxW);
-        float rel = mx - (boxX + 5);
+        float rel = mx - (boxX + pad());
         int best = start;
         float bestDist = Float.MAX_VALUE;
         for (int i = start; i <= t.length(); i++) {
@@ -547,11 +598,48 @@ public final class Ui {
     /** First visible character, chosen so that the caret stays inside the box. */
     private static int viewStart(String t, int cursor, float w) {
         int start = 0;
-        while (start < cursor && R.width(t.substring(start, cursor)) > w - 14) start++;
+        while (start < cursor && R.width(t.substring(start, cursor)) > w - pad() * 2 - 4) start++;
         return start;
     }
 
     public static void panel(float x, float y, float w, float h, float alpha) {
+        panel(x, y, w, h, 0f, 0f, alpha);
+    }
+
+    /** The panel of a menu with its column at the side ({@code sideX}, {@code sideW} wide; 0 = it has none). */
+    public static void panel(float x, float y, float w, float h, float sideX, float sideW, float alpha) {
+        if (decor()) {
+            Yozakura.panel(x, y, w, h, sideX, sideW, alpha);
+            return;
+        }
+        ground(x, y, w, h, alpha);
+        if (sideW > 0) sidebar(sideX, y, sideW, h, alpha);
+    }
+
+    /** A small window over a menu; what is behind it does not show through. */
+    static void window(float x, float y, float w, float h, float alpha) {
+        if (decor()) {
+            Yozakura.window(x, y, w, h, alpha);
+            return;
+        }
+        solid(x, y, w, h, Glass.on() ? 12f : 7f, alpha);
+        ground(x, y, w, h, alpha);
+    }
+
+    /** Solid ground for something that lies over a menu. */
+    static void solid(float x, float y, float w, float h, float r, float alpha) {
+        int c = light() ? FLAT_BG : Glass.on() ? 0xFF10181B : panelShade(0f, 0xFF);
+        R.rounded(x, y, w, h, rad(r), R.alpha(0xFF000000 | c, alpha));
+    }
+
+    /** Dims a whole menu while a window is open over it. */
+    static void veil(float x, float y, float w, float h, float alpha) {
+        int c = R.alpha(0x70000000, alpha);
+        if (decor()) R.rect(0, 0, vw + 1, vh + 1, c);   // clouds and branches reach past the menu
+        else R.rounded(x, y, w, h, rad(Glass.on() ? 12f : 7f), c);
+    }
+
+    private static void ground(float x, float y, float w, float h, float alpha) {
         switch (style()) {
             case BRUTAL:
                 // cream paper, thick ink outline, big hard shadow
@@ -614,8 +702,8 @@ public final class Ui {
         return Math.max(0, Math.min(255, Math.round(original * dev.fzkc.fzhud.Modules.uiBackdrop.get() / 60f)));
     }
 
-    /** Left column of the two-column menus. */
-    public static void sidebar(float x, float y, float w, float h, float alpha) {
+    /** The column of the two-column menus. */
+    private static void sidebar(float x, float y, float w, float h, float alpha) {
         switch (style()) {
             case BRUTAL:
                 R.rounded(x, y, w, h, rad(6f), R.alpha(FLAT_SIDE, alpha * innerOpacity()));
@@ -669,6 +757,10 @@ public final class Ui {
             }
             default: break;
         }
+        if (decor()) {
+            Yozakura.card(x, y, w, h, hover, accentT, alpha);
+            return;
+        }
         if (Glass.on()) {
             Glass.surface(x, y, w, h, rad(Math.min(8f, h / 2f)), alpha, hover * 0.8f, Math.max(hover * 0.12f, at * 0.12f), 0.5f);
             return;
@@ -679,6 +771,100 @@ public final class Ui {
         }
         R.rounded(x, y, w, h, rad(5f), R.alpha(R.lerpColor(panelShade(0.04f, 0xFF), panelShade(0.09f, 0xFF), hover), alpha));
         R.roundedOutline(x, y, w, h, rad(5f), 1f, R.alpha(R.lerpColor(0x28FFFFFF, accentA(0x90), Math.max(hover, accentT * 0.6f)), alpha));
+    }
+
+    // ------------------------------------------------------------------ parts of the lists and pages
+
+    /** A row of the category list: {@code t} (0..1) = how lit, the chosen one with a mark (at its left, or under a tab along the top). */
+    public static void category(float x, float y, float w, float h, float t, boolean chosen, boolean tab, float alpha) {
+        if (decor()) {
+            Yozakura.category(x, y, w, h, t, chosen, tab, alpha);
+            return;
+        }
+        R.rounded(x, y, w, h, rad(4f), R.alpha(R.lerpColor(0x00000000, accentA(0x30), t), alpha));
+        if (!chosen) return;
+        if (tab) R.rounded(x + 6, y + h - 3, w - 12, 2, 1f, R.alpha(accent, alpha));
+        else R.rounded(x, y + (h - 14) / 2f, 3, 14, 1.5f, R.alpha(accent, alpha));
+    }
+
+    /** A row of the module list beside a settings page (nothing for a row that is neither chosen nor under the mouse). */
+    public static void listRow(float x, float y, float w, float h, boolean chosen, boolean over, float alpha) {
+        if (!chosen && !over) return;
+        if (decor()) Yozakura.listRow(x, y, w, h, chosen, alpha);
+        else R.rounded(x, y, w, h, 3f, R.alpha(chosen ? accentA(0x35) : 0x18FFFFFF, alpha));
+    }
+
+    /** The mark on a card that is switched on ({@code t} = 0..1), {@code inset} px away from its top and bottom. */
+    public static void onMark(float x, float y, float w, float h, float inset, float t, float alpha) {
+        if (decor()) return;   // the card itself shows it
+        if (t > 0.01f) R.rounded(x + 1, y + inset, 2.5f, h - inset * 2, 1.2f, R.alpha(accent, alpha * t));
+    }
+
+    /** The line under a menu's title. */
+    public static void divider(float x, float y, float w, float alpha) {
+        if (decor()) Yozakura.divider(x, y + 0.5f, w, alpha);
+        else R.rect(x, y, w, 1, R.alpha(LINE, alpha));
+    }
+
+    /** The line that goes on after a section's title. */
+    public static void sectionLine(float x, float y, float w, int argb, float alpha) {
+        if (decor()) Yozakura.sectionLine(x, y + 0.5f, w, alpha);
+        else if (w > 0) R.rect(x, y, w, 1, R.alpha(argb, alpha));
+    }
+
+    /** One of the page tabs of a module with many settings. */
+    public static void pageTab(float x, float y, float w, float h, float hover, boolean chosen, float alpha) {
+        if (decor()) {
+            Yozakura.pageTab(x, y, w, h, hover, chosen, alpha);
+            return;
+        }
+        R.rounded(x, y, w, h, 4f, R.alpha(chosen ? accentA(0x40) : (hover > 0.01f ? 0x22FFFFFF : 0x10FFFFFF), alpha));
+        if (chosen) R.rect(x + 4, y + h - 1, w - 8, 1, R.alpha(accent, alpha));
+    }
+
+    /** The dark box behind a slider's number. */
+    public static void valueBox(float x, float y, float w, float h, float alpha) {
+        R.rounded(x, y, w, h, decor() ? rad(8f) : 3f, R.alpha(0xFF0A1114, alpha));
+    }
+
+    /** The handle of a scroll bar, 3 px wide. */
+    public static void scrollBar(float x, float y, float h, float alpha) {
+        R.rounded(x, y, 3, h, 1.5f, R.alpha(light() ? 0x50000000 : 0x70FFFFFF, alpha));
+    }
+
+    /** The option that is chosen among several: a tile, or a part of a row of options. */
+    public static void chosen(float x, float y, float w, float h, float r, float line, float alpha) {
+        if (decor()) {
+            Yozakura.chosen(x, y, w, h, alpha);
+            return;
+        }
+        R.rounded(x, y, w, h, rad(r), R.alpha(accentA(0x55), alpha));
+        R.roundedOutline(x, y, w, h, rad(r), line, R.alpha(accent, alpha));
+    }
+
+    /** A tab of a menu with a few pages (cosmetics). */
+    public static void tab(float x, float y, float w, float h, float hover, boolean chosen, float alpha) {
+        if (decor()) {
+            Yozakura.pageTab(x, y, w, h, hover, chosen, alpha);
+            return;
+        }
+        R.rounded(x, y, w, h, rad(5f), R.alpha(chosen ? accentA(0x50) : R.lerpColor(0x18FFFFFF, 0x30FFFFFF, hover), alpha));
+        if (chosen) R.roundedOutline(x, y, w, h, rad(5f), 1f, R.alpha(accent, alpha));
+    }
+
+    /** A tile with a picture on it (cosmetics). */
+    public static void tile(float x, float y, float w, float h, float hover, boolean chosen, float alpha) {
+        if (decor()) {
+            Yozakura.tile(x, y, w, h, hover, chosen, alpha);
+            return;
+        }
+        R.rounded(x, y, w, h, rad(6f), R.alpha(chosen ? accentA(0x40) : R.lerpColor(0x22FFFFFF, 0x38FFFFFF, hover), alpha));
+        if (chosen) R.roundedOutline(x, y, w, h, rad(6f), 1.2f, R.alpha(accent, alpha));
+    }
+
+    /** The light style's small plate under the corner logo. */
+    static void plate(float x, float y, float w, float h, float alpha) {
+        inkBox(x, y, w, h, rad(4f), 0xFFFFFFFF, 2f, 1.5f, alpha);
     }
 
     /** Big buttons (a menu's main choices). */

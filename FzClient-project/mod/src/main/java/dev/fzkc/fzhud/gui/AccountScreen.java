@@ -68,7 +68,7 @@ public class AccountScreen extends FzScreen {
     private float W() { return Ui.menuW(vw, 380); }
     private float H() { return Ui.menuH(vh, 310); }
     private float px() { return Ui.menuX(vw, W()); }
-    private float py() { return (vh - H()) / 2f; }
+    private float py() { return Ui.menuY(vh, H()); }
     private float listY() { return py() + 48; }
     private float listH() { return H() - 48 - 84; }
     private float bottomY() { return py() + H() - 78; }
@@ -161,7 +161,7 @@ public class AccountScreen extends FzScreen {
             boolean inList = my >= listY() && my < listY() + listH();
             float h = anims(r.uuid).update(inList && Ui.inside(mx, my, x, y, w - (r.saved != null ? 30 : 0), ROW) && !busy ? 1 : 0);
             Ui.card(x, y, w, ROW, h, cur ? 1f : 0f, o);
-            if (cur) R.rounded(x + 1, y + 7, 2.5f, ROW - 14, 1.2f, R.alpha(Ui.accent, o));
+            Ui.onMark(x, y, w, ROW, 7, cur ? 1f : 0f, o);
             face(r.uuid, r.name, x + 8, y + 7, 16, o);
             R.text(r.name, x + 30, y + 6, R.alpha(Ui.text, o));
             R.text(r.kind, x + 30, y + 17, R.alpha(Ui.MUTED, o));

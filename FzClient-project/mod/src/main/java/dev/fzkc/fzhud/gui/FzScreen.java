@@ -26,6 +26,8 @@ public abstract class FzScreen extends GuiScreen {
         vw = (int) (width / k);
         vh = (int) (height / k);
         Ui.k = k;
+        Ui.vw = vw;
+        Ui.vh = vh;
     }
 
     @Override

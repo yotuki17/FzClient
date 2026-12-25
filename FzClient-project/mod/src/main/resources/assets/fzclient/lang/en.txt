@@ -212,7 +212,7 @@ HUD編集	Edit HUD
 リセット	Reset
 位置を動かす	Move
 この機能に設定はありません	This feature has no settings
-クリックして入力（右クリックで消去）	Click to type (right click to clear)
+クリックで入力（右クリックで消去）	Click to type (right click to clear)
 クロマ	Chroma
 おすすめ	Presets
 HEXは文字欄に #RRGGBB で入力	Type a HEX color as #RRGGBB
@@ -496,14 +496,13 @@ Windowsのマウス加速を通さず、マウスの生の動きで視点を動�
 「{0}」のコードをコピーしました	Copied the code of "{0}"
 もう一度「本当?」を押すと「{0}」を削除します	Press "Sure?" again to delete "{0}"
 プリセット {0}	Preset {0}
-Webhook URL が正しくありません（設定の Party Relay に、DiscordのWebhook URLを入れてください）	The Webhook URL is not valid (put your Discord Webhook URL in the Party Relay settings)
+Webhook URL が正しくありません（設定の Discord Relay に、DiscordのWebhook URLを入れてください）	The Webhook URL is not valid (put your Discord Webhook URL in the Discord Relay settings)
 テストメッセージを送っています...	Sending a test message...
-FzClient の Party Relay のテストです。これが見えれば設定は成功です。	This is a test from FzClient Party Relay. If you can see this, it is set up correctly.
+FzClient の Discord Relay のテストです。これが見えれば設定は成功です。	This is a test from FzClient Discord Relay. If you can see this, it is set up correctly.
 送れました。Discordのチャンネルを確認してください	Sent. Check your Discord channel
 送れませんでした（HTTP {0}）。URLが正しいか、Webhookが消されていないか確認してください	Could not send (HTTP {0}). Check that the URL is right and the Webhook still exists
 送れませんでした: 	Could not send: 
-Discordから返事がありません（{0}）。Discordアプリを再起動してから、もう一度お試しください	Discord is not answering ({0}). Restart the Discord app and try again
-最初のあいさつ	handshake
+Discordから返事がありません。Discordアプリを再起動してから、もう一度お試しください	Discord is not answering. Restart the Discord app and try again
 返事がないので止めます。Discordを再起動して、ランチャーの Discord VC 表示を一度オフにしてからオンにしてください	Stopped because Discord does not answer. Restart Discord, then turn Discord VC in the launcher off and on again
 認証できませんでした: 	Could not authorize: 
 認証がうまくいかないので止めます。ランチャーの Discord VC 表示を一度オフにしてからオンにしてください	Stopped because authorization keeps failing. Turn Discord VC in the launcher off and on again
@@ -631,10 +630,13 @@ Bed Wars の時だけ（スコアボードで判定）	Only in Bed Wars (detecte
 そのほか	Other
 Alt を押している間は何でも捨てられる	Hold Alt to drop anything
 止めた時に画面に知らせる	Show a notice when a drop is stopped
-ドロップ保護: このアイテムは捨てられません（Alt を押しながらなら捨てられます）	Drop Prevention: this item cannot be dropped (hold Alt to drop it)
+ドロップ保護: 捨てられません（Alt を押しながらなら捨てられます）	Drop Prevention: this item cannot be dropped (hold Alt to drop it)
+ドロップ保護: このアイテムは捨てられません	Drop Prevention: this item cannot be dropped
 タブで送り先も変える（パーティ = /pc、ギルド = /gc、個人 = /r）	Tabs also choose where you send (Party = /pc, Guild = /gc, DMs = /r)
 空の下半分（地平線より下）も表示する。カスタムスカイの下が切れる時に	Also show the sky below the horizon (when a custom sky is cut off at the bottom)
 リキッドグラス	Liquid glass
+リキッドグラスの飾り	Decoration of liquid glass
+夜桜	Cherry blossoms at night
 クラシック	Classic
 ネオブルータル	Neo-brutal
 ターミナル	Terminal
@@ -670,7 +672,7 @@ Alt を押している間は何でも捨てられる	Hold Alt to drop anything
 自分が FzClient を使っていることをほかの FzClient ユーザーに見せる	Let other FzClient users see that you use FzClient
 ほかの FzClient ユーザーの名前の横にもロゴを出す	Show the logo next to other FzClient users too
 FzClient ユーザー（自分・ほかの人）の名前の横にアイコンを表示	Show the FzClient icon next to FzClient users (you and others)
-FzClient ユーザーの名前にアイコン（自分は F5 で見える）	FzClient icon on FzClient users' name tags (yours in F5)
+FzClient ユーザーの名前にアイコン	FzClient icon on FzClient users' name tags
 フレンド	Friend
 オンライン	Online
 招待する	Invite
@@ -799,7 +801,8 @@ Alt+X / Esc で閉じる	Alt+X / Esc to close
 Performance（軽量化）	Performance (lighter)
 描く量を減らす（遠く・壁の向こう）	Draw less (far away, behind walls)
 Particles（殴った時の粒子を増やす）	Particles (more hit particles)
-オーバーレイ（Alt と一緒に押す）	Overlay (press with Alt)
+オーバーレイ（{0} と一緒に押す）	Overlay (press with {0})
+オーバーレイ	Overlay
 Alt+X で FPS・CPU などを見ながら軽くする設定を切り替える	Alt+X: switch FPS settings while watching FPS, CPU and more
 録画	Recording
 停止	Stop
@@ -879,7 +882,7 @@ Hypixel API キー（空なら Bordic：Bed Wars と Duels だけ）	Hypixel API
 {0} というプレイヤーが見つかりません	No player called {0}
 {0} というプレイヤーなら /pv {0} {1}	For a player called {0}: /pv {0} {1}
 統計を取得できませんでした: 	Could not get the stats: 
-Hypixel にこの名前のデータがありません（ニックネームの可能性が高い）	Hypixel has no data for this name (most likely a nick)
+Hypixel にこの名前のデータがありません （ニックネームの可能性が高い）	Hypixel has no data for this name (most likely a nick)
 このゲームの統計には Hypixel API キーが必要です（FzClient 設定 → Player Stats）	Stats for this game need a Hypixel API key (FzClient settings → Player Stats)
 このゲームの記録がありません	No stats for this game
 まだ記録がありません。今から記録するので、次からこの期間の数字が出ます。	Nothing recorded yet. Recording starts now, so this period's numbers show up from next time.
@@ -1048,7 +1051,7 @@ Urchin: このキーでは統計を取れません（Bordic を使います）	U
 出しておく時間	How long it stays
 マント・オーラ・ヘイロー。ほかの FzClient ユーザーにも見えます	Capes, auras and halos. Other FzClient users see them too
 パーティ招待・フレンド申請が来たら音を鳴らす	Play a sound on party invites and friend requests
-招待のポップアップ（Y で受ける・N で断る）	Invite popup (Y accepts, N declines)
+招待のポップアップ（Y か N で答える）	Invite popup (answer with Y or N)
 パーティ招待をポップアップで出す	Show party invites as a popup
 フレンド申請をポップアップで出す	Show friend requests as a popup
 フレンドの申請が来ました	Friend request
@@ -1237,13 +1240,12 @@ Windows キーを無効にしました	Windows keys locked
 Windows キーを使えるようにしました	Windows keys unlocked
 Discord ミュート切替	Discord Mute
 Discord スピーカーミュート切替	Discord Deafen
-Discord VC: つながっていません（Alt+X →「配置」で Discord VC をオンにしてください）	Discord VC: not connected (turn on Discord VC with Alt+X > Layout)
+Discord VC: 未接続（オーバーレイの「配置」でオンにできます）	Discord VC: not connected (turn it on in the overlay > Layout)
 Discord VC: この環境ではキーで操作できません	Discord VC: keys can not control Discord here
 スピーカーミュート	Deafen
 Discord VC: キー操作には /fzvc reset でログインし直してください	Discord VC: log in again with /fzvc reset to use the keys
 Discord VC: Discordから返事がありませんでした	Discord VC: Discord did not answer
 Discord VC: 操作できませんでした: 	Discord VC: could not control Discord: 
-Discordの応答	Discord answer
 /fzlink <Discord で /fzclient-link を使って出た6桁のコード>	/fzlink <the 6 digit code from /fzclient-link in Discord>
 使い方: Discord で FzClient bot の /fzclient-link を使い、出てきた6桁のコードを /fzlink 123456 のように入力	Usage: use /fzclient-link of the FzClient bot in Discord, then type the 6 digit code like /fzlink 123456
 Discord と連携しています…	Linking with Discord...
@@ -1286,7 +1288,7 @@ HUD の位置と大きさを変える画面を開く	Open the HUD editor (positi
 メッセージを翻訳して送る	Translate a message and send it
 <6桁のコード>	<6 digit code>
 Discord の FzClient bot と連携する	Link with the FzClient bot on Discord
-Party Relay を試す・Discord の Webhook	Test Party Relay (Discord webhook)
+Discord Relay を試す（パーティチャットの転送）	Test Discord Relay (it forwards the party chat)
 最近使ったコマンド・chat なら送ったメッセージ	Recent commands (with chat: messages you sent)
 チャットのログのフォルダを開く	Open the chat log folder
 <nick> <パーティメンバー | reset>	<nick> <party member | reset>
@@ -1555,7 +1557,7 @@ WLR がこれ以上	Minimum WLR
 募集を拾ったよ	Picked up a recruit
 10分で{0}回送ったので、少しのあいだ募集拾いを止めます	Sent {0} times in 10 minutes, pausing recruit pickup for a while
 名前の上に Bed Wars の星・Duels の称号・Hypixel レベル（Stats Overlay の統計を使う）	Bed Wars star, Duels title or Hypixel level above names (uses the Stats Overlay stats)
-自分にも出す（F5）	Show it on yourself too (F5)
+自分にも出す（「F5で自分の名前も表示」がオンの時）	Show it on yourself too (with "Show your own name in F5" on)
 何もないときは Hypixel レベルを出す	Show the Hypixel network level when there is nothing else
 4 文字のコード	4-letter code
 8 ボール対戦	8-ball match
@@ -1668,7 +1670,7 @@ Hypixel のロビーで遊べます	Playable in Hypixel lobbies
 相手の接続を待っています…	Waiting for the opponent to connect…
 相手の球（か 8 番）に先に当てた	Hit the opponent's ball (or the 8) first
 相手の画面に届くまで最大3分かかります	It can take up to 3 minutes to reach them
-相手はゲーム中です（一時停止・最大15分）	Opponent is in a game (paused, up to 15 min)
+相手はゲーム中（一時停止・最大15分）	Opponent is in a game (paused, up to 15 min)
 相手を待っています	Waiting for opponent
 真下を見ていると打てません	Can't shoot while looking straight down
 終了	Quit

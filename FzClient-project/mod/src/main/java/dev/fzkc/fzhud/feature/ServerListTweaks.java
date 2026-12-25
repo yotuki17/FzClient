@@ -183,9 +183,9 @@ public final class ServerListTweaks {
             R.text(name, mx + 13, my - 3, 0xFFFFFFFF);
         } else if (tip != null) {
             String t = Lang.t(tip);
-            float w = R.width(t) + 8;
-            R.rounded(mx + 8, my - 14, w, 13, 3f, 0xF0101A1E);
-            R.text(t, mx + 12, my - 11, 0xFFE6F7F8);
+            float w = R.width(t) + 8, x = Math.max(2, Math.min(mx + 8, gui.width - w - 2));
+            R.rounded(x, my - 14, w, 13, 3f, 0xF0101A1E);
+            R.text(t, x + 4, my - 11, 0xFFE6F7F8);
         }
         GlStateManager.color(1f, 1f, 1f, 1f);
     }

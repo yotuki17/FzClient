@@ -84,6 +84,7 @@
       const v = src[key];
       if (input.type === 'checkbox') input.checked = !!v;
       else input.value = String(v);
+      if (input.type === 'range') FzDecor.slider(input);
       const out = input.parentElement.querySelector('output');
       if (out) out.textContent = outText(input);
     }

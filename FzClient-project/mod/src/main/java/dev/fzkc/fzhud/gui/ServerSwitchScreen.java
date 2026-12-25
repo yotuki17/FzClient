@@ -62,7 +62,7 @@ public class ServerSwitchScreen extends FzScreen {
     private float W() { return Ui.menuW(vw, 420); }
     private float H() { return Ui.menuH(vh, 320); }
     private float px() { return Ui.menuX(vw, W()); }
-    private float py() { return (vh - H()) / 2f; }
+    private float py() { return Ui.menuY(vh, H()); }
     private float lx() { return px() + 16; }
     private float ly() { return py() + 52; }
     private float lw() { return W() - 32; }

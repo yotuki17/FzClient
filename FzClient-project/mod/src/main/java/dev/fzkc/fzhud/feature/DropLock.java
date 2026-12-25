@@ -62,7 +62,7 @@ public final class DropLock {
         if (Modules.dropLockNotice.get() && now - noticeAt > 1500L) {
             noticeAt = now;
             Minecraft.getMinecraft().ingameGUI.setRecordPlaying(EnumChatFormatting.YELLOW
-                    + Lang.t("ドロップ保護: このアイテムは捨てられません（Alt を押しながらなら捨てられます）"), false);
+                    + Lang.t(Modules.dropLockAlt.get() ? "ドロップ保護: 捨てられません（Alt を押しながらなら捨てられます）" : "ドロップ保護: このアイテムは捨てられません"), false);
         }
         return true;
     }

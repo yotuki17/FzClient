@@ -248,8 +248,8 @@ public class StatsScreen extends FzScreen {
 
     // ---------------------------------------------------------------- layout
 
-    private float W() { return Ui.menuW(vw, 640); }
-    private float H() { return Ui.menuH(vh, 370); }
+    private float W() { return Ui.bareW(vw, 640); }
+    private float H() { return Ui.bareH(vh, 370); }
     private float px() { return Ui.menuX(vw, W()); }
     private float py() { return (vh - H()) / 2f; }
     private float ctrlY() { return py() + (BAR_H - CTRL_H) / 2f; }
@@ -1173,8 +1173,8 @@ public class StatsScreen extends FzScreen {
         if (a < 0.02f || r == null) return;
         float al = o * a, yo = (1f - a) * -5f, y = r[1] + yo;
         Glass.shadow(r[0], y, r[2], r[3], Ui.rad(8f), al);
-        R.rounded(r[0], y, r[2], r[3], Ui.rad(7f), R.alpha(Ui.light() ? Ui.FLAT_CARD : 0xF6000000 | Ui.panelRgb(), al));
-        Ui.card(r[0], y, r[2], r[3], 0f, 0.3f, al);
+        R.rounded(r[0], y, r[2], r[3], Ui.rad(Ui.decor() ? 9f : 7f), R.alpha(Ui.light() ? Ui.FLAT_CARD : 0xF6000000 | Ui.panelRgb(), al));
+        Ui.card(r[0], y, r[2], r[3], 0f, Ui.decor() ? -1f : 0.3f, al);
         Game.Mode[] ms = game.modes();
         for (int i = 0; i < ms.length; i++) {
             float[] c = chipRect(r, i);

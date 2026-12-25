@@ -15,8 +15,9 @@ public class BilliardResultScreen extends BilliardScreen {
     @Override
     protected void draw(int mx, int my, float pt, float o) {
         float W = Math.min(vw - 40, 260), H = 150;
-        float px = (vw - W) / 2f, py = (vh - H) / 2f;
-        Ui.bigCard(px, py, W, H, 0f, o);
+        float px = (vw - W) / 2f, py = Ui.menuY(vh, H);
+        if (Ui.decor()) Ui.panel(px, py, W, H, o);
+        else Ui.bigCard(px, py, W, H, 0f, o);
         int color = BilliardSession.resultWin ? 0xFFFFD45A : 0xFFB0B8C0;
         R.textScaledCentered(BilliardSession.resultTitle, px + W / 2f, py + 16, 2.4f, R.alpha(color, o));
         float y = py + 46;

@@ -82,7 +82,7 @@ public final class Modules {
      */
     public static final ChoiceSetting tagStyle = nametags.add(new ChoiceSetting("style", "見た目", 0, "最新版", "カスタム"));
     public static final BoolSetting tagSelf = nametags.add(new BoolSetting("self", "F5で自分の名前も表示", false));
-    public static final BoolSetting tagFzIcon = nametags.add(new BoolSetting("fzicon", "FzClient ユーザーの名前にアイコン（自分は F5 で見える）", true));
+    public static final BoolSetting tagFzIcon = nametags.add(new BoolSetting("fzicon", "FzClient ユーザーの名前にアイコン", true));
     public static final HeaderSetting tagCustomHead = nametags.add(new HeaderSetting("h_custom", "見た目が「カスタム」の時の設定"));
     /** 0 = the colour below, 1 = the player's team colour (the colour below when they have none). */
     public static final ChoiceSetting tagBgMode = nametags.add(new ChoiceSetting("bgmode", "背景の色の決め方", 0, "決めた色", "チームの色"));
@@ -418,7 +418,7 @@ public final class Modules {
     // works with the vanilla nametags too). Was a section of Nametags until 2.0.9 (util/Relayout moves saved values).
     public static final Module levelheadMod = new Module("levelhead", "Levelhead", Category.HYPIXEL,
             "名前の上に Bed Wars の星・Duels の称号・Hypixel レベル（Stats Overlay の統計を使う）", true).keywords("LevelHead", "Nametags");
-    public static final BoolSetting levelheadSelf = levelheadMod.add(new BoolSetting("self", "自分にも出す（F5）", false));
+    public static final BoolSetting levelheadSelf = levelheadMod.add(new BoolSetting("self", "自分にも出す（「F5で自分の名前も表示」がオンの時）", false));
     public static final BoolSetting levelheadNetwork = levelheadMod.add(new BoolSetting("net", "何もないときは Hypixel レベルを出す", true));
 
     // ---- Cheat Detection: the Mellow mod's anticheat checks on every other player while on Hypixel (anticheat/AntiCheat).
@@ -475,6 +475,8 @@ public final class Modules {
      */
     public static final ChoiceSetting uiStyle = glassUi.add(new ChoiceSetting("style", "スタイル", 0,
             "リキッドグラス", "クラシック", "ネオブルータル", "ターミナル", "オーロラ"));
+    /** What the liquid glass menus are decorated with: 0 = cherry blossoms and the moon, set into reshaped parts (gui/Yozakura), 1 = nothing. */
+    public static final ChoiceSetting uiDecor = glassUi.add(new ChoiceSetting("decor", "リキッドグラスの飾り", 0, "夜桜", "なし"));
     /** The title screen draws its own buttons; this makes them follow the liquid glass style too. */
     public static final BoolSetting uiMenuGlass = glassUi.add(new BoolSetting("menuglass", "タイトル画面もリキッドグラスにする", true));
     /** Off = the game's own screens (multiplayer, options, Esc menu...) follow the style too, see VanillaUi. */
@@ -858,7 +860,7 @@ public final class Modules {
     public static final SliderSetting chatSoundVolume = chatAlerts.add(new SliderSetting("soundvolume", "音量", 0.1, 1.0, 0.05, 0.7, ""));
     public static final BoolSetting chatInviteSound = chatAlerts.add(new BoolSetting("invitesound", "パーティ招待・フレンド申請が来たら音を鳴らす", true));
     public static final dev.fzkc.fzhud.config.PageSetting chatPage_popup = chatAlerts.add(new dev.fzkc.fzhud.config.PageSetting("p_popup", "ポップアップ"));
-    public static final HeaderSetting chatHeadPopup = chatAlerts.add(new HeaderSetting("h_popup", "招待のポップアップ（Y で受ける・N で断る）"));
+    public static final HeaderSetting chatHeadPopup = chatAlerts.add(new HeaderSetting("h_popup", "招待のポップアップ（Y か N で答える）"));
     public static final BoolSetting chatPopupParty = chatAlerts.add(new BoolSetting("popupparty", "パーティ招待をポップアップで出す", true));
     public static final BoolSetting chatPopupFriend = chatAlerts.add(new BoolSetting("popupfriend", "フレンド申請をポップアップで出す", true));
     public static final ChoiceSetting chatPopupPos = chatAlerts.add(new ChoiceSetting("popuppos", "場所", 0, "上の真ん中", "右上", "左上"));

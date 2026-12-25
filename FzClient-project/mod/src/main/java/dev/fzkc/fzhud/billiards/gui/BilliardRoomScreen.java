@@ -45,7 +45,7 @@ public class BilliardRoomScreen extends BilliardScreen {
     private float W() { return Ui.menuW(vw, 420); }
     private float H() { return Ui.menuH(vh, 270); }
     private float px() { return Ui.menuX(vw, W()); }
-    private float py() { return (vh - H()) / 2f; }
+    private float py() { return Ui.menuY(vh, H()); }
 
     @Override
     protected void unfocusAll() {
@@ -152,7 +152,7 @@ public class BilliardRoomScreen extends BilliardScreen {
             busy = false;
             String t = errorText(e, true);
             if (t == null) {
-                say(Lang.t("招待しました") + ": " + name + " · " + Lang.t("相手の画面に届くまで最大1分かかります"), GREEN);
+                say(Lang.t("招待しました") + ": " + name + " · " + Lang.t("相手の画面に届くまで最大3分かかります"), GREEN);
                 nameField.setText("");
             } else {
                 say(t, RED);

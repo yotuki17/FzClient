@@ -172,6 +172,82 @@ public final class Glass {
         rim(x, y, w, h, r, 1f, alpha, rim, rimRgb);
     }
 
+    /**
+     * The inside of an outline with a top / middle / bottom colour over gy .. gy + gh; above and below it the end colours
+     * (or nothing below, with stopAtEnd). Between glBegin(GL_QUADS) and glEnd.
+     */
+    static void bands(Outline o, float gy, float gh, int top, int mid, int bot, boolean stopAtEnd) {
+        float[] b = o.bands;
+        float half = gy + gh / 2f, end = gy + gh;
+        for (int i = 0; i < b.length; i += 6) {
+            float y0 = b[i], y1 = b[i + 1];
+            if (stopAtEnd && y0 >= end) continue;
+            // cut where the colour changes its slope
+            float from = y0;
+            for (int k = 0; k < 4 && from < y1; k++) {
+                float to = y1;
+                if (from < gy && gy < to) to = gy;
+                else if (from < half && half < to) to = half;
+                else if (from < end && end < to) to = end;
+                float t0 = (from - y0) / (y1 - y0), t1 = (to - y0) / (y1 - y0);
+                int c0 = at(from, gy, gh, top, mid, bot), c1 = at(to, gy, gh, top, mid, bot);
+                if (!stopAtEnd || from < end) {
+                    color(c0);
+                    GL11.glVertex2f(b[i + 2] + (b[i + 4] - b[i + 2]) * t0, from);
+                    color(c1);
+                    GL11.glVertex2f(b[i + 2] + (b[i + 4] - b[i + 2]) * t1, to);
+                    GL11.glVertex2f(b[i + 3] + (b[i + 5] - b[i + 3]) * t1, to);
+                    color(c0);
+                    GL11.glVertex2f(b[i + 3] + (b[i + 5] - b[i + 3]) * t0, from);
+                }
+                from = to;
+            }
+        }
+    }
+
+    private static int at(float y, float gy, float gh, int top, int mid, int bot) {
+        float f = Math.max(0f, Math.min(1f, (y - gy) / gh));
+        return f < 0.5f ? R.lerpColor(top, mid, f * 2f) : R.lerpColor(mid, bot, (f - 0.5f) * 2f);
+    }
+
+    /** The inside of an outline in one colour, moved down by dy. Between glBegin(GL_QUADS) and glEnd, like the next one. */
+    static void flatQuads(Outline o, float dy, int argb) {
+        if (argb >>> 24 == 0) return;
+        color(argb);
+        float[] b = o.bands;
+        for (int i = 0; i < b.length; i += 6) {
+            GL11.glVertex2f(b[i + 2], b[i] + dy);
+            GL11.glVertex2f(b[i + 4], b[i + 1] + dy);
+            GL11.glVertex2f(b[i + 5], b[i + 1] + dy);
+            GL11.glVertex2f(b[i + 3], b[i] + dy);
+        }
+    }
+
+    /**
+     * A band along the lines of an edge ({@link Outline#edge}): from {@code a} px outside it (inside = negative) with the
+     * strength {@code sa} to {@code b} with {@code sb}. {@code lit} = brighter where the edge faces the light, like the rim of a plain surface.
+     */
+    static void edgeQuads(float[] e, float dy, float a, float sa, float b, float sb, int rgb, boolean lit) {
+        for (int i = 0; i < e.length; i += 8) {
+            float l0 = lit ? light(e[i + 2], e[i + 3]) : 1f, l1 = lit ? light(e[i + 6], e[i + 7]) : 1f;
+            corner(e, i, dy, a, l0 * sa, rgb);
+            corner(e, i, dy, b, l0 * sb, rgb);
+            corner(e, i + 4, dy, b, l1 * sb, rgb);
+            corner(e, i + 4, dy, a, l1 * sa, rgb);
+        }
+    }
+
+    private static void corner(float[] e, int i, float dy, float off, float strength, int rgb) {
+        color((int) (Math.min(1f, strength) * 255f) << 24 | rgb & 0xFFFFFF);
+        GL11.glVertex2f(e[i] + e[i + 2] * off, e[i + 1] + e[i + 3] * off + dy);
+    }
+
+    /** How much light an edge catches that faces (nx, ny). */
+    private static float light(float nx, float ny) {
+        float d = nx * LX + ny * LY;
+        return 0.30f + 0.70f * (float) Math.pow(Math.max(0f, d), 1.6) + 0.28f * (float) Math.pow(Math.max(0f, -d), 2.0);
+    }
+
     /** Soft drop shadow under a panel. */
     public static void shadow(float x, float y, float w, float h, float r, float alpha) {
         for (int i = 3; i >= 1; i--) {
@@ -182,15 +258,15 @@ public final class Glass {
 
     // ------------------------------------------------------------------ GL primitives
 
-    private static int white(float a) {
+    static int white(float a) {
         return (Math.max(0, Math.min(255, (int) (a * 255f))) << 24) | 0xFFFFFF;
     }
 
-    private static int cyan(float a) {
+    static int cyan(float a) {
         return (Math.max(0, Math.min(255, (int) (a * 255f))) << 24) | (Ui.accent & 0xFFFFFF);
     }
 
-    private static void begin() {
+    static void begin() {
         GlStateManager.enableBlend();
         GlStateManager.disableTexture2D();
         GlStateManager.disableAlpha();
@@ -198,7 +274,7 @@ public final class Glass {
         GlStateManager.shadeModel(GL11.GL_SMOOTH);
     }
 
-    private static void end() {
+    static void end() {
         GlStateManager.shadeModel(GL11.GL_FLAT);
         GlStateManager.enableTexture2D();
         GlStateManager.enableAlpha();
@@ -206,7 +282,7 @@ public final class Glass {
         GlStateManager.color(1f, 1f, 1f, 1f);
     }
 
-    private static void color(int argb) {
+    static void color(int argb) {
         GL11.glColor4f(((argb >> 16) & 0xFF) / 255f, ((argb >> 8) & 0xFF) / 255f, (argb & 0xFF) / 255f, ((argb >>> 24) & 0xFF) / 255f);
     }
 
@@ -271,10 +347,7 @@ public final class Glass {
             float cy = (c < 2) ? y + r : y + h - r;
             double ang = Math.PI + c * Math.PI / 2 + (Math.PI / 2) * i / n;
             float nx = (float) Math.cos(ang), ny = (float) Math.sin(ang);
-            float d = nx * LX + ny * LY;
-            float s = 0.30f + 0.70f * (float) Math.pow(Math.max(0f, d), 1.6)
-                    + 0.28f * (float) Math.pow(Math.max(0f, -d), 2.0);
-            float a = Math.min(1f, s * strength);
+            float a = Math.min(1f, light(nx, ny) * strength);
             float px = cx + r * nx, py = cy + r * ny;
             color(((int) (a * aOut * 255f) << 24) | rgb);
             GL11.glVertex2f(px + nx * offOut, py + ny * offOut);

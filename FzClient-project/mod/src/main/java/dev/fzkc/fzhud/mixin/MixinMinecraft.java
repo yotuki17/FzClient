@@ -74,7 +74,7 @@ public abstract class MixinMinecraft {
 
     @Inject(require = 0, method = "toggleFullscreen", at = @At("HEAD"), cancellable = true)
     private void fzhud$borderless(CallbackInfo ci) {
-        // a Mac: not while the game is starting (see "A Mac always starts in its window" below)
+        // a Mac: not while the game is starting (see "The window on a Mac" below)
         if (MacWindow.refuseFullscreen()) {
             if (!this.fullscreen) {
                 this.gameSettings.fullScreen = false;
@@ -84,7 +84,10 @@ public abstract class MixinMinecraft {
             return;
         }
         // a Mac's own fullscreen is already a borderless window over the desktop: keep the game's toggle there
-        if (!Modules.borderless.enabled || !dev.fzkc.fzhud.util.Os.WIN) return;
+        if (!Modules.borderless.enabled || !dev.fzkc.fzhud.util.Os.WIN) {
+            MacWindow.beforeNewWindow();
+            return;
+        }
         ci.cancel();
 
         try {
@@ -149,13 +152,13 @@ public abstract class MixinMinecraft {
     }
 
     // ============================================================
-    // A Mac always starts in its window (feature/MacWindow)
+    // The window on a Mac (feature/MacWindow)
     // ============================================================
 
     /**
-     * Before the window is made: a "--fullscreen" from the launcher is dropped, and so is the fullscreen the game
-     * remembers in options.txt. Forge reads options.txt once more while loading, and the game then calls
-     * toggleFullscreen at the very end of its start: that call is refused in fzhud$borderless above.
+     * It always starts as a window. Before that is made, a "--fullscreen" from the launcher is dropped, and so is
+     * the fullscreen the game remembers in options.txt. Forge reads options.txt once more while loading, and the game
+     * then calls toggleFullscreen at the very end of its start: that call is refused in fzhud$borderless above.
      */
     @Inject(require = 0, method = "setInitialDisplayMode", at = @At("HEAD"))
     private void fzhud$macStartsInWindow(CallbackInfo ci) {
@@ -164,10 +167,45 @@ public abstract class MixinMinecraft {
         if (this.gameSettings != null) this.gameSettings.fullScreen = false;
     }
 
+    // LWJGL makes a new window at the start (createDisplay) and with F11 (toggleFullscreen): see feature/MacNewWindow
+
+    @Inject(require = 0, method = "createDisplay", at = @At("HEAD"))
+    private void fzhud$macBeforeWindow(CallbackInfo ci) {
+        MacWindow.beforeNewWindow();
+    }
+
+    @Inject(require = 0, method = {"createDisplay", "toggleFullscreen"}, at = @At("RETURN"))
+    private void fzhud$macAfterWindow(CallbackInfo ci) {
+        MacWindow.afterNewWindow();
+    }
+
     /** The start is over: from here F11 works as the game does it. */
     @Inject(require = 0, method = "startGame", at = @At("RETURN"))
     private void fzhud$started(CallbackInfo ci) {
         MacWindow.started();
+    }
+
+    // ... and there nobody changes the finished window: a new macOS ends the game for it. OptiFine does it in
+    // initializeTextures, and again after fullscreen; it asks isFullScreen each time before it looks at the window.
+
+    @Inject(require = 0, method = "startGame", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/OpenGlHelper;initializeTextures()V"))
+    private void fzhud$macBeforeOptiFine(CallbackInfo ci) {
+        MacWindow.beforeOptiFine(this.gameSettings);
+    }
+
+    @Inject(require = 0, method = "startGame", at = @At(value = "INVOKE", shift = At.Shift.AFTER,
+            target = "Lnet/minecraft/client/renderer/OpenGlHelper;initializeTextures()V"))
+    private void fzhud$macAfterOptiFine(CallbackInfo ci) {
+        MacWindow.afterOptiFine();
+    }
+
+    @Inject(require = 0, method = "isFullScreen", at = @At("HEAD"))
+    private void fzhud$macOptiFineAsks(CallbackInfoReturnable<Boolean> cir) {
+        if (!Minecraft.getMinecraft().isCallingFromMinecraftThread()) return;   // the link to the launcher asks, not OptiFine
+        MacWindow.tellSamples();
+        if (this.fullscreen) MacWindow.inFullscreen();
+        else MacWindow.inWindow();
     }
 
     // ============================================================

@@ -177,7 +177,6 @@ public class StatsCommand extends CommandBase {
                     }
                 }
                 Minecraft.getMinecraft().addScheduledTask(() -> {
-                    // (no full-width brackets: the chat font drops everything after one)
                     if (stale != null) say("§e" + Lang.t("更新できませんでした。前のデータです") + " §8(" + stale + ")");
                     print(d, game, mode, period);
                 });
@@ -235,7 +234,7 @@ public class StatsCommand extends CommandBase {
 
     public static View view(PlayerData d, Game game, Game.Mode mode, History.Period period) {
         List<String[]> none = new ArrayList<>();
-        if (d.nicked) return new View(none, "§c" + Lang.t("Hypixel にこの名前のデータがありません（ニックネームの可能性が高い）"), null);
+        if (d.nicked) return new View(none, "§c" + Lang.t("Hypixel にこの名前のデータがありません （ニックネームの可能性が高い）"), null);
         if (mode == null) mode = Game.Mode.OVERALL;
         if (!mode.overall()) {
             Map<String, Long> m = WsEstimate.with(d, game, mode, d.of(game, mode), true);

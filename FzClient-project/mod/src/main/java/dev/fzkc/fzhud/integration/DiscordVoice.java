@@ -104,7 +104,8 @@ public final class DiscordVoice {
 
     /** Discord did not answer in time: give up on this connection and start a new one (or stop after 3 tries). */
     private static void stalled(String what) {
-        notice(dev.fzkc.fzhud.util.Lang.f("Discordから返事がありません（{0}）。Discordアプリを再起動してから、もう一度お試しください", dev.fzkc.fzhud.util.Lang.t(what)));
+        log("返事を待っていたもの: " + what);
+        notice(dev.fzkc.fzhud.util.Lang.t("Discordから返事がありません。Discordアプリを再起動してから、もう一度お試しください"));
         generation++; // the stuck connection ends as soon as it wakes up
         if (++stalls >= 3) {
             halted = runningFor;
@@ -298,7 +299,7 @@ public final class DiscordVoice {
     /** Toggles your own mute ("mute") or deafen ("deaf") in Discord. Needs the login with the rpc.voice.write scope. */
     public static void toggle(String what) {
         if (!connected) {
-            hint(dev.fzkc.fzhud.util.Lang.t("Discord VC: つながっていません（Alt+X →「配置」で Discord VC をオンにしてください）"));
+            hint(dev.fzkc.fzhud.util.Lang.t("Discord VC: 未接続（オーバーレイの「配置」でオンにできます）"));
             return;
         }
         if (!canControl) {

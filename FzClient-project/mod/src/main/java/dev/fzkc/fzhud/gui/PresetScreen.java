@@ -46,7 +46,7 @@ public class PresetScreen extends FzScreen {
     private float W() { return Ui.menuW(vw, 480); }
     private float H() { return Ui.menuH(vh, 320); }
     private float px() { return Ui.menuX(vw, W()); }
-    private float py() { return (vh - H()) / 2f; }
+    private float py() { return Ui.menuY(vh, H()); }
     private float btnY() { return py() + 46; }
     private float bw() { return (W() - 24 - 12) / 3f; }
     private float bx(int i) { return px() + 12 + i * (bw() + 6); }

@@ -72,7 +72,7 @@ public class SettingsScreen extends FzScreen {
      * the preview (the controls in each row get narrower to fit).
      */
     private float W() {
-        float w = Math.min(vw - 16, (640 + PV) * dev.fzkc.fzhud.Modules.uiSize.get() / 100f);
+        float w = Math.min(vw - (Ui.decor() ? 40 : 16), (640 + PV) * dev.fzkc.fzhud.Modules.uiSize.get() / 100f);
         return devMaxW > 0 ? Math.min(w, devMaxW) : w;
     }
 
@@ -87,7 +87,7 @@ public class SettingsScreen extends FzScreen {
     private float hRight() { return x0() + cw() + (pvW() > 0 ? pvW() + 14 : 0) - 10; }
     private float H() { return Ui.menuH(vh, 340); }
     private float px() { return Ui.menuX(vw, W()); }
-    private float py() { return (vh - H()) / 2f; }
+    private float py() { return Ui.menuY(vh, H()); }
     /** Left edge of the module list (left or right side of the panel, see the UI page). */
     private float sx() { return Ui.sidebarRight() ? px() + W() - SW : px(); }
     /** Categories along the top (UI page): no module list here, the back button moves into the header. */
@@ -103,7 +103,8 @@ public class SettingsScreen extends FzScreen {
     /** Top of the page tabs (just under the header line). */
     private float tabsY() { return py() + 49; }
     private float y0() { return tabsY() + 1 + pageBarH(); }
-    private float ch() { return py() + H() - 8 - y0(); }
+    /** The rows end 8 px above the panel's bottom, or above the corner logo when that stands there. */
+    private float ch() { return Decoration.clear(x0(), cw(), py() + H() - 8, vw, vh) - y0(); }
 
     // ---------------------------------------------------------------- pages (modules with many settings)
 
@@ -174,8 +175,7 @@ public class SettingsScreen extends FzScreen {
             boolean sel = i == page;
             float tx = tabs[i][0], ty = tabs[i][1], tw = tabs[i][2];
             float hv = anim("page" + i, 0).update(Ui.inside(mx, my, tx, ty, tw, TAB_H) ? 1 : 0);
-            R.rounded(tx, ty, tw, TAB_H, 4f, R.alpha(sel ? Ui.accentA(0x40) : (hv > 0.01f ? 0x22FFFFFF : 0x10FFFFFF), o));
-            if (sel) R.rect(tx + 4, ty + TAB_H - 1, tw - 8, 1, R.alpha(Ui.accent, o));
+            Ui.pageTab(tx, ty, tw, TAB_H, hv, sel, o);
             R.textCentered(Lang.t(ps.get(i).label), tx + tw / 2f, ty + 4, R.alpha(sel ? Ui.text : Ui.textA(0xB0), o));
         }
     }
@@ -285,10 +285,7 @@ public class SettingsScreen extends FzScreen {
         return out;
     }
 
-    /**
-     * The game font draws nothing after a full-width "（" on the same line (see CosmeticsScreen), so labels are drawn
-     * with half-width brackets: "高さ（開いている時）" becomes "高さ (開いている時)".
-     */
+    /** Labels are drawn with half-width brackets, like the English ones: "高さ（開いている時）" becomes "高さ (開いている時)". */
     static String parens(String t) {
         if (t == null || t.indexOf('（') < 0 && t.indexOf('）') < 0) return t;
         StringBuilder b = new StringBuilder(t.length() + 4);
@@ -384,7 +381,7 @@ public class SettingsScreen extends FzScreen {
         w += 12;
         float h = ls.size() * LH + 8;
         float x = Math.min(mx + 8, vw - w - 4), y = Math.min(my + 10, vh - h - 4);
-        popBase(x, y, w, h, o);
+        Ui.solid(x, y, w, h, 4f, o);
         R.roundedOutline(x, y, w, h, Ui.rad(4f), 1f, R.alpha(Ui.accentA(0x60), o));
         for (int i = 0; i < ls.size(); i++) R.text(ls.get(i), x + 6, y + 5 + i * LH, R.alpha(Ui.text, o));
     }
@@ -631,7 +628,7 @@ public class SettingsScreen extends FzScreen {
     protected void render(int mx, int my, float pt) {
         float o = open.update(1f);
         Ui.backdrop(vw, vh, o);
-        Ui.panel(px(), py(), W(), H(), o);
+        Ui.panel(px(), py(), W(), H(), sx(), top() ? 0 : SW, o);
         // with a window open, nothing behind it reacts to the mouse
         boolean popup = popupOpen();
         int bx = popup ? -10000 : mx, by = popup ? -10000 : my;
@@ -640,11 +637,14 @@ public class SettingsScreen extends FzScreen {
         drawHeader(bx, by, o);
         drawPages(bx, by, o);
         drawRows(bx, by, o);
-        if (pvW() > 0) ModulePreview.draw(module, x0() + cw() + 14, tabsY(), pvW(), py() + H() - 8 - tabsY(), o);
+        if (pvW() > 0) {
+            float x = x0() + cw() + 14;
+            ModulePreview.draw(module, x, tabsY(), pvW(), Decoration.clear(x, pvW(), py() + H() - 8, vw, vh) - tabsY(), o);
+        }
         if (!popup) drawTip(mx, my, o);
         if (popup) {
             float p = pop.update(1f);
-            R.rounded(px(), py(), W(), H(), Ui.rad(7f), R.alpha(0x70000000, o * p));
+            Ui.veil(px(), py(), W(), H(), o * p);
             if (choiceOpen != null) drawChoicePopup(choiceOpen, mx, my, o * p);
             else drawColorPopup(colorOpen, mx, my, o * p);
         }
@@ -664,17 +664,19 @@ public class SettingsScreen extends FzScreen {
         return System.currentTimeMillis() - resetArmedAt < 3000L;
     }
 
+    /** Height of the module list in the sidebar (down to the corner logo when that stands there). */
+    private float sideH() { return Decoration.clear(sx(), SW, py() + H() - 8, vw, vh) - py() - 36; }
+
     private void drawSidebar(int mx, int my, float o) {
         float[] br = backRect();
         if (top()) {
             Ui.button(br[0], br[1], br[2], br[3], "‹ MODS一覧", anim("back", 0).update(Ui.inside(mx, my, br[0], br[1], br[2], br[3]) ? 1 : 0), o);
             return;
         }
-        Ui.sidebar(sx(), py(), SW, H(), o);
         Ui.button(br[0], br[1], br[2], br[3], "‹ MODS一覧", anim("back", 0).update(Ui.inside(mx, my, br[0], br[1], br[2], br[3]) ? 1 : 0), o);
 
         List<Module> list = all();
-        float top = py() + 36, h = H() - 44;
+        float top = py() + 36, h = sideH();
         float maxScroll = Math.max(0, list.size() * 18 - h);
         listScrollTarget = Math.max(0, Math.min(maxScroll, listScrollTarget));
         float sc = listScroll.update(listScrollTarget);
@@ -685,7 +687,7 @@ public class SettingsScreen extends FzScreen {
             if (y + 18 < top || y > top + h) continue;
             boolean sel = m == module;
             boolean over = Ui.inside(mx, my, sx() + 6, y, SW - 12, 17) && my >= top && my < top + h;
-            if (sel || over) R.rounded(sx() + 6, y, SW - 12, 17, 3f, R.alpha(sel ? Ui.accentA(0x35) : 0x18FFFFFF, o));
+            Ui.listRow(sx() + 6, y, SW - 12, 17, sel, over, o);
             Icons.draw(m.id, sx() + 11, y + 3, 11, R.alpha(m.enabled ? Ui.accent : 0xFF5A666A, o));
             R.text(Ui.trim(m.name, SW - 38), sx() + 26, y + 5, R.alpha(sel ? Ui.text : Ui.textA(0xB0), o));
         }
@@ -714,7 +716,7 @@ public class SettingsScreen extends FzScreen {
         // the name gets smaller (and at last cut) when the buttons on the right leave little room
         float nameRoom = (module instanceof HudElement && ((HudElement) module).movable() ? moveX() : resetX()) - 8 - (hx() + 26);
         float nameScale = Math.max(1f, Math.min(1.6f, nameRoom / Math.max(1f, R.width(module.name))));
-        if (nameRoom >= 24) R.textScaled(Ui.trim(module.name, nameRoom / nameScale), hx() + 26, py() + 12 + (1.6f - nameScale) * 3f, nameScale, R.alpha(Ui.text, o));
+        if (nameRoom >= 24) R.textScaled(Ui.trim(module.name, nameRoom / nameScale + 0.01f), hx() + 26, py() + 12 + (1.6f - nameScale) * 3f, nameScale, R.alpha(Ui.text, o));
         // the description under the title: cut at the right edge, the whole text when the mouse is on it
         String desc = combined() ? Lang.t(module.description)
                 : Lang.t(ModsScreen.categoryLabel(module)) + "  ·  " + Lang.t(module.description);
@@ -736,7 +738,7 @@ public class SettingsScreen extends FzScreen {
             Ui.button(moveX(), py() + 13, moveW(), 18, inWorld ? "位置を動かす" : "ワールド内で",
                     inWorld ? anim("move", 0).update(Ui.inside(mx, my, moveX(), py() + 13, moveW(), 18) ? 1 : 0) : 0f, inWorld ? o : o * 0.5f);
         }
-        R.rect(x0(), py() + 44, hRight() + 10 - x0(), 1, R.alpha(Ui.LINE, o));
+        Ui.divider(x0(), py() + 44, hRight() + 10 - x0(), o);
     }
 
     /** Space above a row: a section title gets some room from the rows before it. */
@@ -783,7 +785,7 @@ public class SettingsScreen extends FzScreen {
         if (maxScroll > 0) {
             float barH = Math.max(20, ch() * ch() / total);
             float barY = y0() + (ch() - barH) * (sc / maxScroll);
-            R.rounded(x0() + cw() + 7, barY, 3, barH, 1.5f, R.alpha(0x70FFFFFF, o));
+            Ui.scrollBar(x0() + cw() + 7, barY, barH, o);
         }
     }
 
@@ -799,7 +801,7 @@ public class SettingsScreen extends FzScreen {
             if (m.toggleable) {
                 Ui.toggle(right() - 24, top + 2, switchAnim(s, m.enabled ? 1 : 0).update(m.enabled ? 1 : 0), o);
             }
-            R.rect(x0(), y + h - 3, cw(), 1, R.alpha(Ui.accentA(0x40), o));
+            Ui.sectionLine(x0(), y + h - 3, cw(), Ui.accentA(0x40), o);
             return;
         }
         boolean over = Ui.inside(mx, my, x0(), y, cw(), h) && my >= y0() && my < y0() + ch();
@@ -813,7 +815,7 @@ public class SettingsScreen extends FzScreen {
                 ty += LH;
             }
             float lx = x0() + 10 + R.measure(l.main[l.main.length - 1]);
-            if (lx < x0() + cw()) R.rect(lx, ty - LH + 4, x0() + cw() - lx, 1, R.alpha(Ui.accentA(0x30), o));
+            Ui.sectionLine(lx, ty - LH + 4, x0() + cw() - lx, Ui.accentA(0x30), o);
             for (String t : l.sub) {
                 R.textScaled(t, x0() + 2, ty, SUB, R.alpha(Ui.MUTED, o));
                 ty += SH;
@@ -827,7 +829,7 @@ public class SettingsScreen extends FzScreen {
         long since = System.currentTimeMillis() - flashAt;
         if (s == flash && since < 1600) {
             float f = since < 1000 ? 1f : 1f - (since - 1000) / 600f;
-            R.roundedOutline(x0(), y, cw(), h, Ui.rad(5f), 1.5f, R.alpha(Ui.accent, o * f));
+            R.roundedOutline(x0(), y, cw(), h, Ui.rad(Ui.decor() ? 9f : Glass.on() ? 8f : 5f), 1.5f, R.alpha(Ui.accent, o * f));
         }
         // the controls sit in the middle of the row, however tall it is
         float cy = y + h / 2f;
@@ -841,7 +843,7 @@ public class SettingsScreen extends FzScreen {
             Ui.slider(rx - sw, cy - 6, sw, (float) sl.fraction(), hv, o);
             String v = sl.display();
             float pw = Math.max(40, R.width(v) + 12);
-            R.rounded(rx - sw - 10 - pw, cy - 8, pw, 16, 3f, R.alpha(0xFF0A1114, o));
+            Ui.valueBox(rx - sw - 10 - pw, cy - 8, pw, 16, o);
             R.textCentered(v, rx - sw - 10 - pw / 2f, cy - 4, R.alpha(Ui.accent, o));
         } else if (s instanceof ChoiceSetting) {
             ChoiceSetting c = (ChoiceSetting) s;
@@ -849,15 +851,14 @@ public class SettingsScreen extends FzScreen {
                 // every option side by side: click the one you want
                 float[] ws = segWidths(c);
                 float x = rx - segTotal(c);
-                R.rounded(x, cy - 9, segTotal(c), 18, Ui.rad(5f), R.alpha(Ui.light() ? 0x14000000 : 0x40000000, o));
+                R.rounded(x, cy - 9, segTotal(c), 18, Ui.rad(Ui.decor() ? 9f : 5f), R.alpha(Ui.light() ? 0x14000000 : 0x40000000, o));
                 x += 2;
                 for (int i = 0; i < ws.length; i++) {
                     boolean sel = i == c.index;
                     boolean on = over && Ui.inside(mx, my, x, cy - 7, ws[i], 14);
                     float t = anim(c.options[i] + "#" + c.key, 0).update(on ? 1 : 0);
-                    if (sel) R.rounded(x, cy - 7, ws[i], 14, Ui.rad(4f), R.alpha(Ui.accentA(0x55), o));
+                    if (sel) Ui.chosen(x, cy - 7, ws[i], 14, 4f, 1f, o);
                     else if (t > 0.01f) R.rounded(x, cy - 7, ws[i], 14, Ui.rad(4f), R.alpha((int) (0x22 * t) << 24 | 0xFFFFFF, o));
-                    if (sel) R.roundedOutline(x, cy - 7, ws[i], 14, Ui.rad(4f), 1f, R.alpha(Ui.accent, o));
                     R.textCentered(c.options[i], x + ws[i] / 2f, cy - 4, R.alpha(sel ? Ui.text : Ui.textA(0xA0), o));
                     x += ws[i] + SEG_GAP;
                 }
@@ -888,7 +889,7 @@ public class SettingsScreen extends FzScreen {
             if (asTyped) dev.fzkc.fzhud.feature.NameHider.raw(true);
             try {
                 Ui.textBox(rx - textW(), cy - 8, textW(), 16, text,
-                        "クリックして入力（右クリックで消去）", focused, caret, o);
+                        "クリックで入力（右クリックで消去）", focused, caret, o);
             } finally {
                 if (asTyped) dev.fzkc.fzhud.feature.NameHider.raw(false);
             }
@@ -947,8 +948,7 @@ public class SettingsScreen extends FzScreen {
     private void drawChoicePopup(ChoiceSetting c, int mx, int my, float o) {
         float[] r = choiceRect(c);
         float wx = r[0], wy = r[1], ww = r[2], wh = r[3], gridH = r[4];
-        popBase(wx, wy, ww, wh, o);
-        Ui.panel(wx, wy, ww, wh, o);
+        Ui.window(wx, wy, ww, wh, o);
         R.text(Ui.trim(Lang.t(c.label), ww - 50), wx + POP_PAD, wy + 11, R.alpha(Ui.text, o));
         drawClose(wx + ww - 22, wy + 7, mx, my, o);
 
@@ -966,8 +966,7 @@ public class SettingsScreen extends FzScreen {
             float t = anim("tile" + i, 0).update(on ? 1 : 0);
             String label = Ui.trim(c.options[i], tw - 8);
             if (sel) {
-                R.rounded(tx, ty, tw, th, Ui.rad(5f), R.alpha(Ui.accentA(0x55), o));
-                R.roundedOutline(tx, ty, tw, th, Ui.rad(5f), 1.2f, R.alpha(Ui.accent, o));
+                Ui.chosen(tx, ty, tw, th, 5f, 1.2f, o);
             } else {
                 Ui.button(tx, ty, tw, th, "", t, o);
             }
@@ -982,14 +981,8 @@ public class SettingsScreen extends FzScreen {
         Ui.endScissor();
         if (maxScroll > 0) {
             float barH = Math.max(16, gridH * gridH / tileRowsH(c));
-            R.rounded(wx + ww - 6, gy + (gridH - barH) * (choiceScroll / maxScroll), 3, barH, 1.5f, R.alpha(0x70FFFFFF, o));
+            Ui.scrollBar(wx + ww - 6, gy + (gridH - barH) * (choiceScroll / maxScroll), barH, o);
         }
-    }
-
-    /** Solid ground under a window, so the rows behind do not show through it. */
-    private static void popBase(float x, float y, float w, float h, float o) {
-        int c = Ui.light() ? Ui.FLAT_BG : Glass.on() ? 0xFF10181B : Ui.panelShade(0f, 0xFF);
-        R.rounded(x, y, w, h, Ui.rad(Glass.on() ? 12f : 7f), R.alpha(0xFF000000 | c, o));
     }
 
     /** A small × in the corner of a window. */
@@ -1002,8 +995,7 @@ public class SettingsScreen extends FzScreen {
     private void drawColorPopup(ColorSetting c, int mx, int my, float o) {
         float[] r = colorRect();
         float wx = r[0], wy = r[1], ww = r[2];
-        popBase(wx, wy, ww, r[3], o);
-        Ui.panel(wx, wy, ww, r[3], o);
+        Ui.window(wx, wy, ww, r[3], o);
         R.text(Ui.trim(Lang.t(c.label), ww - 50), wx + POP_PAD, wy + 11, R.alpha(Ui.text, o));
         drawClose(wx + ww - 22, wy + 7, mx, my, o);
 
@@ -1086,7 +1078,7 @@ public class SettingsScreen extends FzScreen {
             return;
         }
         List<Module> list = all();
-        float top = py() + 36, h = H() - 44;
+        float top = py() + 36, h = sideH();
         if (!top() && Ui.within(mx, my, sx(), top, SW, h)) {
             int i = (int) ((my - top + listScroll.value) / 18);
             if (i >= 0 && i < list.size()) {

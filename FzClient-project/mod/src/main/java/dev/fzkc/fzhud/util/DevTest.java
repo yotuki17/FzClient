@@ -32,6 +32,7 @@ public class DevTest {
         if (event.phase == TickEvent.Phase.START) SpikeTrace.frame();   // -Dfzclient.spikes=<ms>
         if ("lightcheck".equals(MODE)) LightCheckTest.frame(event);
         if ("soundqueue".equals(MODE)) SoundQueueTest.frame(event);
+        if ("brackets".equals(MODE)) BracketTest.frame(event);
         if (event.phase == TickEvent.Phase.START && "chunks".equals(MODE)) ChunkBench.frame();
         if (event.phase == TickEvent.Phase.START && "perfprof".equals(MODE)) PerfScene.frame(event.renderTickTime);
         if ("itemcache".equals(MODE)) ItemCacheTest.frame(event);
@@ -88,6 +89,11 @@ public class DevTest {
             }
             return;
         }
+        if ("macwin".equals(MODE)) {
+            // the window on a Mac (or with -Dfzclient.macwindow=true), no world needed
+            try { MacWindowTest.tick(mc, t); } catch (ReflectiveOperationException e) { LOG.error("macwin FAIL", e); mc.shutdown(); }
+            return;
+        }
         if ("coslink".equals(MODE)) {
             cosLink(mc, t);
             return;
@@ -103,6 +109,11 @@ public class DevTest {
                     break;
                 }
             }
+        }
+        // no saved world (the test Macs): a flat one
+        if (t == 210 && mc.theWorld == null && !mc.isIntegratedServerRunning() && Boolean.getBoolean("fzclient.testworld")) {
+            mc.launchIntegratedServer("fztest", "fztest", new net.minecraft.world.WorldSettings(0,
+                    net.minecraft.world.WorldSettings.GameType.CREATIVE, false, false, net.minecraft.world.WorldType.FLAT));
         }
         if (mc.thePlayer == null || mc.theWorld == null) return;
         if (worldAt == 0) worldAt = t;
@@ -134,6 +145,8 @@ public class DevTest {
         else if ("fontpages".equals(MODE)) FontPagesTest.tick(mc, w);   // letter pictures read ahead: the same as the game's own
         else if ("glowsign".equals(MODE)) GlowSignTest.tick(mc, w);   // text on a sign with a glowing picture (OptiFine draws it twice)
         else if ("bigpictures".equals(MODE)) BigPicturesTest.tick(mc, w);   // big pictures, moving capes and CPU numbers got in the background
+        else if ("brackets".equals(MODE)) BracketTest.tick(mc, w);   // full-width brackets and what comes after them, on every screen
+        else if ("menulook".equals(MODE)) MenuLookTest.tick(mc, w);   // a picture of every menu, for each style in -Dfzclient.styles
         else if ("lookfix".equals(MODE)) LookFixTest.tick(mc, w);   // small differences from the game's own look
         else if ("waits".equals(MODE)) WaitsTest.tick(mc, w);   // files, skins, pets, music helpers: nothing holds up the game's thread
         else if ("coslook".equals(MODE)) CosLookTest.tick(mc, w);   // pictures of the player with a cape: Cosmetics page, title screen, module page

@@ -58,6 +58,7 @@ const DEFAULTS = {
   // the launcher's own themes (renderer/theme-custom.js): up to 20; launcherTheme stays the built-in one each is based on
   customThemes: [],
   launcherCustomId: '',   // the own theme in use ('' = the built-in launcherTheme)
+  launcherDecor: true,    // the moon, the cherry blossoms and the cloud-shaped edges (renderer/decor.js)
 };
 
 function file(name) {

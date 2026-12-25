@@ -31,7 +31,7 @@ public class GalleryScreen extends FzScreen {
     private float W() { return Ui.menuW(vw, 620); }
     private float H() { return Ui.menuH(vh, 340); }
     private float px() { return Ui.menuX(vw, W()); }
-    private float py() { return (vh - H()) / 2f; }
+    private float py() { return Ui.menuY(vh, H()); }
     private float gx() { return px() + 16; }
     private float gy() { return py() + 52; }
     private float gw() { return W() - 32; }

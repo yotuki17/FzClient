@@ -22,7 +22,7 @@ public class BilliardPauseScreen extends BilliardScreen {
             return;
         }
         float W = Math.min(vw - 40, 240), H = 222;
-        float px = (vw - W) / 2f, py = (vh - H) / 2f;
+        float px = (vw - W) / 2f, py = Ui.menuY(vh, H);
         Ui.panel(px, py, W, H, o);
         String mode = BilliardSession.mode == BilliardSession.Mode.ONLINE ? Lang.t("8 ボール対戦")
                 : BilliardSession.mode == BilliardSession.Mode.CPU ? Lang.t("CPU 対戦（8 ボール）") : Lang.t("練習モード");

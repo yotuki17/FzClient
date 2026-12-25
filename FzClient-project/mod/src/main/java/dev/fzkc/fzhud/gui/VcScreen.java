@@ -83,7 +83,7 @@ public class VcScreen extends FzScreen {
     private float W() { return Ui.menuW(vw, 560); }
     private float H() { return Ui.menuH(vh, 330); }
     private float px() { return Ui.menuX(vw, W()); }
-    private float py() { return (vh - H()) / 2f; }
+    private float py() { return Ui.menuY(vh, H()); }
     private float x0() { return px() + 16; }
     private float iw() { return W() - 32; }
     private float top() { return py() + 70; }
@@ -122,7 +122,7 @@ public class VcScreen extends FzScreen {
             R.text(l, tx + 30, py() + 17, R.alpha(Ui.text, o));
             hits.add(new Hit(tx, py() + 12, 30 + R.width(l), 18, false, () -> LauncherLink.vcEnable(false)));
         }
-        R.rect(x0(), py() + 50, iw(), 1, R.alpha(Ui.LINE, o));
+        Ui.divider(x0(), py() + 50, iw(), o);
 
         // what the launcher is doing, or what went wrong
         if (s != null && !s.error.isEmpty()) {
@@ -428,7 +428,7 @@ public class VcScreen extends FzScreen {
         String t = Lang.t(title);
         R.text(t, x, y, R.alpha(Ui.accent, o));
         float lx = x + R.width(t) + 6;
-        if (x + w > lx) R.rect(lx, y + 4, x + w - lx, 1, R.alpha(Ui.LINE, o));
+        Ui.sectionLine(lx, y + 4, x + w - lx, Ui.LINE, o);
     }
 
     private void button(String key, float x, float y, float w, float h, String label, boolean primary,

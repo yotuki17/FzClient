@@ -43,6 +43,7 @@ public class KeyBindScreen extends GuiScreen {
 
     /** The game's name for a key; FzClient's own keys are written in Japanese, so they go through the client language. */
     public static String keyName(KeyBinding kb) {
+        if (kb == dev.fzkc.fzhud.feature.LauncherLink.KEY_OVERLAY) return dev.fzkc.fzhud.feature.LauncherLink.overlayName();
         String name = I18n.format(kb.getKeyDescription());
         return "FzClient".equals(kb.getKeyCategory()) ? Lang.t(name) : name;
     }
@@ -95,7 +96,9 @@ public class KeyBindScreen extends GuiScreen {
         String hint = editing != null
                 ? Lang.t("キーを押してください（Ctrl・Shift・Alt と組み合わせ可・マウスのボタンも可・Esc で解除）")
                 : Lang.t("キーをクリックして設定・1 つの操作に 2 つまで（例: Alt + X）");
-        drawCenteredString(fontRendererObj, hint, width / 2, height - 42, editing != null ? 0xFFFF55 : 0xA0A0A0);
+        java.util.List<String> lines = fontRendererObj.listFormattedStringToWidth(hint, width - 10);   // (two in a 4:3 window)
+        for (int i = 0; i < lines.size(); i++)
+            drawCenteredString(fontRendererObj, lines.get(i), width / 2, height - 37 - 5 * lines.size() + 10 * i, editing != null ? 0xFFFF55 : 0xA0A0A0);
         boolean anyCustom = false;
         for (KeyBinding kb : mc.gameSettings.keyBindings) {
             if (!KeyCombos.isDefault(kb)) {

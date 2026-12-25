@@ -521,6 +521,12 @@ public final class LauncherLink {
         return "overlay".equals(id) ? Modules.keyModsOverlay : "record".equals(id) ? Modules.keyModsRecord : Modules.keyModsSave;
     }
 
+    /** The overlay's name in the controls, with the modifiers it has now. */
+    public static String overlayName() {
+        String m = modsName(Modules.keyModsOverlay.get());
+        return m.isEmpty() ? Lang.t("オーバーレイ") : Lang.f("オーバーレイ（{0} と一緒に押す）", m.substring(0, m.length() - 3));
+    }
+
     /** "Ctrl + Alt + " for a key's modifiers. */
     private static String modsName(int m) {
         return ((m & 1) != 0 ? "Ctrl + " : "") + ((m & 2) != 0 ? "Shift + " : "") + ((m & 4) != 0 ? "Alt + " : "");
