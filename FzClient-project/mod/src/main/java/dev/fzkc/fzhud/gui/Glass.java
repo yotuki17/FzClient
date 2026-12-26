@@ -133,6 +133,13 @@ public final class Glass {
 
     // ------------------------------------------------------------------ surfaces
 
+    // The white body of the glass: its strength at the top, in the middle and at the bottom, and of the sheen on the upper
+    // half. "ガラスの明るさ" (tint 0..1) makes it stronger, 0 leaves only the dark base and the bright edge; lift is the mouse (main buttons always have half of it).
+    private static float bodyTop(float tint, float lift) { return 0.20f * tint + 0.10f * lift; }
+    private static float bodyMid(float tint, float lift) { return 0.07f * tint + 0.05f * lift; }
+    private static float bodyEnd(float tint, float lift) { return 0.13f * tint + 0.06f * lift; }
+    private static float sheen(float tint) { return 0.22f * tint; }
+
     /**
      * A glass surface.
      * @param alpha  overall opacity (the menu's fade-in)
@@ -141,6 +148,11 @@ public final class Glass {
      * @param rim    strength of the light-catching edge (1 = full)
      */
     public static void surface(float x, float y, float w, float h, float r, float alpha, float lift, float accent, float rim) {
+        surface(x, y, w, h, r, alpha, lift, accent, rim, 1f);
+    }
+
+    /** Same with less light in it (0..1): where coloured numbers come first; 0 = only the dark base and the edge, for a display right on the game picture. */
+    public static void surface(float x, float y, float w, float h, float r, float alpha, float lift, float accent, float rim, float light) {
         if (w <= 0 || h <= 0 || alpha <= 0.003f) return;
         r = Math.min(r, Math.min(w, h) / 2f);
         float tint = Modules.glassTint.get() / 100f;
@@ -151,11 +163,8 @@ public final class Glass {
         R.rounded(x, y, w, h, r, (baseA << 24) | Ui.panelRgb());
 
         // glass body: white, brighter toward the top
-        float t0 = 0.11f + 0.12f * tint + 0.10f * lift;
-        float t1 = 0.035f + 0.05f * tint + 0.05f * lift;
-        float t2 = 0.075f + 0.08f * tint + 0.06f * lift;
-        float ga = alpha * (0.35f + 0.65f * op);
-        fill(x, y, w, h, r, white(t0 * ga), white(t1 * ga), white(t2 * ga));
+        float ga = alpha * light * (0.35f + 0.65f * op);
+        if (light > 0f) fill(x, y, w, h, r, white(bodyTop(tint, lift) * ga), white(bodyMid(tint, lift) * ga), white(bodyEnd(tint, lift) * ga));
 
         if (accent > 0.01f) {
             fill(x, y, w, h, r, cyan(0.50f * accent * alpha), cyan(0.32f * accent * alpha), cyan(0.42f * accent * alpha));
@@ -163,9 +172,9 @@ public final class Glass {
 
         // sheen on the upper half
         float sh = Math.min(h * 0.5f, 40f);
-        if (sh > 4f && w > 6f) {
-            fill(x + 1.5f, y + 1f, w - 3f, sh, Math.max(1f, r - 1.5f),
-                    white(0.20f * (0.5f + tint) * alpha), white(0.05f * alpha), 0);
+        if (light > 0f && sh > 4f && w > 6f) {
+            float s = sheen(tint) * light * alpha;
+            fill(x + 1f, y + 1f, w - 2f, h - 2f, Math.max(0f, r - 1f), 1f, sh, white(s), white(0.25f * s), 0xFFFFFF);
         }
 
         int rimRgb = R.lerpColor(0xFFFFFFFF, R.lerpColor(Ui.accent, 0xFFFFFFFF, 0.3f), Math.min(1f, accent)) & 0xFFFFFF;
@@ -292,13 +301,22 @@ public final class Glass {
 
     /** Rounded rectangle with a top / middle / bottom colour gradient (ARGB). */
     public static void fill(float x, float y, float w, float h, float r, int top, int mid, int bot) {
-        if (w <= 0 || h <= 0) return;
+        fill(x, y, w, h, r, 0f, h, top, mid, bot);
+    }
+
+    /**
+     * Only the upper part of it, cut at the height gh; the gradient ends there. It follows the round corners of the whole shape.
+     * {@code in}: it lies that far inside a glass piece and its corners get as many steps as the edge there, so nothing stays open between them.
+     */
+    private static void fill(float x, float y, float w, float h, float r, float in, float gh, int top, int mid, int bot) {
+        if (w <= 0 || h <= 0 || gh <= 0) return;
         r = Math.max(0f, Math.min(r, Math.min(w, h) / 2f));
-        int n = r < 0.5f ? 1 : arcN(r);
+        int n = r < 0.5f ? 1 : arcN(r + in);
         int mids = (int) Math.max(0, Math.floor((h - 2 * r) / 12f));
         int total = (n + 1) + mids + (n + 1);
         begin();
         GL11.glBegin(GL11.GL_TRIANGLE_STRIP);
+        float lastY = y, lastInset = 0f;
         for (int i = 0; i < total; i++) {
             float yy, inset;
             if (i <= n) {
@@ -315,10 +333,18 @@ public final class Glass {
                 yy = y + h - r * (1f - (float) Math.cos(p));
                 inset = r * (1f - (float) Math.sin(p));
             }
-            float f = (yy - y) / h;
+            boolean cut = yy > y + gh + 0.01f;
+            if (cut) {
+                inset = lastInset + (inset - lastInset) * (y + gh - lastY) / (yy - lastY);
+                yy = y + gh;
+            }
+            float f = (yy - y) / gh;
             color(f < 0.5f ? R.lerpColor(top, mid, f * 2f) : R.lerpColor(mid, bot, (f - 0.5f) * 2f));
+            GL11.glVertex2f(x + w - inset, yy);   // right before left: the other way round the graphics card drops it (culling)
             GL11.glVertex2f(x + inset, yy);
-            GL11.glVertex2f(x + w - inset, yy);
+            if (cut) break;
+            lastY = yy;
+            lastInset = inset;
         }
         GL11.glEnd();
         end();

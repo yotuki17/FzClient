@@ -115,7 +115,7 @@ public class FzMainMenu extends FzScreen {
         Icons.draw(icon, x + 7, y + 4, 10, R.alpha(col, o));
         R.text(title, x + 21, y + 5, R.alpha(Ui.text, o));
         String n = Ui.trim(dev.fzkc.fzhud.util.Lang.t(note), FAV_W - 30 - R.width(title));
-        R.text(n, x + FAV_W - 5 - R.width(n), y + 5, R.alpha(R.lerpColor(0xFF6F8589, Ui.MUTED, h), o));
+        R.text(n, x + FAV_W - 5 - R.width(n), y + 5, R.alpha(glass() && Ui.darkGlass() ? Ui.grey(0.25f * h) : R.lerpColor(0xFF6F8589, Ui.MUTED, h), o));
     }
 
     // ---- the gallery: a slim row, the newest screenshots / clips under it (clips and the big view: the launcher's overlay)
@@ -359,8 +359,9 @@ public class FzMainMenu extends FzScreen {
         if (favs.isEmpty()) {
             if (glass()) Glass.surface(x, y + 14, FAV_W, 30, Ui.rad(6f), o, 0f, 0f, 0.6f);
             else R.rounded(x, y + 14, FAV_W, 30, 4f, R.alpha(0x90101A1E, o));
-            R.text(Ui.trim("マルチプレイの一覧で ☆ を", FAV_W - 12), x + 6, y + 19, R.alpha(Ui.MUTED, o));
-            R.text(Ui.trim("押すとここに出ます", FAV_W - 12), x + 6, y + 30, R.alpha(Ui.MUTED, o));
+            int c = R.alpha(glass() ? Ui.note() : Ui.MUTED, o);
+            R.text(Ui.trim("マルチプレイの一覧で ☆ を", FAV_W - 12), x + 6, y + 19, c);
+            R.text(Ui.trim("押すとここに出ます", FAV_W - 12), x + 6, y + 30, c);
             return;
         }
         int count = favCount();
@@ -383,7 +384,7 @@ public class FzMainMenu extends FzScreen {
             int lc;
             if (sd.pingToServer == -2L) {
                 line = "確認中…";
-                lc = Ui.MUTED;
+                lc = glass() ? Ui.note() : Ui.MUTED;
             } else if (sd.pingToServer < 0) {
                 line = "オフライン";
                 lc = 0xFFFF7A7A;

@@ -65,9 +65,9 @@ public class BilliardRoomScreen extends BilliardScreen {
         boolean allowed = BilliardGate.onlineAllowed();
         float x = px + 16, iw = W - 32, y = py + 60;
         if (!allowed) {
-            R.text(Lang.t("ロビーでのみ遊べます"), x, y, R.alpha(RED, o));
+            R.text(Lang.t("ロビーでのみ遊べます"), x, y, R.alpha(Ui.readable(RED), o));
         } else if (!status.isEmpty()) {
-            R.text(Ui.trim(status, iw), x, y, R.alpha(statusColor, o));
+            R.text(Ui.trim(status, iw), x, y, R.alpha(Ui.readable(statusColor), o));
         }
         y += 16;
 

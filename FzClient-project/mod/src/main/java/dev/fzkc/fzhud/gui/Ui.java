@@ -21,7 +21,8 @@ public final class Ui {
     public static final int CARD_HOVER = 0xFF1B282D;
     /** Divider lines and grey labels; set per style by refresh(). */
     public static int LINE = 0x30FFFFFF;
-    public static int MUTED = 0xFF8FA5AA;
+    private static final int GREY = 0xFF8FA5AA;
+    public static int MUTED = GREY;
 
     // light palette (the "ネオブルータル" style): cream paper, white cards, ink outlines
     public static final int FLAT_BG = 0xFFFBF6EC, FLAT_SIDE = 0xFFF2EADA, FLAT_CARD = 0xFFFFFFFF,
@@ -79,7 +80,7 @@ public final class Ui {
             case BRUTAL: MUTED = FLAT_MUTED; LINE = 0x38000000; break;
             case TERMINAL: MUTED = R.lerpColor(accent, 0xFF000000, 0.38f) | 0xFF000000; LINE = accentA(0x40); break;
             case AURORA: MUTED = 0xFF9EA6C8; LINE = 0x26FFFFFF; break;
-            default: MUTED = 0xFF8FA5AA; LINE = 0x30FFFFFF; break;
+            default: MUTED = darkGlass() && !decor() ? grey(0f) : GREY; LINE = 0x30FFFFFF; break;
         }
     }
 
@@ -215,6 +216,31 @@ public final class Ui {
     /** The accent with its own alpha (0..255), e.g. for a faint highlight. */
     public static int accentA(int a) {
         return (Math.max(0, Math.min(255, a)) << 24) | (accent & 0xFFFFFF);
+    }
+
+    /** Glass over a dark panel colour: its light body needs lighter greys. On a light panel (or one that runs through all colours) they stay as they are. */
+    static boolean darkGlass() {
+        return Glass.on() && !dev.fzkc.fzhud.Modules.uiPanelColor.chroma && luma(panelRgb()) < 0.5f;
+    }
+
+    /** Grey for small texts on plain glass: the brighter its light body ("ガラスの明るさ"), the lighter the grey ({@code more} = lighter still). */
+    static int grey(float more) {
+        return R.lerpColor(GREY, 0xFFFFFFFF, more + 0.3f * dev.fzkc.fzhud.Modules.glassTint.get() / 100f);
+    }
+
+    /** For a screen that is made of plain glass also while the decoration is on: its greys, until the next {@link #refresh()}. */
+    static void plainGreys() {
+        if (darkGlass()) MUTED = grey(0f);
+    }
+
+    /** Small grey text on a card that lies right on the game picture, not on a menu's panel. */
+    public static int note() {
+        return darkGlass() ? grey(0.25f) : MUTED;
+    }
+
+    /** A light colour for a text (gold, amber, green...): darker on the light style's white cards, where it could not be read. */
+    public static int readable(int argb) {
+        return light() ? R.lerpColor(argb, 0xFF000000, 0.42f) : argb;
     }
 
     /** The text colour with an alpha (0..255) for dimmer labels. */

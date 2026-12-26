@@ -208,6 +208,15 @@ public final class MenuLookTest {
                 mc.displayGuiScreen(new BilliardResultScreen(null));
             }
         });
+        // the card right on the game picture, for a match that ends while another screen is open
+        billiards("billiards_lost", true, new Open() {
+            public void run(Minecraft mc) {
+                mc.displayGuiScreen(null);
+                BilliardSession.resultWin = false;
+                BilliardSession.resultTitle = Lang.t("負け…");
+                BilliardSession.resultAt = System.currentTimeMillis();
+            }
+        });
         view("hudedit", new Open() { public void run(Minecraft mc) { mc.displayGuiScreen(new EditScreen(null)); } });
         view("esc", new Open() { public void run(Minecraft mc) { mc.displayGuiScreen(new GuiIngameMenu()); } });
         view("options", new Open() { public void run(Minecraft mc) { mc.displayGuiScreen(new GuiOptions(null, mc.gameSettings)); } });

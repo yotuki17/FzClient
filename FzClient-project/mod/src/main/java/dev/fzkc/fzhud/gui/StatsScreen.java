@@ -541,6 +541,16 @@ public class StatsScreen extends FzScreen {
     /** The cards' corners: one modest radius, or the low cards would look like pills next to the tall ones. */
     private static float corner() { return Math.min(8.5f, Ui.rad(8f)); }
 
+    /** The corners {@link #plate} gives a card of this height, by style. */
+    private static float corner(float h) {
+        switch (Ui.style()) {
+            case Ui.GLASS: case Ui.AURORA: return corner();
+            case Ui.TERMINAL: return 0f;
+            case Ui.BRUTAL: return Ui.rad(4f);
+            default: return Math.min(h / 2f, Ui.rad(5f));
+        }
+    }
+
     /** A card's body in the chosen style, dense enough to read numbers on (there is no panel behind the cards). */
     private static void plate(float x, float y, float w, float h, float a) {
         // the world shows through the cards: a denser layer under them (more with the glass's blur on, when the
@@ -549,7 +559,7 @@ public class StatsScreen extends FzScreen {
         if (style == Ui.GLASS) {
             float r = corner();
             R.rounded(x, y, w, h, r, R.alpha(under | Ui.panelRgb(), a));
-            Glass.surface(x, y, w, h, r, a, 0f, 0f, 0.35f);   // a faint edge: the numbers come first
+            Glass.surface(x, y, w, h, r, a, 0f, 0f, 0.35f, 0.5f);   // a faint edge and little light: the numbers come first
             return;
         }
         if (style == Ui.AURORA) {
@@ -572,6 +582,7 @@ public class StatsScreen extends FzScreen {
             my = (int) devMouse[1];
         }
         tip = null;
+        Ui.plainGreys();
         Ui.backdrop(vw, vh, o);
         StatsCommand.View v = error == null ? view() : null;
         titles();
@@ -784,8 +795,9 @@ public class StatsScreen extends FzScreen {
         float x = r[0], y = r[1], w = r[2], h = r[3], cx = x + w / 2f, z = zoom();
         boolean light = Ui.light();
         plate(x, y, w, h, o);
-        // a soft glow rising from the floor
-        Glass.fill(x + 1, y + h * 0.35f, w - 2, h * 0.65f - 1, corner(), 0, R.alpha(Ui.accentA(light ? 0x08 : 0x0A), o),
+        // a soft glow rising from the floor, inside the card's edge (the outlines of some styles lie half outside)
+        float in = Ui.style() == Ui.GLASS || Ui.style() == Ui.TERMINAL ? 1f : light ? 0.75f : 0.5f;
+        Glass.fill(x + in, y + h * 0.35f, w - 2 * in, h * 0.65f - in, corner(h) - in, 0, R.alpha(Ui.accentA(light ? 0x08 : 0x0A), o),
                 R.alpha(Ui.accentA(light ? 0x26 : 0x2C), o));
         float top = y + 8;
         if (error == null && cards != null && data != null && cards.level != null) {

@@ -1,5 +1,6 @@
 package dev.fzkc.fzhud.billiards.gui;
 
+import dev.fzkc.fzhud.billiards.client.BilliardHud;
 import dev.fzkc.fzhud.billiards.client.BilliardSession;
 import dev.fzkc.fzhud.gui.Ui;
 import dev.fzkc.fzhud.render.R;
@@ -18,8 +19,7 @@ public class BilliardResultScreen extends BilliardScreen {
         float px = (vw - W) / 2f, py = Ui.menuY(vh, H);
         if (Ui.decor()) Ui.panel(px, py, W, H, o);
         else Ui.bigCard(px, py, W, H, 0f, o);
-        int color = BilliardSession.resultWin ? 0xFFFFD45A : 0xFFB0B8C0;
-        R.textScaledCentered(BilliardSession.resultTitle, px + W / 2f, py + 16, 2.4f, R.alpha(color, o));
+        R.textScaledCentered(BilliardSession.resultTitle, px + W / 2f, py + 16, 2.4f, R.alpha(BilliardHud.resultColor(), o));
         float y = py + 46;
         if (!BilliardSession.resultSub.isEmpty()) {
             R.textCentered(Ui.trim(BilliardSession.resultSub, W - 20), px + W / 2f, y, R.alpha(Ui.text, o));

@@ -4,6 +4,7 @@ import dev.fzkc.fzhud.billiards.game.BilliardGame;
 import dev.fzkc.fzhud.billiards.game.BilliardText;
 import dev.fzkc.fzhud.billiards.gui.BilliardResultScreen;
 import dev.fzkc.fzhud.billiards.net.Room;
+import dev.fzkc.fzhud.gui.Glass;
 import dev.fzkc.fzhud.gui.Ui;
 import dev.fzkc.fzhud.render.R;
 import dev.fzkc.fzhud.util.Lang;
@@ -49,7 +50,9 @@ public final class BilliardHud {
         if (sc != null) h += 11;
         String note = online ? opponentNote() : null;
         if (note != null) h += 11;
-        Ui.card(x, y, W, h, 0f, Ui.decor() ? -1f : 0f, 1f);   // (a card's step would cut the shots at the top right)
+        if (Glass.on() && !Ui.decor()) Glass.surface(x, y, W, h, Ui.rad(8f), 1f, 0f, 0f, 0.5f, 0f);
+        else if (Ui.style() == Ui.TERMINAL) Ui.bigCard(x, y, W, h, 0f, 1f);   // (its small cards are almost clear, made for a menu's dark panel)
+        else Ui.card(x, y, W, h, 0f, Ui.decor() ? -1f : 0f, 1f);   // (a card's step would cut the shots at the top right)
         float ix = x + 8, iw = W - 16, ty = y + 6;
 
         // title, mode tag, shots
@@ -60,7 +63,7 @@ public final class BilliardHud {
         R.rounded(tagX, ty - 1, tagW, 10, Ui.rad(3f), Ui.accentA(0x40));
         R.text(tag, tagX + 4, ty, Ui.text);
         String shots = Lang.f("{0} 打", game.getShotCount());
-        R.text(shots, ix + iw - R.width(shots), ty, Ui.MUTED);
+        R.text(shots, ix + iw - R.width(shots), ty, Ui.note());
         ty += 13;
 
         // whose turn
@@ -86,11 +89,11 @@ public final class BilliardHud {
             }
         }
         if (note != null) {
-            R.text(Ui.trim(note, iw), ix, ty, 0xFFFFC857);
+            R.text(Ui.trim(note, iw), ix, ty, Ui.readable(0xFFFFC857));
             ty += 11;
         }
         if (sc != null) {
-            R.text(Lang.f("このセッションの勝敗 {0}-{1}", sc[0], sc[1]), ix, ty, Ui.MUTED);
+            R.text(Lang.f("このセッションの勝敗 {0}-{1}", sc[0], sc[1]), ix, ty, Ui.note());
             ty += 11;
         }
 
@@ -103,7 +106,7 @@ public final class BilliardHud {
             if (bw * p > 2) R.rounded(ix, ty + 2, bw * p, 6, Ui.rad(3f), fill);
             String pct = Math.round(p * 100) + "%";
             R.text(pct, ix + iw - R.width(pct), ty, Ui.text);
-            R.text(Ui.trim(Lang.t("ホイールで強さ・左クリックで中止"), iw), ix, ty + 13, Ui.MUTED);
+            R.text(Ui.trim(Lang.t("ホイールで強さ・左クリックで中止"), iw), ix, ty + 13, Ui.note());
         }
     }
 
@@ -111,6 +114,7 @@ public final class BilliardHud {
         int a = onTable ? 0xFF : 0x4D;
         int c = (a << 24) | BilliardRenderer.baseColor(n);
         R.rounded(x, y, s, s, s / 2f, c);
+        if (n == 8 && !Ui.light()) R.roundedOutline(x, y, s, s, s / 2f, 1f, (onTable ? 0x80000000 : 0x28000000) | 0xFFFFFF);   // black on a dark card
         if (BilliardGame.isStripe(n)) {   // the white band of the stripes, as on the balls
             R.rounded(x, y, s, s * 0.3f, Math.min(s / 2f, s * 0.15f), (a << 24) | 0xF4F1E6);
             R.rounded(x, y + s * 0.7f, s, s * 0.3f, Math.min(s / 2f, s * 0.15f), (a << 24) | 0xF4F1E6);
@@ -123,11 +127,12 @@ public final class BilliardHud {
         R.rounded(x, y + 2, 5, 5, 2.5f, side == 0 ? RED_SIDE : BLUE_SIDE);
         BilliardGame.Group g = game.groupOfTeam(side);
         String left = g == BilliardGame.Group.NONE ? "" : "  " + Lang.f("残り {0}", game.remaining(g));
-        String right = BilliardText.group(g) + "§r" + left;
-        float rw = R.width(right);
+        String group = BilliardText.t(g.label);
+        float gw = R.width(group), rw = gw + R.width(left);
         boolean current = name.equals(game.getCurrentPlayer()) && game.getState() != BilliardGame.State.GAME_OVER;
         R.text(Ui.trim((current ? "▶ " : "") + name, w - rw - 22), x + 9, y, current ? Ui.text : Ui.textA(0xB0));
-        R.text(right, x + w - rw, y, Ui.text);
+        R.text(group, x + w - rw, y, Ui.readable(g == BilliardGame.Group.NONE ? 0xFFAAAAAA : g == BilliardGame.Group.SOLID ? 0xFFFFAA00 : 0xFF55FFFF));
+        R.text(left, x + w - rw + gw, y, Ui.text);
         Room room = BilliardSession.room;
         if (online && room != null && side != room.side) {
             boolean on = room.online[side] && !room.away[side];
@@ -163,6 +168,11 @@ public final class BilliardHud {
         return Lang.f("{0}の番です", game.getCurrentPlayer());
     }
 
+    /** Gold for "勝ち！", grey for "負け…". */
+    public static int resultColor() {
+        return Ui.readable(BilliardSession.resultWin ? 0xFFFFD45A : 0xFFB0B8C0);
+    }
+
     /** "勝ち！" / "負け…" in the middle for 8 s, when the result screen could not open (another screen was up). */
     private static void resultCard(Minecraft mc, ScaledResolution sr) {
         long age = System.currentTimeMillis() - BilliardSession.resultAt;
@@ -170,12 +180,12 @@ public final class BilliardHud {
         float o = Math.min(1f, age / 200f) * Math.min(1f, (8000 - age) / 400f);
         if (o <= 0.02f) return;
         float w = 200, h = 64, x = (sr.getScaledWidth() - w) / 2f, y = sr.getScaledHeight() / 4f;
-        Ui.bigCard(x, y, w, h, 0f, o);
-        int color = BilliardSession.resultWin ? 0xFFFFD45A : 0xFFB0B8C0;
-        R.textScaledCentered(BilliardSession.resultTitle, x + w / 2f, y + 8, 2f, R.alpha(color, o));
+        if (Glass.on()) Glass.surface(x, y, w, h, Ui.rad(14f), o, 0f, 0f, 1f, 0f);
+        else Ui.bigCard(x, y, w, h, 0f, o);
+        R.textScaledCentered(BilliardSession.resultTitle, x + w / 2f, y + 8, 2f, R.alpha(resultColor(), o));
         if (!BilliardSession.resultSub.isEmpty()) R.textCentered(Ui.trim(BilliardSession.resultSub, w - 12), x + w / 2f, y + 30, R.alpha(Ui.text, o));
         int code = BilliardSession.KEY.getKeyCode();
         String key = code == 0 ? "/fz billiards" : GameSettings.getKeyDisplayString(code);
-        R.textCentered(Ui.trim(Lang.f("{0}: もう一度 / 終了", key), w - 12), x + w / 2f, y + 46, R.alpha(Ui.MUTED, o));
+        R.textCentered(Ui.trim(Lang.f("{0}: もう一度 / 終了", key), w - 12), x + w / 2f, y + 46, R.alpha(Ui.note(), o));
     }
 }

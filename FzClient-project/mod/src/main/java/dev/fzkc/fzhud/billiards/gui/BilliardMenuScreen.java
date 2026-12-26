@@ -65,10 +65,10 @@ public class BilliardMenuScreen extends BilliardScreen {
         float x0 = px + 16, iw = W - 32, top = py + 60;
         if (!allowed) {
             String why = Modules.billiardsEnabled() ? "ロビーでのみ遊べます" : "ビリヤードはオフです（設定 → Billiards）";
-            R.text(Lang.t(why), x0, top, R.alpha(RED, o));
+            R.text(Lang.t(why), x0, top, R.alpha(Ui.readable(RED), o));
             top += 14;
         } else if (!status.isEmpty()) {
-            R.text(Ui.trim(status, iw), x0, top, R.alpha(statusColor, o));
+            R.text(Ui.trim(status, iw), x0, top, R.alpha(Ui.readable(statusColor), o));
             top += 14;
         }
         float gap = 10, cw = (iw - gap * 2) / 3f, ch = py + H - 34 - top;
@@ -110,7 +110,7 @@ public class BilliardMenuScreen extends BilliardScreen {
         else if (allowed && BilliardNet.MAIN.offline) note = "オンライン対戦にはMicrosoftアカウントが必要です";
         if (note != null) {
             List<String> lines = R.font().listFormattedStringToWidth(Lang.t(note), (int) (cw - 16));
-            for (int i = 0; i < lines.size() && i < 3; i++) R.text(lines.get(i), cx + 8, cy + 90 + i * 10, R.alpha(YELLOW, o));
+            for (int i = 0; i < lines.size() && i < 3; i++) R.text(lines.get(i), cx + 8, cy + 90 + i * 10, R.alpha(Ui.readable(YELLOW), o));
         } else {
             List<String> lines = R.font().listFormattedStringToWidth(Lang.t("部屋を作って、コードを伝えるか FzClient の人を招待しよう"), (int) (cw - 16));
             for (int i = 0; i < lines.size() && i < 3; i++) R.text(lines.get(i), cx + 8, cy + 90 + i * 10, R.alpha(Ui.MUTED, o));
