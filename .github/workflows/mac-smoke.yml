@@ -1,5 +1,5 @@
 name: Mac smoke test
-# Not part of a release. Pushing the branch "mac-smoke-2" builds the mod from this branch and starts the game the way
+# Not part of a release. Pushing the branch "mac-smoke-2" takes the published 2.1.5 and starts the game the way
 # the launcher starts it on real Macs: is the game still there after somebody changed its finished window from the
 # game's thread (what OptiFine HD U M5 does), and does the mod's guard keep that from happening (feature/MacWindow)?
 on:
@@ -12,36 +12,19 @@ permissions:
 
 jobs:
   mod:
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: bash
+    runs-on: ubuntu-latest
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v4.1.1
-
-      - name: Setup Java
-        uses: actions/setup-java@v4.0.0
-        with:
-          distribution: temurin
-          java-version: |
-            8
-            17
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Build mod
-        working-directory: FzClient-project/mod
+      - name: Get the published mod
         run: |
-          ./gradlew.bat build "-Dorg.gradle.java.home=$JAVA_HOME"
-          ls -la build/libs
+          mkdir jar
+          curl -fsSL -o jar/fzclient-2.1.5.jar https://github.com/yotuki17/FzClient/releases/download/v2.1.5/fzclient.jar
+          echo "17cba34f6b154c142a07e6e9ea80dcc203b0090f  jar/fzclient-2.1.5.jar" | sha1sum -c -
 
       - name: Hand the mod to the Mac tests
         uses: actions/upload-artifact@v4.3.0
         with:
           name: mod-jar
-          path: FzClient-project/mod/build/libs/fzclient-*.jar
+          path: jar/fzclient-*.jar
           if-no-files-found: error
           retention-days: 3
 
@@ -71,7 +54,7 @@ jobs:
           sw_vers
           if /usr/bin/arch -x86_64 /usr/bin/true; then echo "Rosetta is installed"; else softwareupdate --install-rosetta --agree-to-license; fi
 
-      - name: Get the mod built from this branch
+      - name: Get the published mod
         uses: actions/download-artifact@v4.1.7
         with:
           name: mod-jar
