@@ -186,6 +186,8 @@ const EN = {
   'キャンセル': 'Cancel',
   '{0} の Discord 連携を解除しました': 'Unlinked {0} from Discord',
   '解除できませんでした。少ししてからもう一度試してね': 'Could not unlink. Please try again in a moment',
+  '修正：タイトル画面や /pv などのガラスに、光とツヤが出ていなかった問題': 'Fixed: light and gloss were missing on the title screen, in /pv and more',
+  '修正：ビリヤードの文字が、空や白い札の上で読みにくかった問題': 'Fixed: billiards texts that were hard to read over the sky and on white cards',
   'NEW：メニューとランチャーに、月と桜の飾り「夜桜」（設定で消せる）': 'New: moon and cherry blossom look (can be turned off)',
   '修正：Mac で、起動中や F11 を押したときに落ちる問題': 'Fixed: the game could close at start or with F11 on a Mac',
   '修正：全角のカッコ「（」から後ろの文字が、チャットなどで消える問題': 'Fixed: text after a full-width bracket was invisible',
