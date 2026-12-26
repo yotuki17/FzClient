@@ -1,0 +1,36 @@
+<!doctype html><meta charset="utf-8"><title>atlas</title>
+<style>html,body{margin:0;background:#000}canvas{display:block}pre{display:none}</style>
+<body><script>
+const P=new URLSearchParams(location.hash.slice(1)),Q=+(P.get('q')||4),W=+(P.get('w')||2048),H=+(P.get('h')||1024),PAD=8;
+const load=s=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=s;e.onload=ok;e.onerror=()=>no(new Error(s));document.head.append(e)});
+(async()=>{
+  try{
+    await load(P.get('orn'));await load(P.get('units'));
+    const all=[];
+    for(const n of Object.keys(ORN).filter(n=>UNITS[n]!==0)){
+      const e=ORN[n],u=UNITS[n]||UNITS[n.replace(/_(shade|bloom|heart)$/,'')]||UNITS['*'],w=Math.ceil(e.w*u*Q),h=Math.ceil(e.h*u*Q);
+      const i=new Image();await new Promise((ok,no)=>{i.onload=ok;i.onerror=()=>no(new Error(n));i.src='data:image/svg+xml,'+encodeURIComponent(e.svg)});
+      const t=document.createElement('canvas');t.width=w;t.height=h;const g=t.getContext('2d',{willReadFrequently:true});g.imageSmoothingQuality='high';g.fillStyle='#000';g.fillRect(0,0,w,h);g.drawImage(i,0,0,e.w*u*Q,e.h*u*Q);
+      const d=g.getImageData(0,0,w,h).data;let x0=w,y0=h,x1=0,y1=0;
+      for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(d[(y*w+x)*4]>2){if(x<x0)x0=x;if(x>=x1)x1=x+1;if(y<y0)y0=y;if(y>=y1)y1=y+1}
+      if(x1<=x0)throw new Error('empty: '+n);
+      all.push({n,t,cx:x0,cy:y0,w:x1-x0,h:y1-y0,ox:e.ox*u-x0/Q,oy:e.oy*u-y0/Q});
+    }
+    const c=document.createElement('canvas');c.width=W;c.height=H;document.body.append(c);const g=c.getContext('2d');g.fillStyle='#000';g.fillRect(0,0,W,H);
+    // shelves, the tallest pieces first; a piece goes on the shelf where it wastes the least height, beside or under the others there
+    all.sort((a,b)=>b.h-a.h||b.w-a.w);
+    const free=[{x:PAD,y:PAD,w:W-PAD,h:H-PAD}],bad=[];let used=0;
+    for(const p of all){const w=p.w+PAD*2,h=p.h+PAD*2;let best=null;
+      for(const f of free)if(w<=f.w+PAD&&h<=f.h+PAD){const s=Math.min(f.w-w,f.h-h);if(!best||s<best.s)best={f,s}}
+      if(!best){bad.push(p.n);continue}
+      const f=best.f;p.x=f.x;p.y=f.y;used=Math.max(used,p.y+p.h+PAD);free.splice(free.indexOf(f),1);
+      const rw=f.w-w,rh=f.h-h;
+      if(rw>rh){free.push({x:f.x+w,y:f.y,w:rw,h:f.h},{x:f.x,y:f.y+h,w:w,h:rh})}else{free.push({x:f.x,y:f.y+h,w:f.w,h:rh},{x:f.x+w,y:f.y,w:rw,h:h})}
+    }
+    const out=[];
+    for(const p of all){if(p.x===undefined)continue;g.drawImage(p.t,p.cx,p.cy,p.w,p.h,p.x,p.y,p.w,p.h);out.push([p.n,p.x,p.y,p.w,p.h,Q,+p.ox.toFixed(3),+p.oy.toFixed(3)].join(' '))}
+    out.sort();
+    const pre=document.createElement('pre');pre.id='list';pre.textContent='# used height '+used+(bad.length?' TOO SMALL FOR '+bad.join(','):'')+'\n'+out.join('\n');document.body.append(pre);
+  }catch(e){document.body.style.background='#800';document.body.textContent=String(e&&e.message||e)}
+})();
+</script></body>
